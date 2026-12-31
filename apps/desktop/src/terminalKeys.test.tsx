@@ -18,7 +18,11 @@ const TAB: SessionTabState = {
 
 function setup(first: Partial<SessionTabState> = {}, guarded = false) {
   let send: (ev: TerminalEvent) => void = () => {};
-  const on = { write: vi.fn(async (_id: string, _data: Uint8Array) => {}), reconnect: vi.fn() };
+  const on = {
+    write: vi.fn(async (_id: string, _data: Uint8Array) => {}),
+    reconnect: vi.fn(),
+    done: vi.fn(),
+  };
   const view = (over: Partial<SessionTabState>) => (
     <TerminalTab
       tab={{ ...TAB, ...over }}
@@ -40,6 +44,7 @@ function setup(first: Partial<SessionTabState> = {}, guarded = false) {
       onClose={() => {}}
       onBell={() => {}}
       onTitle={() => {}}
+      onCommandDone={on.done}
     />
   );
   const r = render(view(first));
@@ -154,4 +159,29 @@ it("pastes what another program copied, and leaves Enter to the shell", async ()
   fireEvent.click(screen.getByRole("button", { name: "Paste" }));
   await waitFor(() => expect(t.write).toHaveBeenCalled());
   expect(new TextDecoder().decode(t.write.mock.calls[0]?.[1])).toBe("from outside");
+});
+
+describe("a command that ended", () => {
+  const start = "\x1b]133;A\x07$ make\r\n\x1b]133;C\x07";
+  const setClock = (ms: number) => vi.spyOn(performance, "now").mockReturnValue(ms);
+
+  it("is told with how long it ran and whether it failed", async () => {
+    const t = setup();
+    setClock(1_000);
+    t.send(`${start}building\r\n`);
+    // The terminal reads what it is sent a moment later.
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    setClock(43_000);
+    t.send("\x1b]133;D;2\x07");
+    await waitFor(() => expect(t.done).toHaveBeenCalledWith("t", { ms: 42_000, exitCode: 2 }));
+    expect(t.done).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it("is not told for a prompt without a command", async () => {
+    const t = setup();
+    t.send("\x1b]133;A\x07$ \x1b]133;D;0\x07\x1b]133;A\x07$ ");
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(t.done).not.toHaveBeenCalled();
+  });
 });

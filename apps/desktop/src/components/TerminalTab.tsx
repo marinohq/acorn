@@ -3,6 +3,7 @@ import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type FontWeight, type ITheme, Terminal } from "@xterm/xterm";
+import type { CommandDone } from "../lib/commandDone";
 import "@xterm/xterm/css/xterm.css";
 import {
   ArrowDownToLine,
@@ -148,6 +149,7 @@ interface Props {
   onFocus: (tabId: string) => void;
   onBell: (tabId: string) => void;
   onTitle: (tabId: string, title: string) => void;
+  onCommandDone?: (tabId: string, done: CommandDone) => void;
   onOpenSftp?: (tab: SessionTabState) => void;
   onToggleTools?: (tab: SessionTabState) => void;
   toolsOpen?: boolean;
@@ -412,6 +414,7 @@ export function TerminalTab({
   onClose,
   onFocus,
   onBell,
+  onCommandDone,
   onTitle,
   onOpenSftp,
   onToggleTools,
@@ -459,6 +462,7 @@ export function TerminalTab({
     onReconnect,
     onResize,
     onBell,
+    onCommandDone,
     onTitle,
     onFocus,
   };
@@ -574,7 +578,11 @@ export function TerminalTab({
       const { viewportY, baseY } = term.buffer.active;
       setScrolledUp(viewportY < baseY);
     });
-    const marks = new ShellMarks(term, () => setHasMarks(true));
+    const marks = new ShellMarks(
+      term,
+      () => setHasMarks(true),
+      (done) => live.current.onCommandDone?.(live.current.tab.id, done),
+    );
     marksRef.current = marks;
 
     // App shortcuts pass through to the window handler instead of reaching the shell.

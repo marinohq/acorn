@@ -212,6 +212,12 @@ export function TerminalPanel({ client, settings: s, onUpdate, notify }: Props) 
             onChange={set("quickEcho")}
           />
           <SwitchRow
+            label="Tell me when a long command ends"
+            note="10 seconds or more, in a session you aren't looking at. Needs a shell with marks, such as fish."
+            checked={s.tellWhenDone ?? true}
+            onChange={set("tellWhenDone")}
+          />
+          <SwitchRow
             label="Ask before destructive commands on production"
             note="rm -r, reboot, drop table and the like."
             checked={s.guardCommands ?? true}

@@ -346,6 +346,8 @@ export interface TerminalSettings {
   suggestions?: boolean;
   /** Draw typing before a slow server has answered. */
   quickEcho?: boolean;
+  /** Say when a long command ended in a session nobody watches. */
+  tellWhenDone?: boolean;
   /** Ask before a destructive command runs on a protected host. */
   guardCommands?: boolean;
   /** Size of the interface, 1 being normal. The terminal has its own font size. */

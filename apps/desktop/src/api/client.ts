@@ -57,6 +57,8 @@ export interface BackendClient {
   touchActivity(): Promise<void>;
   /** When the vault locks by itself. */
   setAutoLock?(minutes: number, withScreen: boolean): Promise<void>;
+  /** Marks the window in the taskbar or dock until it is opened. */
+  askForAttention?(): Promise<void>;
 
   listHosts(): Promise<HostSummary[]>;
   saveHost(input: HostInput): Promise<HostSummary>;
@@ -237,6 +239,10 @@ class TauriBackendClient implements BackendClient {
 
   touchActivity(): Promise<void> {
     return invoke("vault_touch");
+  }
+
+  askForAttention(): Promise<void> {
+    return invoke("window_attention");
   }
 
   setAutoLock(minutes: number, withScreen: boolean): Promise<void> {

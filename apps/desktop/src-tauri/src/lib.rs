@@ -769,6 +769,14 @@ fn vault_auto_lock(
     Ok(())
 }
 
+/// Marks the window in the taskbar or dock until it is opened.
+#[tauri::command]
+fn window_attention(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .request_user_attention(Some(tauri::UserAttentionType::Informational))
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn vault_touch(state: State<'_, AppState>) -> Result<(), String> {
     let mut guard = state
@@ -1622,6 +1630,7 @@ pub fn run() {
             vault_lock,
             vault_touch,
             vault_auto_lock,
+            window_attention,
             hosts_list,
             hosts_save,
             hosts_delete,
