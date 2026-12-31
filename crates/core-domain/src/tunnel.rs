@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Hostname, ItemId, Label, Port, ValidationError};
+use crate::{Hostname, ItemId, Label, Newer, Port, ValidationError};
 
 /// Direction and endpoints of an SSH port-forwarding tunnel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +65,8 @@ pub struct Tunnel {
     pub auto_start: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Tunnel {
@@ -77,6 +79,7 @@ impl Tunnel {
             kind,
             auto_start: false,
             notes: None,
+            newer: Newer::default(),
         }
     }
 
@@ -106,6 +109,8 @@ struct TunnelRaw {
     auto_start: bool,
     #[serde(default)]
     notes: Option<String>,
+    #[serde(flatten)]
+    newer: Newer,
 }
 
 impl TryFrom<TunnelRaw> for Tunnel {
@@ -117,6 +122,7 @@ impl TryFrom<TunnelRaw> for Tunnel {
             kind: r.kind,
             auto_start: r.auto_start,
             notes: r.notes,
+            newer: r.newer,
         };
         t.validate()?;
         Ok(t)

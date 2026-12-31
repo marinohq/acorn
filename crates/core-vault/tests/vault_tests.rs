@@ -44,6 +44,7 @@ fn sample_credential(name: &str, secret: &str) -> ItemPayload {
         secret: CredentialSecret::Password {
             password: pw(secret),
         },
+        newer: core_domain::Newer::default(),
     })
 }
 
@@ -695,6 +696,7 @@ fn backup_encrypted_round_trip_and_guards() {
                 marker: KnownHostMarker::Trusted,
                 added_at: Timestamp::now(),
                 comment: None,
+                newer: core_domain::Newer::default(),
             }),
         ),
     ];

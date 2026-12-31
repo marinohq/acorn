@@ -103,6 +103,7 @@ mod tests {
                 label: Label::new("key").unwrap(),
                 username: username.map(name),
                 secret: CredentialSecret::Agent,
+                newer: core_domain::Newer::default(),
             };
             self.add(ItemKind::Credential, ItemPayload::Credential(item))
         }

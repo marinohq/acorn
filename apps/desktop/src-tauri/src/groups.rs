@@ -60,7 +60,10 @@ fn from_input(active: &ActiveVault, input: GroupInputDto) -> Result<(ItemMeta, G
     let meta = match &input.id {
         Some(id) => {
             let old = active.index.group(item_id(id)?);
-            group.parent = old.and_then(|(_, g)| g.parent);
+            if let Some((_, old)) = old {
+                group.parent = old.parent;
+                group.newer = old.newer.clone();
+            }
             sync::after(old.map(|(m, _)| m), input.revision)?
         }
         None => ItemMeta::new(active.info.id, ItemKind::Group),
@@ -166,6 +169,8 @@ mod tests {
         let (meta, mut group) = from_input(active, input("Production")).unwrap();
         let parent = ItemId::new();
         group.parent = Some(parent);
+        let newer: core_domain::Newer = serde_json::from_str(r#"{"from_2030":1}"#).unwrap();
+        group.newer = newer.clone();
         active.index.insert(meta, ItemPayload::Group(group));
 
         // Two of the same name could not be told apart.
@@ -184,6 +189,7 @@ mod tests {
         assert_eq!((next.id, next.revision), (meta.id, meta.revision + 1));
         assert_eq!(group.username.as_ref().unwrap().as_str(), "deploy");
         assert_eq!((group.parent, group.jump_hosts), (Some(parent), vec![jump]));
+        assert_eq!(group.newer, newer);
 
         // Opened before somebody else changed it.
         let old = GroupInputDto {

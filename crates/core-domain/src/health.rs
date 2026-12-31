@@ -244,6 +244,7 @@ mod tests {
             secret: CredentialSecret::Password {
                 password: SecretString::from("password123"),
             },
+            newer: crate::Newer::default(),
         };
         let cred_meta = ItemMeta::new(vid, ItemKind::Credential);
 

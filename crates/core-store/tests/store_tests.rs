@@ -64,6 +64,7 @@ fn crud_tombstones_header_update_and_index_search() {
         secret: CredentialSecret::Password {
             password: test_pw("s3cr3t-pass"),
         },
+        newer: core_domain::Newer::default(),
     };
     store
         .put_item(&unlocked, &c_meta, &ItemPayload::Credential(cred))
@@ -94,6 +95,7 @@ fn crud_tombstones_header_update_and_index_search() {
         marker: KnownHostMarker::Trusted,
         added_at: Timestamp::now(),
         comment: None,
+        newer: core_domain::Newer::default(),
     };
     store
         .put_item(&unlocked, &kh_meta, &ItemPayload::KnownHost(kh))
@@ -179,6 +181,7 @@ fn no_plaintext_secrets_or_hostnames_in_sqlite_file() {
             secret: CredentialSecret::Password {
                 password: test_pw(secret_password),
             },
+            newer: core_domain::Newer::default(),
         };
         store
             .put_item(&unlocked, &c1_meta, &ItemPayload::Credential(c1))
@@ -193,6 +196,7 @@ fn no_plaintext_secrets_or_hostnames_in_sqlite_file() {
                 passphrase: None,
                 certificate: None,
             },
+            newer: core_domain::Newer::default(),
         };
         store
             .put_item(&unlocked, &c2_meta, &ItemPayload::Credential(c2))

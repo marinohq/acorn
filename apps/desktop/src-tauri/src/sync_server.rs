@@ -486,6 +486,7 @@ mod tests {
                 label: name("k"),
                 username: None,
                 secret: CredentialSecret::Agent,
+                newer: core_domain::Newer::default(),
             }),
         );
         let gate = put(&mut index, ItemKind::Host, ItemPayload::Host(host("gate")));

@@ -416,6 +416,7 @@ mod tests {
                 label: Label::new("ops").unwrap(),
                 username: Some(Username::new("deploy").unwrap()),
                 secret: CredentialSecret::Agent,
+                newer: core_domain::Newer::default(),
             }),
         );
         let mut host = Host::new(

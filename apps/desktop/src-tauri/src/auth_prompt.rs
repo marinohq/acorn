@@ -229,6 +229,7 @@ fn password_items(
                 label,
                 username: Some(username),
                 secret: CredentialSecret::Password { password },
+                newer: core_domain::Newer::default(),
             }),
         ),
         (host_meta.bumped(), ItemPayload::Host(host)),

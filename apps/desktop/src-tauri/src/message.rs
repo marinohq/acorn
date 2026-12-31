@@ -180,6 +180,7 @@ fn items_of(
             secret: CredentialSecret::Password {
                 password: password.clone(),
             },
+            newer: core_domain::Newer::default(),
         };
         items.push((meta, ItemPayload::Credential(credential)));
     }

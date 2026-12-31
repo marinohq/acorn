@@ -33,6 +33,7 @@ pub(crate) fn keys_generate(
             passphrase: None,
             certificate: None,
         },
+        newer: core_domain::Newer::default(),
     };
     let mut guard = state
         .active

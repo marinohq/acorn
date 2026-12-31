@@ -214,6 +214,7 @@ fn import_keys_from(state: &AppState, home: &Path) -> Result<KeyImportDto, Strin
                 passphrase: None,
                 certificate: None,
             },
+            newer: core_domain::Newer::default(),
         };
         let meta = ItemMeta::new(active.info.id, ItemKind::Credential);
         store_item(state, active, meta, ItemPayload::Credential(credential))?;

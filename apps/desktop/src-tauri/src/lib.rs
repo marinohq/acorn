@@ -1060,7 +1060,11 @@ fn hosts_save(state: State<'_, AppState>, input: HostInputDto) -> Result<HostSum
         let id: ItemId = id_str
             .parse()
             .map_err(|e: core_domain::ValidationError| e.to_string())?;
-        sync::after(active.index.host(id).map(|(m, _)| m), input.revision)?
+        let old = active.index.host(id);
+        if let Some((_, old)) = old {
+            host.newer = old.newer.clone();
+        }
+        sync::after(old.map(|(m, _)| m), input.revision)?
     } else {
         ItemMeta::new(active.info.id, ItemKind::Host)
     };
@@ -1181,6 +1185,7 @@ fn credential_from(input: NewCredentialInputDto) -> Result<Credential, String> {
             .transpose()
             .map_err(|e| e.to_string())?,
         secret,
+        newer: core_domain::Newer::default(),
     })
 }
 
@@ -1249,6 +1254,7 @@ fn update_credential(
         label,
         username,
         secret: secret.unwrap_or_else(|| old.secret.clone()),
+        newer: old.newer.clone(),
     };
     let store = state.open_store()?;
     let payload = ItemPayload::Credential(cred.clone());
@@ -2135,6 +2141,7 @@ mod tests {
                 label: Label::new("old").unwrap(),
                 username: None,
                 secret: secret("first"),
+                newer: core_domain::Newer::default(),
             });
             let store = state.open_store().unwrap();
             store.put_item(&active.unlocked, &meta, &payload).unwrap();

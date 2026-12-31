@@ -624,6 +624,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.25",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Environment, Hostname, ItemId, Label, Port, Proxy, Tag, Username, ValidationError};
+use crate::{
+    Environment, Hostname, ItemId, Label, Newer, Port, Proxy, Tag, Username, ValidationError,
+};
 
 /// Maximum ProxyJump chain length.
 pub const MAX_JUMP_HOSTS: usize = 8;
@@ -73,6 +75,8 @@ pub struct Host {
     /// More ways to the same machine, such as its address in the VPN. Same port, same host key.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_addresses: Vec<Hostname>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 /// Most addresses in [`Host::other_addresses`].
@@ -121,6 +125,7 @@ impl Host {
             uplink: None,
             uplink_port: None,
             other_addresses: Vec::new(),
+            newer: Newer::default(),
         }
     }
 
@@ -275,6 +280,8 @@ struct HostRaw {
     uplink_port: Option<String>,
     #[serde(default)]
     other_addresses: Vec<Hostname>,
+    #[serde(flatten)]
+    newer: Newer,
 }
 
 impl TryFrom<HostRaw> for Host {
@@ -304,6 +311,7 @@ impl TryFrom<HostRaw> for Host {
             uplink: r.uplink,
             uplink_port: r.uplink_port,
             other_addresses: r.other_addresses,
+            newer: r.newer,
         };
         h.validate()?;
         Ok(h)
@@ -337,6 +345,8 @@ pub struct Group {
     pub credential: Option<ItemId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub jump_hosts: Vec<ItemId>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Group {
@@ -349,6 +359,7 @@ impl Group {
             username: None,
             credential: None,
             jump_hosts: Vec::new(),
+            newer: Newer::default(),
         }
     }
 }

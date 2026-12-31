@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Settings that a newer Acorn saved in a host, a group, a snippet, a tunnel or a credential survive when an older Acorn changes it. Before, they were dropped, and sync carried the loss to your other computers.
 - Add hosts from a copied message, such as a chat or an email from your provider: **Hosts → Import hosts → From a copied message**. Acorn takes a password only if it is clearly one, never shows it, and can clear the clipboard afterwards.
 - Several addresses for one server, such as at home and through the VPN: enter them in its form, and choose in its details which one this computer uses. They share the host key. A different key at any of them is blocked.
 - Sign in with the SSH agent of your password manager, such as Bitwarden or 1Password: **Vault & sync → Agent for signing in**. The keys stay there.
