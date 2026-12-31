@@ -150,7 +150,9 @@ harness_down() {
 secrets() {
   echo "==> gitleaks"
   if [ "${1:-}" = "--staged" ]; then
-    $ENGINE run --rm -v "$ROOT:/repo:ro,z" \
+    # A worktree only points to the repository. Without it the scan reads nothing and passes.
+    common=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)
+    $ENGINE run --rm -v "$ROOT:/repo:ro,z" -v "$common:$common:ro,z" \
       -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
       "$GITLEAKS_IMG" git --pre-commit --staged --no-banner --config /repo/.gitleaks.toml /repo
   else
