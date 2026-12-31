@@ -13,8 +13,8 @@ use core_domain::{
 };
 use core_ssh::{
     AuthMethod, AuthPromptRequest, AuthPrompter, ConnectError, ConnectTarget, HostKeyDecision,
-    HostKeyRejection, JumpHop, PromptFuture, PtyRequest, Session, ShellEvent, SshConfig,
-    TrustSnapshot, connect_interactive,
+    HostKeyRejection, JumpHop, KnownHostsFile, PromptFuture, PtyRequest, Session, ShellEvent,
+    SshConfig, TrustSnapshot, connect_interactive,
 };
 use core_store::{VaultIndex, VaultStore};
 use core_vault::UnlockedVault;
@@ -93,8 +93,8 @@ pub async fn sign_in(
 ) -> Result<Session, String> {
     let (target, config) = resolve_target(index, target_str)?;
     loop {
-        let trust =
-            TrustSnapshot::from_vault(index.known_hosts().map(|(_, k)| k.clone()).collect());
+        let known = index.known_hosts().map(|(_, k)| k.clone()).collect();
+        let trust = TrustSnapshot::new(known, user_known_hosts());
         match connect_interactive(&target, &trust, &config, &TtyPrompter).await {
             Ok(session) => return Ok(session),
             Err(ConnectError::HostKeyRejected(rej)) => {
@@ -118,7 +118,7 @@ pub async fn sign_in_without_vault(target_str: &str) -> Result<Session, String> 
     let (target, config) = resolve_target(&VaultIndex::default(), target_str)?;
     let mut trusted = Vec::new();
     loop {
-        let trust = TrustSnapshot::from_vault(trusted.clone());
+        let trust = TrustSnapshot::new(trusted.clone(), user_known_hosts());
         match connect_interactive(&target, &trust, &config, &TtyPrompter).await {
             Ok(session) => return Ok(session),
             Err(ConnectError::HostKeyRejected(rej)) => {
@@ -127,6 +127,14 @@ pub async fn sign_in_without_vault(target_str: &str) -> Result<Session, String> 
             Err(e) => return Err(format!("SSH connection failed: {e}")),
         }
     }
+}
+
+/// What `ssh` knows on this computer. A server known there isn't new, and its key can't change
+/// unnoticed. Read only.
+fn user_known_hosts() -> KnownHostsFile {
+    core_platform::home().map_or_else(KnownHostsFile::empty, |home| {
+        KnownHostsFile::load(&home.join(".ssh").join("known_hosts"))
+    })
 }
 
 /// Only a key of an unknown server can be accepted here. One that changed never is.
@@ -370,12 +378,10 @@ fn collect_jumps(
 }
 
 fn resolve_auth(index: &VaultIndex, host: &Host) -> Vec<AuthMethod> {
-    if let Some(cid) = host.credential
-        && let Some((_, cred)) = index.credential(cid)
-    {
-        return vec![AuthMethod::from_credential(cred.secret.clone())];
-    }
-    vec![AuthMethod::agent()]
+    AuthMethod::of_host(
+        host.credential
+            .map(|id| index.credential(id).map(|(_, c)| c)),
+    )
 }
 
 /// `host` is a completed one: its username is the one to log in with, if it has any.

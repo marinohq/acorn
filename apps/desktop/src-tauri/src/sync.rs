@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use core_domain::{ItemMeta, VaultId, VaultInfo};
 use core_store::{StoreError, VaultIndex, VaultStore};
 use core_sync::{
-    FolderContents, Outgoing, SyncError, SyncReport, join_vault, merge_folder, read_folder,
+    Accept, FolderContents, Outgoing, SyncError, SyncReport, join_vault, merge_folder, read_folder,
     vaults_in_folder,
 };
 use secrecy::SecretString;
@@ -107,6 +107,7 @@ pub(crate) fn reload(store: &VaultStore, active: &mut ActiveVault) -> Result<(),
         .list_items(&active.unlocked)
         .map_err(|e| e.to_string())?;
     active.index = VaultIndex::from_items(items);
+    active.credentials_changed();
     Ok(())
 }
 
@@ -152,6 +153,7 @@ pub(crate) fn sync_folder_now(
     state: State<'_, AppState>,
     folder_path: String,
     accept_older: bool,
+    accept_deletions: bool,
 ) -> Result<SyncResultDto, String> {
     let folder = self::folder_path(&folder_path)?;
     let _one = match SYNCING.try_lock() {
@@ -161,7 +163,11 @@ pub(crate) fn sync_folder_now(
             return Err("a sync is still running".to_owned());
         }
     };
-    match sync(&state, &folder, accept_older, Outgoing::write) {
+    let accept = Accept {
+        older: accept_older,
+        deletions: accept_deletions,
+    };
+    match sync(&state, &folder, accept, Outgoing::write) {
         Ok(report) => Ok(SyncResultDto::from_report(report)),
         Err(e) => SyncResultDto::question(e).map_err(|e| e.to_string()),
     }
@@ -189,7 +195,7 @@ pub(crate) fn settle(
     state: &AppState,
     vault_id: VaultId,
     contents: FolderContents,
-    accept_older: bool,
+    accept: Accept,
 ) -> Result<(Outgoing, Result<(), SyncError>), SyncError> {
     let mut guard = state
         .active
@@ -200,7 +206,7 @@ pub(crate) fn settle(
         .filter(|a| a.info.id == vault_id)
         .ok_or_else(|| other(not_open()))?;
     let store = state.open_store().map_err(other)?;
-    let outgoing = merge_folder(&store, &active.unlocked, contents, accept_older)?;
+    let outgoing = merge_folder(&store, &active.unlocked, contents, accept)?;
     let reloaded = reload(&store, active).map_err(other);
     Ok((outgoing, reloaded))
 }
@@ -210,12 +216,12 @@ pub(crate) fn settle(
 fn sync(
     state: &AppState,
     folder: &Path,
-    accept_older: bool,
+    accept: Accept,
     write: impl FnOnce(&Outgoing) -> Result<(), SyncError>,
 ) -> Result<SyncReport, SyncError> {
     let vault_id = open_vault_id(state).map_err(other)?;
     let contents = read_folder(folder, vault_id)?;
-    let (outgoing, reloaded) = settle(state, vault_id, contents, accept_older)?;
+    let (outgoing, reloaded) = settle(state, vault_id, contents, accept)?;
     let written = reloaded.and_then(|()| write(&outgoing));
     let store = state.open_store().map_err(other)?;
     outgoing.finish(&store, written)
@@ -325,7 +331,7 @@ mod tests {
         add(&state, "web");
 
         // While the folder is written, the vault and the database are free.
-        sync(&state, &folder, false, |out| {
+        sync(&state, &folder, Accept::default(), |out| {
             add(&state, "added meanwhile");
             assert!(state.active.try_lock().is_ok());
             out.write()
@@ -341,7 +347,7 @@ mod tests {
             let other = VaultStore::open_in_memory().unwrap();
             let (info, header) = store.get_vault(active.info.id).unwrap();
             other.create_vault(&info, &header).unwrap();
-            core_sync::sync_vault(&other, &active.unlocked, &folder, false).unwrap();
+            core_sync::sync_vault(&other, &active.unlocked, &folder, Accept::default()).unwrap();
             let meta = ItemMeta::new(info.id, ItemKind::Host);
             let host = Host::new(
                 Label::new("from elsewhere").unwrap(),
@@ -349,19 +355,22 @@ mod tests {
             );
             let host = ItemPayload::Host(host);
             other.put_item(&active.unlocked, &meta, &host).unwrap();
-            core_sync::sync_vault(&other, &active.unlocked, &folder, false).unwrap();
+            core_sync::sync_vault(&other, &active.unlocked, &folder, Accept::default()).unwrap();
             info.id
         };
-        let failed = sync(&state, &folder, false, |_| {
+        let failed = sync(&state, &folder, Accept::default(), |_| {
             Err(SyncError::Io(std::io::Error::other("full")))
         });
-        assert!(failed.is_err());
+        // Not an error: the page has to show what arrived, and say what didn't work.
+        let report = failed.unwrap();
+        assert_eq!(report.received, 1);
+        assert!(report.not_written.is_some_and(|why| why.contains("full")));
         assert_eq!(labels(&state), ["added meanwhile", "from elsewhere", "web"]);
 
         // Locked in between: nothing is merged, nothing hangs.
         assert!(folder.join(vault_id.to_string()).is_dir());
         assert!(state.active.lock().unwrap().take().is_some());
-        assert!(sync(&state, &folder, false, Outgoing::write).is_err());
+        assert!(sync(&state, &folder, Accept::default(), Outgoing::write).is_err());
         drop(state);
         std::fs::remove_dir_all(&home).unwrap();
     }

@@ -115,6 +115,7 @@ export interface GroupInput {
 /** Non-secret credential metadata returned to the UI. Secrets never cross IPC. */
 export interface CredentialSummary {
   id: string;
+  revision: number;
   label: string;
   username: string | null;
   method: CredentialMethod;

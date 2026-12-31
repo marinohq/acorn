@@ -348,16 +348,16 @@ mod tests {
             Hostname::new("db.example").unwrap(),
         );
         index.insert(host_meta, ItemPayload::Host(host));
-        let active = ActiveVault {
-            info: VaultInfo {
+        let active = ActiveVault::new(
+            VaultInfo {
                 id: vault,
                 name: Label::new("v").unwrap(),
                 created_at: Timestamp::now(),
             },
             unlocked,
             index,
-            auto_lock: AutoLock::new(Duration::from_secs(60), std::time::Instant::now()),
-        };
+            AutoLock::new(Duration::from_secs(60), std::time::Instant::now()),
+        );
         let ((cred_meta, cred), (new_meta, host)) = password_items(
             &active,
             host_meta.id,

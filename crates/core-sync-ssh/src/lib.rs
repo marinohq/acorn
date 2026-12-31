@@ -8,7 +8,7 @@
 //! the same as before, nothing else is read. Every tenth look lists everything all the same: a
 //! computer that lost its connection while writing may have left items without saying so.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use core_domain::{VaultId, VaultInfo};
 use core_sftp::{EntryKind, RemoteEntry, SftpClient, SftpError};
@@ -21,6 +21,9 @@ pub const DEFAULT_FOLDER: &str = "acorn-sync";
 /// As in a local folder: no item comes close.
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_FOLDER_BYTES: u64 = 256 * 1024 * 1024;
+/// A server can list any number of empty files, and each costs a question.
+const MAX_FILES: usize = 100_000;
+const MAX_DEVICES: usize = 1_000;
 /// Files asked for at the same time. A far server would take seconds for hundreds one by one.
 const AT_ONCE: usize = 16;
 /// After so many short looks comes a full one.
@@ -59,6 +62,9 @@ pub struct RemoteFolder {
     /// or a later one.
     newest: u32,
     short_looks: u8,
+    /// Files that were there at the last look but weren't handed out. While there are any, every
+    /// look is a full one: left out, they would count as missing and be written over.
+    unread: BTreeSet<String>,
 }
 
 impl RemoteFolder {
@@ -140,6 +146,7 @@ impl RemoteFolder {
             return Ok(FolderContents::from_files([])?);
         }
         let devices = list(sftp, &dir, "devices").await?;
+        check_size(&devices, MAX_DEVICES)?;
         let fresh = fetch(sftp, &devices).await?;
         let same = !self.files.is_empty()
             && self.names("devices/").eq(fresh.keys().map(String::as_str))
@@ -147,9 +154,9 @@ impl RemoteFolder {
                 now.as_ref()
                     .is_some_and(|now| self.files.get(name).is_some_and(|s| s.bytes == now.bytes))
             });
-        if same && self.short_looks < SHORT_LOOKS {
+        if same && self.unread.is_empty() && self.short_looks < SHORT_LOOKS {
             self.short_looks += 1;
-            return self.contents(&BTreeMap::new());
+            return self.contents();
         }
 
         self.short_looks = 0;
@@ -160,9 +167,7 @@ impl RemoteFolder {
                 here.insert(name, entry);
             }
         }
-        if here.values().map(|e| e.size).fold(0, u64::saturating_add) > MAX_FOLDER_BYTES {
-            return Err(SyncError::TooBig.into());
-        }
+        check_size(&here, MAX_FILES)?;
         let wanted = here
             .iter()
             .filter(|(name, e)| !fresh.contains_key(*name) && !self.is_known(name, e))
@@ -172,13 +177,13 @@ impl RemoteFolder {
         got.extend(fresh);
 
         self.files.retain(|name, _| here.contains_key(name));
-        let mut unread = BTreeMap::new();
+        self.unread.clear();
         for (name, seen) in got {
             match seen {
                 Some(seen) => _ = self.files.insert(name, seen),
                 None => {
                     self.files.remove(&name);
-                    unread.insert(name, ());
+                    self.unread.insert(name);
                 }
             }
         }
@@ -187,7 +192,7 @@ impl RemoteFolder {
             .filter_map(|e| e.modified_at)
             .max()
             .unwrap_or(0);
-        self.contents(&unread)
+        self.contents()
     }
 
     /// Write what a sync wants to send, in the order it asks for.
@@ -262,6 +267,7 @@ impl RemoteFolder {
 
     fn forget(&mut self) {
         self.files.clear();
+        self.unread.clear();
         self.newest = 0;
     }
 
@@ -282,14 +288,23 @@ impl RemoteFolder {
         })
     }
 
-    fn contents(&self, unread: &BTreeMap<String, ()>) -> Result<FolderContents, RemoteError> {
+    fn contents(&self) -> Result<FolderContents, RemoteError> {
         let read = self
             .files
             .iter()
             .map(|(name, seen)| (name.as_str(), Some(seen.bytes.as_slice())));
-        let not = unread.keys().map(|name| (name.as_str(), None));
+        let not = self.unread.iter().map(|name| (name.as_str(), None));
         Ok(FolderContents::from_files(read.chain(not))?)
     }
+}
+
+/// Refuse a folder that no vault fills, before anything in it is read.
+fn check_size(files: &BTreeMap<String, RemoteEntry>, most: usize) -> Result<(), RemoteError> {
+    let bytes = files.values().map(|e| e.size);
+    if files.len() > most || bytes.fold(0, u64::saturating_add) > MAX_FOLDER_BYTES {
+        return Err(SyncError::TooBig.into());
+    }
+    Ok(())
 }
 
 /// The regular files in `dir/sub` that a finished write leaves, by their name below `dir`.
@@ -375,6 +390,25 @@ mod tests {
                 matches!(folder(bad), Err(RemoteError::BadFolder)),
                 "{bad:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_folder_with_far_too_many_files_is_refused() {
+        let files = |n: usize, size| -> BTreeMap<_, _> {
+            let entry = |i| RemoteEntry {
+                name: format!("{i}.json"),
+                path: String::new(),
+                kind: EntryKind::File,
+                size,
+                permissions: 0,
+                modified_at: None,
+            };
+            (0..n).map(|i| (i.to_string(), entry(i))).collect()
+        };
+        assert!(check_size(&files(3, 10), 3).is_ok());
+        for (n, size) in [(4, 0), (2, MAX_FOLDER_BYTES), (2, u64::MAX)] {
+            assert!(check_size(&files(n, size), 3).is_err(), "{n} of {size}");
         }
     }
 

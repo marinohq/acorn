@@ -4,6 +4,7 @@
 //! has to be trusted already, and the vault has to hold what signs in. The connection is kept
 //! between two syncs and ends when the vault is locked.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use core_domain::{ItemId, QuickConnect, Timestamp, Username, VaultId};
@@ -12,7 +13,8 @@ use core_ssh::{
     AuthMethod, ConnectError, ConnectTarget, HostKeyDecision, Session, SshConfig, TrustSnapshot,
     connect,
 };
-use core_sync::{SyncError, join_contents};
+use core_store::VaultIndex;
+use core_sync::{Accept, SyncError, join_contents};
 use core_sync_ssh::{RemoteError, RemoteFolder};
 use secrecy::SecretString;
 use serde::Serialize;
@@ -31,6 +33,8 @@ const PATIENCE: Duration = Duration::from_secs(180);
 pub(crate) struct SyncLink {
     host: ItemId,
     typed: String,
+    /// What it was opened with. After a change there, the old connection leads to the wrong place.
+    way: Vec<(ItemId, u64)>,
     session: Session,
     sftp: SftpClient,
     folder: RemoteFolder,
@@ -58,7 +62,12 @@ pub(crate) async fn sync_server_now(
     host_id: String,
     folder: String,
     accept_older: bool,
+    accept_deletions: bool,
 ) -> Result<SyncResultDto, String> {
+    let accept = Accept {
+        older: accept_older,
+        deletions: accept_deletions,
+    };
     let host: ItemId = host_id.parse().map_err(|_| "unknown server".to_owned())?;
     let mut slot = state
         .sync_link
@@ -66,41 +75,89 @@ pub(crate) async fn sync_server_now(
         .map_err(|_| "a sync is still running".to_owned())?;
     let mut locked = state.locks.subscribe();
     let vault = open_vault_id(&state)?;
-    let kept = slot
-        .take()
-        .filter(|link| link.host == host && link.typed == folder);
-    let work = async {
+    let way = {
+        let guard = state
+            .active
+            .lock()
+            .map_err(|_| "state lock poisoned".to_owned())?;
+        what_leads_to(&guard.as_ref().ok_or_else(not_open)?.index, host)
+    };
+    let kept = match slot.take() {
+        Some(link) if link.host == host && link.typed == folder && link.way == way => Some(link),
+        Some(old) => {
+            tokio::spawn(old.close());
+            None
+        }
+        None => None,
+    };
+    let reach = async {
         // One that was kept may have died meanwhile: with the laptop asleep, or the server.
         if let Some(mut link) = kept
             && let Ok(contents) = link.folder.read(&link.sftp, vault).await
         {
-            return Ok(finish(&state, link, vault, contents, accept_older).await?);
+            return Ok((link, contents));
         }
-        let mut link = open(&state, host, &folder).await?;
+        let mut link = open(&state, host, &folder, way).await?;
         let contents = link
             .folder
             .read(&link.sftp, vault)
             .await
             .map_err(|e| e.to_string())?;
-        Ok(finish(&state, link, vault, contents, accept_older).await?)
+        Ok((link, contents))
     };
-    let (link, result) = tokio::select! {
+    let (mut link, contents) = tokio::select! {
         biased;
         _ = locked.changed() => return Err(not_open()),
-        done = tokio::time::timeout(PATIENCE, work) => match done {
-            Err(_) => return Err("the server took too long".to_owned()),
+        done = tokio::time::timeout(PATIENCE, reach) => match done {
+            Err(_) => return Err(TOO_LONG.to_owned()),
             Ok(Err(Failed::ForNow(why))) => return Err(why),
             Ok(Err(Failed::NeedsUser(why))) => return Ok(SyncResultDto::refused(why)),
             Ok(Ok(done)) => done,
         }
     };
-    // Asked again while the slot is held: a lock from now on finds the link in it.
-    if locked.has_changed().unwrap_or(true) {
-        tokio::spawn(link.close());
-    } else {
+    let (result, usable) = finish(&state, &mut link, vault, contents, accept, &mut locked).await;
+    if usable {
         *slot = Some(link);
+    } else {
+        tokio::spawn(link.close());
+    }
+    drop(slot);
+    // Asked again now that the link is where a lock looks for it. A lock just before found nothing.
+    if locked.has_changed().unwrap_or(true) {
+        drop_link(&state);
     }
     result
+}
+
+const TOO_LONG: &str = "the server took too long";
+
+/// Everything in the vault that says how to reach and trust `host`, with its revision.
+fn what_leads_to(index: &VaultIndex, host: ItemId) -> Vec<(ItemId, u64)> {
+    let mut way: BTreeSet<_> = index
+        .known_hosts()
+        .map(|(m, _)| (m.id, m.revision))
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut next = vec![host];
+    while let Some(id) = next.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        if let Some((m, h)) = index.host(id) {
+            way.insert((id, m.revision));
+            next.extend(h.group);
+            next.extend(h.credential);
+            next.extend(&h.jump_hosts);
+        } else if let Some((m, g)) = index.group(id) {
+            way.insert((id, m.revision));
+            next.extend(g.parent);
+            next.extend(g.credential);
+            next.extend(&g.jump_hosts);
+        } else if let Some((m, _)) = index.credential(id) {
+            way.insert((id, m.revision));
+        }
+    }
+    way.into_iter().collect()
 }
 
 /// Why a sync didn't happen.
@@ -118,36 +175,52 @@ impl From<String> for Failed {
     }
 }
 
-type Done = (SyncLink, Result<SyncResultDto, String>);
-
+/// Settle and write. The second result says whether the connection can be used again.
+///
+/// What was received is in the vault before anything is written. So neither a server that stops
+/// answering nor a lock may end this early: the user has to hear of a changed master password.
 async fn finish(
     state: &AppState,
-    mut link: SyncLink,
+    link: &mut SyncLink,
     vault: VaultId,
     contents: core_sync::FolderContents,
-    accept_older: bool,
-) -> Result<Done, String> {
-    let (outgoing, reloaded) = match settle(state, vault, contents, accept_older) {
+    accept: Accept,
+    locked: &mut tokio::sync::watch::Receiver<u64>,
+) -> (Result<SyncResultDto, String>, bool) {
+    let (outgoing, reloaded) = match settle(state, vault, contents, accept) {
         Ok(settled) => settled,
-        Err(e) => {
-            let asked = SyncResultDto::question(e).map_err(|e| e.to_string())?;
-            return Ok((link, Ok(asked)));
-        }
+        Err(e) => return (SyncResultDto::question(e).map_err(|e| e.to_string()), true),
     };
-    let written = match reloaded {
-        Ok(()) => link
-            .folder
-            .write(&link.sftp, &outgoing, vault)
-            .await
-            .map_err(as_sync_error),
-        Err(e) => Err(e),
+    let gave_up = |why: String| (Err(std::io::Error::other(why).into()), false);
+    let (written, usable) = match reloaded {
+        Ok(()) => tokio::select! {
+            biased;
+            _ = locked.changed() => gave_up(not_open()),
+            done = write_within(link, &outgoing, vault) => match done {
+                None => gave_up(TOO_LONG.to_owned()),
+                Some(done) => (done, true),
+            }
+        },
+        Err(e) => (Err(e), true),
     };
-    let store = state.open_store()?;
-    let report = outgoing.finish(&store, written);
-    let result = report
-        .map(SyncResultDto::from_report)
-        .map_err(|e| e.to_string());
-    Ok((link, result))
+    let result = state.open_store().and_then(|store| {
+        outgoing
+            .finish(&store, written)
+            .map(SyncResultDto::from_report)
+            .map_err(|e| e.to_string())
+    });
+    (result, usable)
+}
+
+/// `None` if the server took too long.
+async fn write_within(
+    link: &mut SyncLink,
+    outgoing: &core_sync::Outgoing,
+    vault: VaultId,
+) -> Option<Result<(), SyncError>> {
+    let write = link.folder.write(&link.sftp, outgoing, vault);
+    let done = tokio::time::timeout(PATIENCE, write).await.ok()?;
+    Some(done.map_err(as_sync_error))
 }
 
 fn as_sync_error(e: RemoteError) -> SyncError {
@@ -157,7 +230,12 @@ fn as_sync_error(e: RemoteError) -> SyncError {
     }
 }
 
-async fn open(state: &AppState, host: ItemId, typed: &str) -> Result<SyncLink, Failed> {
+async fn open(
+    state: &AppState,
+    host: ItemId,
+    typed: &str,
+    way: Vec<(ItemId, u64)>,
+) -> Result<SyncLink, Failed> {
     let folder = RemoteFolder::new(typed).map_err(|e| e.to_string())?;
     let (target, trust, config) = {
         let guard = state
@@ -181,6 +259,7 @@ async fn open(state: &AppState, host: ItemId, typed: &str) -> Result<SyncLink, F
     Ok(SyncLink {
         host,
         typed: typed.to_owned(),
+        way,
         session,
         sftp,
         folder,
@@ -237,13 +316,15 @@ pub(crate) async fn sync_server_vaults(
         SignedIn::Yes(session) => session,
         SignedIn::Unknown(look) => return Ok(look),
     };
-    let found = async {
+    let found = tokio::time::timeout(PATIENCE, async {
         let sftp = SftpClient::open(&session).await?;
         place.vaults(&sftp).await
-    }
+    })
     .await;
-    session.close().await;
-    let vaults = found.map_err(|e: RemoteError| e.to_string())?;
+    hang_up(session);
+    let vaults = found
+        .map_err(|_| TOO_LONG.to_owned())?
+        .map_err(|e: RemoteError| e.to_string())?;
     Ok(ServerLookDto::Vaults {
         vaults: vaults.iter().map(FolderVaultDto::from).collect(),
     })
@@ -269,25 +350,41 @@ pub(crate) async fn sync_server_join(
         SignedIn::Yes(session) => session,
         SignedIn::Unknown(_) => return Err("the server's key changed just now".to_owned()),
     };
-    let sftp = SftpClient::open(&session)
-        .await
-        .map_err(|e| e.to_string())?;
-    let contents = place.read(&sftp, id).await.map_err(|e| e.to_string())?;
+    let (sftp, contents) = tokio::time::timeout(PATIENCE, async {
+        let sftp = SftpClient::open(&session).await?;
+        let contents = place.read(&sftp, id).await?;
+        Ok::<_, RemoteError>((sftp, contents))
+    })
+    .await
+    .map_err(|_| TOO_LONG.to_owned())?
+    .map_err(|e| e.to_string())?;
     let (info, unlocked, outgoing) = {
         let store = state.open_store()?;
         join_contents(&store, contents, id, &master).map_err(|e| e.to_string())?
     };
     // From here on the vault is here, whatever the server says.
-    let written = place.write(&sftp, &outgoing, id).await;
-    session.close().await;
+    let written = tokio::time::timeout(PATIENCE, place.write(&sftp, &outgoing, id))
+        .await
+        .map_or_else(
+            |_| Err(std::io::Error::other(TOO_LONG).into()),
+            |done| done.map_err(as_sync_error),
+        );
+    hang_up(session);
     let (report, items) = {
         let store = state.open_store()?;
-        let report = outgoing.finish_join(&store, written.map_err(as_sync_error));
+        let report = outgoing.finish_join(&store, written);
         let items = store.list_items(&unlocked).map_err(|e| e.to_string())?;
         (report, items)
     };
     open_vault(&state, locks, info, unlocked, items)?;
     Ok(current_status(&state)?.not_written(report.not_written))
+}
+
+/// Say goodbye without making anyone wait for it.
+fn hang_up(session: Session) {
+    tokio::spawn(async move {
+        let _ = tokio::time::timeout(CLOSE_PATIENCE, session.close()).await;
+    });
 }
 
 fn without_vault(state: &AppState) -> Result<(), String> {
@@ -360,4 +457,66 @@ async fn sign_in(
         .await
         .map(SignedIn::Yes)
         .map_err(|e| refusal(&e))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use core_domain::{
+        Credential, CredentialSecret, Group, Host, Hostname, ItemKind, ItemMeta, ItemPayload, Label,
+    };
+
+    use super::*;
+
+    /// A kept connection would go on to a machine, or with a key, that the user has given up.
+    #[test]
+    fn a_connection_is_only_kept_while_nothing_on_its_way_changed() {
+        let vault = VaultId::new();
+        let mut index = VaultIndex::default();
+        let put = |index: &mut VaultIndex, kind, payload| {
+            let meta = ItemMeta::new(vault, kind);
+            index.insert(meta, payload);
+            meta
+        };
+        let name = |n: &str| Label::new(n).unwrap();
+        let host = |n: &str| Host::new(name(n), Hostname::new(n).unwrap());
+        let key = put(
+            &mut index,
+            ItemKind::Credential,
+            ItemPayload::Credential(Credential {
+                label: name("k"),
+                username: None,
+                secret: CredentialSecret::Agent,
+            }),
+        );
+        let gate = put(&mut index, ItemKind::Host, ItemPayload::Host(host("gate")));
+        let mut group = Group::new(name("home"));
+        group.credential = Some(key.id);
+        group.jump_hosts = vec![gate.id];
+        let group = put(&mut index, ItemKind::Group, ItemPayload::Group(group));
+        let mut nas = host("nas");
+        nas.group = Some(group.id);
+        let nas = put(&mut index, ItemKind::Host, ItemPayload::Host(nas));
+        let other = put(&mut index, ItemKind::Host, ItemPayload::Host(host("other")));
+
+        let before = what_leads_to(&index, nas.id);
+        let changed = |index: &mut VaultIndex, meta: ItemMeta| {
+            let payload = match meta.kind {
+                ItemKind::Host => ItemPayload::Host(index.host(meta.id).unwrap().1.clone()),
+                ItemKind::Group => ItemPayload::Group(index.group(meta.id).unwrap().1.clone()),
+                _ => ItemPayload::Credential(index.credential(meta.id).unwrap().1.clone()),
+            };
+            index.insert(meta.bumped(), payload);
+        };
+        changed(&mut index, other);
+        assert_eq!(what_leads_to(&index, nas.id), before);
+        for meta in [nas, group, gate, key] {
+            let before = what_leads_to(&index, nas.id);
+            changed(&mut index, meta);
+            assert_ne!(what_leads_to(&index, nas.id), before, "{:?}", meta.kind);
+        }
+        let before = what_leads_to(&index, nas.id);
+        index.remove(key.id);
+        assert_ne!(what_leads_to(&index, nas.id), before);
+    }
 }

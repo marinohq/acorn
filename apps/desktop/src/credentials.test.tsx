@@ -6,7 +6,13 @@ import { KeychainView } from "./components/KeychainView";
 import { MockBackend } from "./test/mockBackend";
 import type { CredentialSummary, HostSummary } from "./types";
 
-const key: CredentialSummary = { id: "k", label: "ops", username: null, method: "password" };
+const key: CredentialSummary = {
+  id: "k",
+  revision: 4,
+  label: "ops",
+  username: null,
+  method: "password",
+};
 const hosts = ["web", "db", "mail", "cache"].map((id) => ({
   id,
   label: id,
@@ -19,7 +25,10 @@ const hosts = ["web", "db", "mail", "cache"].map((id) => ({
 
 function setup() {
   const client = Object.assign(new MockBackend(), {
-    updateCredential: vi.fn(async (_id: string, label: string) => ({ ...key, label })),
+    updateCredential: vi.fn(async (_id: string, _revision: number, label: string) => ({
+      ...key,
+      label,
+    })),
     deleteCredential: vi.fn(async () => {}),
   });
   const changed = vi.fn();
@@ -46,7 +55,7 @@ it("renames a credential without asking for its secret", async () => {
   await user.type(within(form).getByLabelText("Credential label"), "ops 2027");
   await user.click(within(form).getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(changed).toHaveBeenCalled());
-  expect(client.updateCredential).toHaveBeenCalledWith("k", "ops 2027", null, null);
+  expect(client.updateCredential).toHaveBeenCalledWith("k", 4, "ops 2027", null, null);
 });
 
 it("replaces the secret only when asked to", async () => {
@@ -56,7 +65,7 @@ it("replaces the secret only when asked to", async () => {
   await user.type(screen.getByLabelText("Password"), "new-one");
   await user.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(client.updateCredential).toHaveBeenCalled());
-  const [, , , secret] = client.updateCredential.mock.calls[0] as unknown[];
+  const [, , , , secret] = client.updateCredential.mock.calls[0] as unknown[];
   expect(secret).toMatchObject({ method: "password", password: "new-one" });
 });
 

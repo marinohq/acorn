@@ -28,8 +28,8 @@ const group = (id: string, over: Partial<GroupSummary> = {}): GroupSummary => ({
   ...over,
 });
 const KEYS: CredentialSummary[] = [
-  { id: "key", label: "key", username: null, method: "password" },
-  { id: "named", label: "named", username: "key-user", method: "password" },
+  { revision: 1, id: "key", label: "key", username: null, method: "password" },
+  { revision: 1, id: "named", label: "named", username: "key-user", method: "password" },
 ];
 const of = (id: string, hosts: HostSummary[], groups: GroupSummary[]) => {
   const h = completeHosts(hosts, groups, KEYS).find((x) => x.id === id);

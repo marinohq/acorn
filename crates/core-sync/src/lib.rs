@@ -9,8 +9,8 @@ pub mod p2p;
 use thiserror::Error;
 
 pub use folder::{
-    FolderContents, Outgoing, SyncReport, join_contents, join_vault, merge_folder, read_folder,
-    sync_vault, vaults_in_folder,
+    Accept, FolderContents, Outgoing, SyncReport, join_contents, join_vault, merge_folder,
+    read_folder, sync_vault, vaults_in_folder,
 };
 pub use p2p::{
     P2pSyncListener, PairingSession, p2p_exchange_with_qr, p2p_recv_frame, p2p_send_frame,
@@ -25,6 +25,8 @@ pub enum SyncError {
     CorruptEnvelope,
     #[error("the sync folder holds far more than a vault")]
     TooBig,
+    #[error("opening this vault would take far more memory or time than Acorn ever asks for")]
+    TooMuchWork,
     #[error("the sync folder holds a different vault")]
     VaultMismatch,
     #[error("a file in the sync folder wasn't written by someone who can open this vault")]

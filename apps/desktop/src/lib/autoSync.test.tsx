@@ -36,7 +36,7 @@ it("syncs at unlock, once after several changes, and every minute", async () => 
   const { sync, rerender, onReceived } = setup();
   await pass(0);
   expect(sync).toHaveBeenCalledTimes(1);
-  expect(sync).toHaveBeenCalledWith("/s", false);
+  expect(sync).toHaveBeenCalledWith("/s", false, false);
   await pass(20_000);
   const settled = sync.mock.calls.length;
   for (const changed of [1, 2, 3]) {

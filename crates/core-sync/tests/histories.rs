@@ -41,8 +41,17 @@ fn items(store: &VaultStore, vault: &UnlockedVault) -> BTreeMap<ItemId, (ItemMet
 }
 
 fn sync(store: &VaultStore, vault: &UnlockedVault, folder: &Path) -> core_sync::SyncReport {
-    match sync_vault(store, vault, folder, false) {
-        Err(SyncError::RollbackDetected { .. }) => sync_vault(store, vault, folder, true).unwrap(),
+    match sync_vault(store, vault, folder, core_sync::Accept::default()) {
+        Err(SyncError::RollbackDetected { .. }) => sync_vault(
+            store,
+            vault,
+            folder,
+            core_sync::Accept {
+                older: true,
+                deletions: true,
+            },
+        )
+        .unwrap(),
         other => other.unwrap(),
     }
 }
@@ -120,7 +129,16 @@ fn run(seed: u64, info: &VaultInfo, header: &core_vault::VaultHeader, vault: &Un
             7 => {
                 // The folder can't be written.
                 let contents = core_sync::read_folder(&own(n), info.id).unwrap();
-                let _lost = core_sync::merge_folder(store, vault, contents, true).unwrap();
+                let _lost = core_sync::merge_folder(
+                    store,
+                    vault,
+                    contents,
+                    core_sync::Accept {
+                        older: true,
+                        deletions: true,
+                    },
+                )
+                .unwrap();
             }
             8 => {
                 let to = rng.random_range(0..DEVICES);
@@ -161,7 +179,7 @@ fn run(seed: u64, info: &VaultInfo, header: &core_vault::VaultHeader, vault: &Un
     let views: Vec<Vec<String>> = stores
         .iter()
         .map(|s| {
-            let r = sync_vault(s, vault, &folder(0), false).unwrap();
+            let r = sync_vault(s, vault, &folder(0), core_sync::Accept::default()).unwrap();
             assert_eq!(
                 (r.sent, r.received, r.conflicts),
                 (0, 0, 0),

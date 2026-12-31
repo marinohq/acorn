@@ -56,7 +56,7 @@ it("syncs through one of the user's servers, by hand and then by itself", async 
   expect((await axe.run(container)).violations).toEqual([]);
   await user.click(now);
   expect(await screen.findByText(/Sent 3/)).toBeInTheDocument();
-  expect(sync).toHaveBeenCalledWith(nas.id, "", false);
+  expect(sync).toHaveBeenCalledWith(nas.id, "", false, false);
 
   const auto = screen.getByRole("checkbox", { name: /Sync by itself/ });
   await waitFor(() => expect(auto).toBeEnabled());
@@ -144,6 +144,7 @@ it("asks before another computer's deletions empty this vault", async () => {
   const { backend } = await withNas();
   const sync = vi
     .fn()
+    .mockResolvedValueOnce({ ...done, sent: 0, older: true })
     .mockResolvedValueOnce({ ...done, sent: 0, wouldDelete: 21 })
     .mockResolvedValue(done);
   const user = userEvent.setup();
@@ -152,12 +153,19 @@ it("asks before another computer's deletions empty this vault", async () => {
   await user.click(await screen.findByRole("combobox", { name: "Server" }));
   await user.click(screen.getByRole("option", { name: /nas/ }));
   await user.click(screen.getByRole("button", { name: "Sync now" }));
+  await user.click(await screen.findByRole("button", { name: "Sync anyway" }));
+  expect(await screen.findByText(/deleted 21 items/)).toBeInTheDocument();
   expect(await screen.findByRole("alert")).toHaveTextContent(
     /deleted 21 items.*Nothing was synced/,
   );
   await user.click(screen.getByRole("button", { name: "Delete them here too" }));
   expect(await screen.findByText(/Sent 3/)).toBeInTheDocument();
-  expect(sync.mock.calls.map((c) => c[2])).toEqual([false, true]);
+  // The yes to the older folder was none to the deletions.
+  expect(sync.mock.calls.map((c) => c.slice(2))).toEqual([
+    [false, false],
+    [true, false],
+    [true, true],
+  ]);
 });
 
 it("doesn't start syncing by itself with a server that refused", async () => {

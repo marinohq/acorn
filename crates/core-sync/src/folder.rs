@@ -52,6 +52,11 @@ const MAX_FOLDER_BYTES: u64 = 256 * 1024 * 1024;
 /// a yes. Fewer are everyday tidying.
 const MANY_DELETIONS: usize = 5;
 
+/// The most work a folder may ask for before its signatures can be checked. Acorn makes vaults with
+/// 64 MiB and a few rounds; a planted header could ask for 4 GiB and take a small computer down.
+const MAX_JOIN_M_KIB: u32 = 1024 * 1024;
+const MAX_JOIN_T_COST: u32 = 16;
+
 type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Serialize, Deserialize)]
@@ -531,7 +536,10 @@ impl Outgoing {
         store: &VaultStore,
         written: Result<(), SyncError>,
     ) -> Result<SyncReport, SyncError> {
-        let must_be_told = self.report.password_changed || self.report.recovery_changed;
+        // What was received is here already, so whoever shows the vault has to read it again.
+        let must_be_told = self.report.password_changed
+            || self.report.recovery_changed
+            || self.report.received > 0;
         let (report, done) = self.remember(store, written);
         match done {
             Err(e) if !must_be_told => Err(e),
@@ -559,6 +567,15 @@ impl Outgoing {
     }
 }
 
+/// What the user has said yes to. Two questions, so one answer never counts for the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Accept {
+    /// Use a folder that went back to an earlier state ([`SyncError::RollbackDetected`]).
+    pub older: bool,
+    /// Delete much of the vault here ([`SyncError::ManyDeletions`]).
+    pub deletions: bool,
+}
+
 /// Check what was read from a folder and settle it with the vault. The result is stored here at
 /// once, all or nothing; what has to go to the folder is returned.
 ///
@@ -570,7 +587,7 @@ pub fn merge_folder(
     store: &VaultStore,
     vault: &UnlockedVault,
     folder: FolderContents,
-    accept: bool,
+    accept: Accept,
 ) -> Result<Outgoing, SyncError> {
     let key = vault.sync_mac_key()?;
     let signer = Signer { key: &key };
@@ -582,9 +599,8 @@ pub fn merge_folder(
 
 /// Sync `vault` with `folder`, in both directions.
 ///
-/// Reload anything read from `store` afterwards. With `accept`, the user has said yes to what
-/// [`SyncError::RollbackDetected`] or [`SyncError::ManyDeletions`] told: a folder that went back to
-/// an earlier state is used anyway, and newer items on this device are sent again.
+/// Reload anything read from `store` afterwards. [`Accept`] says what the user has
+/// agreed to. With `older`, newer items on this device are sent again.
 ///
 /// # Errors
 /// [`SyncError::RollbackDetected`] if the folder is older than last time,
@@ -595,7 +611,7 @@ pub fn sync_vault(
     store: &VaultStore,
     vault: &UnlockedVault,
     folder: &Path,
-    accept: bool,
+    accept: Accept,
 ) -> Result<SyncReport, SyncError> {
     let contents = read_folder(folder, vault.vault_id())?;
     let outgoing = merge_folder(store, vault, contents, accept)?;
@@ -608,7 +624,7 @@ fn merge(
     signer: &Signer<'_>,
     here: SyncSnapshot,
     folder: Checked,
-    accept: bool,
+    accept: Accept,
 ) -> Result<(SyncChanges, Outgoing), SyncError> {
     let vault_id = vault.vault_id();
     // Each file has one writer, so its number never goes back unless the file does. If another
@@ -625,7 +641,7 @@ fn merge(
         .any(|(id, found)| seen(id).is_none_or(|seen| *found > seen));
     if let Some((expected_min, found)) = went_back
         && !went_on
-        && !accept
+        && !accept.older
     {
         return Err(SyncError::RollbackDetected {
             expected_min,
@@ -670,7 +686,7 @@ fn merge(
     let goes =
         |meta: &ItemMeta| meta.deleted && local.get(&meta.id).is_some_and(|v| !v.meta.deleted);
     let deleted = merge.changes.items.iter().filter(|(m, _)| goes(m)).count();
-    if deleted >= MANY_DELETIONS && deleted * 2 >= live && !accept {
+    if deleted >= MANY_DELETIONS && deleted * 2 >= live && !accept.deletions {
         return Err(SyncError::ManyDeletions { deleted, of: live });
     }
 
@@ -986,6 +1002,11 @@ pub fn join_contents(
     if file.info.id != vault_id || file.header.vault_id != vault_id {
         return Err(SyncError::VaultMismatch);
     }
+    // Nothing here is signed yet for us: that needs the key, and the key needs this work first.
+    let kdf = &file.header.kdf;
+    if kdf.m_kib > MAX_JOIN_M_KIB || kdf.t_cost > MAX_JOIN_T_COST {
+        return Err(SyncError::TooMuchWork);
+    }
     let unlocked = unlock_with_password(&file.header, password)?;
     // Check the folder before keeping anything from it.
     let key = unlocked.sync_mac_key()?;
@@ -997,7 +1018,7 @@ pub fn join_contents(
     header.keychain_slot = None;
 
     let outgoing = store.join_transaction(&info, &header, |here| {
-        merge(&unlocked, &signer, here, contents, false)
+        merge(&unlocked, &signer, here, contents, Accept::default())
     })?;
     Ok((info, unlocked, outgoing))
 }
@@ -1163,7 +1184,7 @@ mod tests {
         let first = VaultStore::open_in_memory().unwrap();
         first.create_vault(&info, &header).unwrap();
         let none = FolderContents::from_files([]).unwrap();
-        let out = merge_folder(&first, &vault, none, false).unwrap();
+        let out = merge_folder(&first, &vault, none, Accept::default()).unwrap();
         let mut files: Vec<_> = out.files().map(|(n, b)| (n, b.to_vec())).collect();
         assert!(files.last().unwrap().0.starts_with("devices/"));
         out.finish(&first, Ok(())).unwrap();
@@ -1199,7 +1220,7 @@ mod tests {
             created_at: Timestamp::now(),
         };
         first.create_vault(&info, &header).unwrap();
-        sync_vault(&first, &vault, dir.path(), false).unwrap();
+        sync_vault(&first, &vault, dir.path(), Accept::default()).unwrap();
 
         let store = VaultStore::open_in_memory().unwrap();
         let full = |_: &Outgoing| Err(std::io::Error::other("no space left").into());
@@ -1207,7 +1228,7 @@ mod tests {
         assert!(report.not_written.unwrap().contains("no space left"));
         assert_eq!(store.list_vaults().unwrap().len(), 1);
         // The next sync does what is missing.
-        sync_vault(&store, &vault, dir.path(), false).unwrap();
+        sync_vault(&store, &vault, dir.path(), Accept::default()).unwrap();
         let devices = json_files(&dir.path().join(id.to_string()).join("devices")).unwrap();
         assert_eq!(devices.len(), 2);
     }

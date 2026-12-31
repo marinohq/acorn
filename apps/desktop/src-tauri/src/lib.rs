@@ -69,6 +69,75 @@ pub(crate) struct ActiveVault {
     pub(crate) unlocked: UnlockedVault,
     pub(crate) index: VaultIndex,
     pub(crate) auto_lock: AutoLock,
+    /// What the built-in SSH agent serves, while it runs.
+    #[cfg(unix)]
+    pub(crate) agent_keys: Option<AgentKeys>,
+}
+
+#[cfg(unix)]
+pub(crate) struct AgentKeys {
+    ring: AgentKeyRing,
+    /// The credentials it was filled from. Opening a key can take a while, so only a change does.
+    from: Vec<(ItemId, u64)>,
+}
+
+impl ActiveVault {
+    pub(crate) fn new(
+        info: VaultInfo,
+        unlocked: UnlockedVault,
+        index: VaultIndex,
+        auto_lock: AutoLock,
+    ) -> Self {
+        Self {
+            info,
+            unlocked,
+            index,
+            auto_lock,
+            #[cfg(unix)]
+            agent_keys: None,
+        }
+    }
+
+    /// Fill `ring` with the keys of this vault, and keep it like that.
+    #[cfg(unix)]
+    pub(crate) fn serve_keys(&mut self, ring: AgentKeyRing) {
+        self.agent_keys = Some(AgentKeys {
+            ring,
+            from: Vec::new(),
+        });
+        self.credentials_changed();
+    }
+
+    /// After anything that may have changed a credential: the agent must not go on signing with a
+    /// key that was replaced or deleted.
+    pub(crate) fn credentials_changed(&mut self) {
+        #[cfg(unix)]
+        if let Some(keys) = &mut self.agent_keys {
+            let mut from: Vec<_> = self
+                .index
+                .credentials()
+                .map(|(m, _)| (m.id, m.revision))
+                .collect();
+            from.sort_unstable();
+            if from == keys.from {
+                return;
+            }
+            let fresh = AgentKeyRing::new();
+            for (_, cred) in self.index.credentials() {
+                if let CredentialSecret::PrivateKey {
+                    private_key,
+                    passphrase,
+                    ..
+                } = &cred.secret
+                {
+                    let _ =
+                        fresh.add_pem_key(cred.label.as_str(), private_key, passphrase.as_ref());
+                }
+            }
+            keys.ring.replace_with(&fresh);
+            keys.from = from;
+        }
+    }
 }
 
 pub(crate) struct SessionHandle {
@@ -222,12 +291,12 @@ pub(crate) fn open_vault(
     if state.lock_count() != locks {
         return Err("the vault was locked meanwhile".to_owned());
     }
-    *guard = Some(ActiveVault {
+    *guard = Some(ActiveVault::new(
         info,
         unlocked,
-        index: VaultIndex::from_items(items),
-        auto_lock: AutoLock::new(policy.idle, Instant::now()),
-    });
+        VaultIndex::from_items(items),
+        AutoLock::new(policy.idle, Instant::now()),
+    ));
     Ok(())
 }
 
@@ -343,6 +412,8 @@ struct HostInputDto {
 #[serde(rename_all = "camelCase")]
 struct CredentialSummaryDto {
     id: String,
+    /// Goes back with the form, so that it can't overwrite a change made since.
+    revision: u64,
     label: String,
     username: Option<String>,
     method: &'static str,
@@ -498,6 +569,7 @@ fn host_to_dto(meta: &ItemMeta, h: &Host) -> HostSummaryDto {
 fn cred_to_dto(meta: &ItemMeta, c: &Credential) -> CredentialSummaryDto {
     CredentialSummaryDto {
         id: meta.id.to_string(),
+        revision: meta.revision,
         label: c.label.to_string(),
         username: c.username.as_ref().map(ToString::to_string),
         method: c.secret.method(),
@@ -1090,6 +1162,7 @@ fn credentials_create(
         .put_item(&active.unlocked, &meta, &payload)
         .map_err(|e| sync::explain(&store, active, &e))?;
     active.index.insert(meta, payload);
+    active.credentials_changed();
     Ok(cred_to_dto(&meta, &cred))
 }
 
@@ -1099,17 +1172,18 @@ fn credentials_create(
 fn credentials_update(
     state: State<'_, AppState>,
     id: String,
+    revision: u64,
     label: String,
     username: Option<String>,
     input: Option<NewCredentialInputDto>,
 ) -> Result<CredentialSummaryDto, String> {
     let secret = input.map(credential_from).transpose()?.map(|c| c.secret);
-    update_credential(&state, &id, label, username, secret)
+    update_credential(&state, (&id, revision), label, username, secret)
 }
 
 fn update_credential(
     state: &AppState,
-    id: &str,
+    (id, revision): (&str, u64),
     label: String,
     username: Option<String>,
     secret: Option<CredentialSecret>,
@@ -1127,22 +1201,22 @@ fn update_credential(
         .lock()
         .map_err(|_| "state lock poisoned".to_owned())?;
     let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
-    let (meta, old) = active
-        .index
-        .credential(id)
-        .ok_or_else(|| "credential not found".to_owned())?;
+    sync::reload_if_changed(state, active)?;
+    let now = active.index.credential(id);
+    let meta = sync::after(now.map(|(m, _)| m), Some(revision))?;
+    let (_, old) = now.ok_or_else(|| "credential not found".to_owned())?;
     let cred = Credential {
         label,
         username,
         secret: secret.unwrap_or_else(|| old.secret.clone()),
     };
-    let meta = meta.bumped();
     let store = state.open_store()?;
     let payload = ItemPayload::Credential(cred.clone());
     store
         .put_item(&active.unlocked, &meta, &payload)
         .map_err(|e| sync::explain(&store, active, &e))?;
     active.index.insert(meta, payload);
+    active.credentials_changed();
     Ok(cred_to_dto(&meta, &cred))
 }
 
@@ -1172,6 +1246,7 @@ fn delete_credential(state: &AppState, id: &str) -> Result<(), String> {
         .delete_item(active.info.id, &meta)
         .map_err(|e| sync::explain(&store, active, &e))?;
     active.index.remove(id);
+    active.credentials_changed();
     Ok(())
 }
 
@@ -1250,6 +1325,14 @@ fn known_hosts_remove(
         active.index.remove(m.id);
     }
     Ok(())
+}
+
+/// `host` is a completed one.
+fn auth_of(index: &VaultIndex, host: &Host) -> Vec<AuthMethod> {
+    AuthMethod::of_host(
+        host.credential
+            .map(|id| index.credential(id).map(|(_, c)| c)),
+    )
 }
 
 fn load_user_known_hosts() -> KnownHostsFile {
@@ -1471,10 +1554,7 @@ pub(crate) fn way_to(
         .index
         .complete_host(item_id)
         .ok_or_else(|| "host not found".to_owned())?;
-    let cred = host
-        .credential
-        .and_then(|cid| active.index.credential(cid))
-        .map(|(_, c)| c.clone());
+    let auth = auth_of(&active.index, &host);
     let username = host
         .username
         .clone()
@@ -1484,10 +1564,6 @@ pub(crate) fn way_to(
                 .and_then(|u| Username::new(u).ok())
         })
         .ok_or_else(|| "username required".to_owned())?;
-    let auth = match cred {
-        Some(c) => vec![AuthMethod::from_credential(c.secret)],
-        None => vec![AuthMethod::agent()],
-    };
     let mut visited = BTreeSet::new();
     visited.insert(item_id);
     let mut jump_chain = Vec::new();
@@ -1695,10 +1771,6 @@ fn collect_jump_hops(
     for nested in &hop.jump_hosts {
         collect_jump_hops(index, *nested, visited, out)?;
     }
-    let cred = hop
-        .credential
-        .and_then(|cid| index.credential(cid))
-        .map(|(_, c)| c.clone());
     let username = hop
         .username
         .clone()
@@ -1708,10 +1780,7 @@ fn collect_jump_hops(
                 .and_then(|u| Username::new(u).ok())
         })
         .ok_or_else(|| format!("jump host '{}' requires a username", hop.label))?;
-    let auth = match cred {
-        Some(c) => vec![AuthMethod::from_credential(c.secret)],
-        None => vec![AuthMethod::agent()],
-    };
+    let auth = auth_of(index, &hop);
     out.push(JumpHop {
         host: hop.hostname.clone(),
         port: hop.port,
@@ -1990,6 +2059,7 @@ mod tests {
         std::fs::remove_dir_all(&home).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_credential_is_renamed_replaced_and_deleted() {
         let home = temp_home();
@@ -2029,16 +2099,39 @@ mod tests {
             }
         };
         let name = id.to_string();
-        update_credential(&state, &name, "new".into(), Some("ops".into()), None).unwrap();
+        let ring = AgentKeyRing::new();
+        let key = |state: &AppState, s: CredentialSecret, rev| {
+            update_credential(state, (&name, rev), "new".into(), None, Some(s))
+        };
+        update_credential(&state, (&name, 1), "new".into(), Some("ops".into()), None).unwrap();
         assert_eq!(stored(), Some(("new".into(), "first".into())));
-        update_credential(&state, &name, "new".into(), None, Some(secret("second"))).unwrap();
+        assert!(
+            key(&state, secret("late"), 1).is_err(),
+            "the form was opened before the last change"
+        );
+        key(&state, secret("second"), 2).unwrap();
         assert_eq!(stored(), Some(("new".into(), "second".into())));
-        assert!(update_credential(&state, &name, " ".into(), None, None).is_err());
+        assert!(update_credential(&state, (&name, 3), " ".into(), None, None).is_err());
+
+        // The agent follows, or it would sign with a key that is gone.
+        if let Some(active) = state.active.lock().unwrap().as_mut() {
+            active.serve_keys(ring.clone());
+        }
+        assert_eq!(ring.len(), 0);
+        let made = core_ssh::generate_ed25519("k").unwrap().private_key;
+        let made = CredentialSecret::PrivateKey {
+            private_key: made,
+            passphrase: None,
+            certificate: None,
+        };
+        key(&state, made, 3).unwrap();
+        assert_eq!(ring.len(), 1);
 
         delete_credential(&state, &name).unwrap();
         assert_eq!(stored(), None);
+        assert_eq!(ring.len(), 0);
         assert!(delete_credential(&state, &name).is_err());
-        assert!(update_credential(&state, &name, "x".into(), None, None).is_err());
+        assert!(update_credential(&state, (&name, 5), "x".into(), None, None).is_err());
         std::fs::remove_dir_all(&home).unwrap();
     }
 

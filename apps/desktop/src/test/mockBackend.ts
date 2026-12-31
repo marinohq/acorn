@@ -102,6 +102,7 @@ export class MockBackend implements BackendClient {
   async createCredential(input: NewCredentialInput): Promise<CredentialSummary> {
     const c: CredentialSummary = {
       id: `c-${this.credentials.length + 1}`,
+      revision: 1,
       label: input.label,
       username: input.username,
       method: input.method,
