@@ -322,6 +322,11 @@ fn details_of(app: &TuiApp, p: Palette) -> Vec<Line<'static>> {
                 let way: Vec<String> = h.jump_hosts.iter().map(|id| label_of(*id)).collect();
                 out.push(fact("Through", way.join(" → ")));
             }
+            if let Some(device) = h.uplink {
+                let port = h.uplink_port.as_ref().map(|p| format!(", port {p}"));
+                let place = format!("{}{}", label_of(device), port.unwrap_or_default());
+                out.push(fact("Plugged into", place));
+            }
             if let Some(name) = &h.tmux_auto_attach {
                 out.push(fact("tmux", name.clone()));
             }

@@ -167,7 +167,7 @@ export interface SyncServer {
   folder: string;
 }
 
-export const HOSTS_LAYOUTS = ["map", "list", "grid"] as const;
+export const HOSTS_LAYOUTS = ["map", "network", "list", "grid"] as const;
 export type HostsLayout = (typeof HOSTS_LAYOUTS)[number];
 
 export interface UiPrefs {

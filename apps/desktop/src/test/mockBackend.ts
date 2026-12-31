@@ -76,6 +76,14 @@ export class MockBackend implements BackendClient {
     this.hosts = put(this.hosts, saved);
     return saved;
   }
+  async placeHost(id: string, revision: number, uplink: string | null, uplinkPort: string | null) {
+    const old = this.hosts.find((h) => h.id === id);
+    if (!old) throw new Error("host not found");
+    const next = nextRevision(this.hosts, { id, revision });
+    const saved: HostSummary = { ...old, revision: next, uplink, uplinkPort };
+    this.hosts = put(this.hosts, saved);
+    return saved;
+  }
   async deleteHost(id: string): Promise<void> {
     this.hosts = this.hosts.filter((h) => h.id !== id);
   }

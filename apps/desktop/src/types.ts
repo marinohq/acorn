@@ -62,6 +62,9 @@ export interface HostSummary {
   env?: Record<string, string>;
   /** An icon from the app's own list. Images the user added stay on their computer. */
   icon?: string | null;
+  /** The device it is plugged into, and the port there. Only drawn in the network map. */
+  uplink?: string | null;
+  uplinkPort?: string | null;
   /** What the server said it runs, such as `ubuntu`. */
   os?: string | null;
 }
@@ -90,6 +93,21 @@ export interface HostInput {
   proxy?: string | null;
   env?: Record<string, string>;
   icon?: string | null;
+  /** The device it is plugged into, and the port there. Only drawn in the network map. */
+  uplink?: string | null;
+  uplinkPort?: string | null;
+}
+
+/** A device at the other end of a cable, as it introduced itself. */
+export interface Neighbour {
+  name: string;
+  addresses: string[];
+  port: string | null;
+  interface: string;
+  /** It passes on what others send, like a switch or a router. */
+  forwards: boolean;
+  /** The host in the vault that this seems to be. */
+  hostId: string | null;
 }
 
 export interface GroupSummary {

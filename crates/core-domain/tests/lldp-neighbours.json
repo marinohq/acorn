@@ -1,0 +1,33 @@
+{
+  "lldp": [
+    {
+      "interface": [
+        {
+          "name": "srv0",
+          "via": "LLDP",
+          "rid": "1",
+          "age": "0 day, 00:00:05",
+          "chassis": [
+            {
+              "id": [{ "type": "mac", "value": "3e:0b:1f:7a:55:01" }],
+              "name": [{ "value": "core-sw" }],
+              "descr": [{ "value": "Acme Switch OS 4.2" }],
+              "mgmt-ip": [{ "value": "192.0.2.1" }],
+              "capability": [
+                { "type": "Bridge", "enabled": true },
+                { "type": "Router", "enabled": false }
+              ]
+            }
+          ],
+          "port": [
+            {
+              "id": [{ "type": "local", "value": "Gi1/0/3" }],
+              "descr": [{ "value": "rack 4 web" }],
+              "ttl": [{ "value": "120" }]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

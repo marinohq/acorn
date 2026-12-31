@@ -15,6 +15,7 @@ import type {
   HostSummary,
   ImportReport,
   KnownHostSummary,
+  Neighbour,
   NewCredentialInput,
   RemoteEntry,
   SnippetInput,
@@ -521,8 +522,56 @@ export class DemoBackendClient implements BackendClient {
       notes: "Spot instance for nightly jobs",
     },
     {
+      id: "host-router",
+      revision: 1,
+      label: "edge-router",
+      hostname: "10.24.0.1",
+      port: 22,
+      username: "admin",
+      groupId: null,
+      tags: ["network"],
+      environment: "none",
+      credentialId: null,
+      notes: null,
+      icon: "router",
+    },
+    {
+      id: "host-switch",
+      revision: 1,
+      label: "core-switch",
+      hostname: "10.24.0.2",
+      port: 22,
+      username: "admin",
+      groupId: null,
+      tags: ["network"],
+      environment: "none",
+      credentialId: null,
+      notes: null,
+      icon: "switch-l3",
+      uplink: "host-router",
+      uplinkPort: "lan1",
+    },
+    {
+      id: "host-ap",
+      revision: 1,
+      label: "ap-office",
+      hostname: "10.24.0.3",
+      port: 22,
+      username: "admin",
+      groupId: null,
+      tags: ["network"],
+      environment: "none",
+      credentialId: null,
+      notes: null,
+      icon: "access-point",
+      uplink: "host-switch",
+      uplinkPort: "Gi1/0/12",
+    },
+    {
       id: "host-pve",
       revision: 1,
+      uplink: "host-switch",
+      uplinkPort: "Gi1/0/1",
       label: "pve-01",
       hostname: "192.168.1.10",
       port: 22,
@@ -536,6 +585,8 @@ export class DemoBackendClient implements BackendClient {
     {
       id: "host-nas",
       revision: 1,
+      uplink: "host-switch",
+      uplinkPort: "Gi1/0/2",
       label: "nas",
       hostname: "192.168.1.20",
       port: 22,
@@ -549,6 +600,8 @@ export class DemoBackendClient implements BackendClient {
     {
       id: "host-pi",
       revision: 1,
+      uplink: "host-switch",
+      uplinkPort: "Gi1/0/10",
       label: "pihole-garage",
       hostname: "192.168.1.53",
       port: 22,
@@ -562,6 +615,7 @@ export class DemoBackendClient implements BackendClient {
     {
       id: "host-mac",
       revision: 1,
+      uplink: "host-ap",
       label: "studio-mini",
       hostname: "studio.local",
       port: 22,
@@ -696,6 +750,26 @@ export class DemoBackendClient implements BackendClient {
     };
     this.hosts = put(this.hosts, h);
     return h;
+  }
+  async placeHost(id: string, revision: number, uplink: string | null, uplinkPort: string | null) {
+    const old = this.hosts.find((h) => h.id === id);
+    if (!old) throw new Error("host not found");
+    const next = nextRevision(this.hosts, { id, revision });
+    const saved: HostSummary = { ...old, revision: next, uplink, uplinkPort };
+    this.hosts = put(this.hosts, saved);
+    return saved;
+  }
+  async neighbours(): Promise<Neighbour[]> {
+    return [
+      {
+        name: "core-switch",
+        addresses: ["10.24.0.2"],
+        port: "Gi1/0/3",
+        interface: "eno1",
+        forwards: true,
+        hostId: this.hosts.find((h) => h.label === "core-switch")?.id ?? null,
+      },
+    ];
   }
   async deleteHost(id: string): Promise<void> {
     this.hosts = this.hosts.filter((h) => h.id !== id);

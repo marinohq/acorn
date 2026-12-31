@@ -17,6 +17,7 @@ mod host;
 mod ids;
 mod item;
 mod known_host;
+mod lldp;
 mod proxy;
 mod quick;
 mod snippet;
@@ -32,10 +33,11 @@ pub use fields::{CustomEnvironment, Environment, Hostname, Label, Port, Tag, Use
 pub use health::{
     HealthFinding, HealthFindingKind, HealthReport, HealthSeverity, audit_vault_health,
 };
-pub use host::{Group, Host, MAX_JUMP_HOSTS, first_proxy};
+pub use host::{Group, Host, MAX_JUMP_HOSTS, MAX_PORT_NAME, first_proxy};
 pub use ids::{ItemId, Timestamp, VaultId};
 pub use item::{ItemKind, ItemMeta, ItemPayload, VaultInfo};
 pub use known_host::{KnownHost, KnownHostMarker};
+pub use lldp::{LLDP_COMMAND, Neighbour, parse_lldp};
 pub use proxy::{Proxy, ProxyKind};
 pub use quick::QuickConnect;
 pub use snippet::{MAX_SNIPPET_COMMAND_LEN, MAX_SNIPPET_DESC_LEN, Snippet};

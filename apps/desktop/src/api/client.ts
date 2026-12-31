@@ -21,6 +21,7 @@ import type {
   ImportReport,
   KeyImport,
   KnownHostSummary,
+  Neighbour,
   NetworkDevices,
   NewCredentialInput,
   OtherApp,
@@ -64,6 +65,15 @@ export interface BackendClient {
 
   listHosts(): Promise<HostSummary[]>;
   saveHost(input: HostInput): Promise<HostSummary>;
+  /** Say what a device is plugged into. Changes nothing else about it. */
+  placeHost?(
+    id: string,
+    revision: number,
+    uplink: string | null,
+    uplinkPort: string | null,
+  ): Promise<HostSummary>;
+  /** What a connected server is plugged into, as its `lldpd` knows it. */
+  neighbours?(sessionId: string): Promise<Neighbour[]>;
   deleteHost(id: string): Promise<void>;
 
   listGroups(): Promise<GroupSummary[]>;
@@ -286,6 +296,19 @@ class TauriBackendClient implements BackendClient {
 
   saveHost(input: HostInput): Promise<HostSummary> {
     return invoke("hosts_save", { input });
+  }
+
+  placeHost(
+    id: string,
+    revision: number,
+    uplink: string | null,
+    uplinkPort: string | null,
+  ): Promise<HostSummary> {
+    return invoke("hosts_place", { id, revision, uplink, uplinkPort });
+  }
+
+  neighbours(sessionId: string): Promise<Neighbour[]> {
+    return invoke("hosts_neighbours", { sessionId });
   }
 
   deleteHost(id: string): Promise<void> {

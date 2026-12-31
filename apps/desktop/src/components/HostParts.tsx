@@ -178,10 +178,13 @@ export function HostWork({
 
 export function HostFacts({
   host,
+  uplink,
   credentials,
   last,
 }: {
   host: HostSummary;
+  /** The device it is plugged into. */
+  uplink?: HostSummary;
   credentials: readonly CredentialSummary[];
   last: string;
 }) {
@@ -194,6 +197,10 @@ export function HostFacts({
           host.credentialId
             ? (credentials.find((c) => c.id === host.credentialId)?.label ?? "A deleted credential")
             : "System SSH agent",
+        ],
+        uplink !== undefined && [
+          "Plugged into",
+          host.uplinkPort ? `${uplink.label}, port ${host.uplinkPort}` : uplink.label,
         ],
         Boolean(host.tmuxAutoAttach) && ["Opens tmux session", host.tmuxAutoAttach],
         host.preferMosh && ["Connection", "Mosh"],

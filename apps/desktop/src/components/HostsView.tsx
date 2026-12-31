@@ -1,4 +1,5 @@
 import {
+  Cable,
   Check,
   ChevronDown,
   Copy,
@@ -7,6 +8,7 @@ import {
   Info,
   LayoutGrid,
   List,
+  Network,
   Pencil,
   Plug,
   Plus,
@@ -17,6 +19,7 @@ import {
 } from "lucide-react";
 import {
   type FormEvent,
+  type ReactNode,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -25,6 +28,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import type { BackendClient } from "../api/client";
 import { envAttributes, envName, isProtected } from "../lib/environment";
 import { address as addressOf, findHosts, whyFound } from "../lib/findHost";
 import { formatAgo, type HostColor } from "../lib/hostColor";
@@ -42,6 +46,9 @@ import { HostMap } from "./HostMap";
 import { HostFacts, type HostLinks, HostRoute, HostWork } from "./HostParts";
 import { LongList } from "./LongList";
 import { Menu } from "./Menu";
+import { type AskableSession, NeighboursDialog } from "./NeighboursDialog";
+import { NetworkMap } from "./NetworkMap";
+import { PlaceDialog } from "./PlaceDialog";
 import { WayGlyph } from "./Route";
 import { ServerIcon } from "./ServerIcon";
 import {
@@ -82,6 +89,10 @@ interface Props {
   onFindDevices?: () => void;
   onQuickConnect: (target: string) => void;
   onLaunchExternal?: (h: HostSummary) => void;
+  /** Say what a device is plugged into. */
+  onPlace?: (h: HostSummary, uplink: string | null, port: string | null) => Promise<void>;
+  /** For asking a connected server about its neighbours. */
+  client?: BackendClient;
   workspaces?: readonly Workspace[];
   onOpenWorkspace?: (w: Workspace) => void;
   onDeleteWorkspace?: (id: string) => void;
@@ -111,6 +122,8 @@ export function HostsView({
   onFindDevices,
   onQuickConnect,
   onLaunchExternal,
+  onPlace,
+  client,
   workspaces = [],
   onOpenWorkspace,
   onDeleteWorkspace,
@@ -119,6 +132,8 @@ export function HostsView({
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [placing, setPlacing] = useState<HostSummary | null>(null);
+  const [asking, setAsking] = useState(false);
   const viewRef = useRef<HTMLDivElement>(null);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [copiedHostId, setCopiedHostId] = useState<string | null>(null);
@@ -236,7 +251,7 @@ export function HostsView({
     }
   }
 
-  const renderHost = (h: HostSummary, said: boolean) => {
+  const renderHost = (h: HostSummary, said: boolean, lead?: ReactNode, place?: string) => {
     const busy = connectingIds.has(h.id);
     const open = openSessionsByHost.get(h.id) ?? 0;
     const jump = h.jumpHosts?.[0] ? byId.get(h.jumpHosts[0]) : undefined;
@@ -245,8 +260,10 @@ export function HostsView({
       <li
         key={h.id}
         className={`host${open > 0 ? " is-open" : ""}${shown?.id === h.id ? " is-shown" : ""}`}
+        data-host={h.id}
         data-color={hostColors[h.id]}
       >
+        {lead}
         <button
           type="button"
           className="host-main"
@@ -303,7 +320,7 @@ export function HostsView({
                 className="host-ago"
                 title={`Last connected ${new Date(lastConnected[h.id]).toLocaleString()}`}
               >
-                {layout === "map" && "Connected "}
+                {(layout === "map" || layout === "network") && "Connected "}
                 {formatAgo(lastConnected[h.id])}
               </span>
             ) : (
@@ -313,6 +330,7 @@ export function HostsView({
         </button>
         <span id={`about-${h.id}`} className="sr-only">
           {[
+            place,
             envName(h.environment),
             h.jumpHosts?.length
               ? `through ${jumpsOf(h, byId)
@@ -379,6 +397,11 @@ export function HostsView({
               <Info size={15} />
             </IconButton>
           )}
+          {layout === "network" && onPlace && (
+            <IconButton label={`Say where ${h.label} is plugged in`} onClick={() => setPlacing(h)}>
+              <Cable size={15} />
+            </IconButton>
+          )}
           <IconButton label={`Edit ${h.label}`} onClick={() => onEdit(h)}>
             <Pencil size={15} />
           </IconButton>
@@ -388,6 +411,13 @@ export function HostsView({
   };
 
   const row = (h: HostSummary) => renderHost(h, false);
+  const netRow = (h: HostSummary, lead?: ReactNode, place?: string) =>
+    renderHost(h, false, lead, place);
+  const askable: AskableSession[] = links.tabs.flatMap((t) => {
+    const host = t.hostId && !t.disconnectedReason ? byId.get(t.hostId) : undefined;
+    return host ? [{ id: t.id, host }] : [];
+  });
+  const canAsk = Boolean(client?.neighbours && onPlace && askable.length > 0);
   const sayingEnv = (h: HostSummary) => renderHost(h, true);
   const lastSeen = (h: HostSummary) =>
     lastConnected[h.id] ? formatAgo(lastConnected[h.id]) : "Never";
@@ -511,6 +541,11 @@ export function HostsView({
                         value: "map",
                         label: "Map",
                         icon: <Waypoints size={14} aria-hidden="true" />,
+                      },
+                      {
+                        value: "network",
+                        label: "Network",
+                        icon: <Network size={14} aria-hidden="true" />,
                       },
                       { value: "list", label: "List", icon: <List size={14} aria-hidden="true" /> },
                       {
@@ -651,7 +686,19 @@ export function HostsView({
                   )}
                 </section>
               )}
-              {(layout === "map" ? [] : sections).map((s) => (
+              {layout === "network" && (
+                <section className="host-section" aria-label="Network">
+                  {canAsk && (
+                    <p className="net-ask">
+                      <button type="button" className="btn btn-sm" onClick={() => setAsking(true)}>
+                        <Cable size={13} aria-hidden="true" /> Ask a connected server
+                      </button>
+                    </p>
+                  )}
+                  <NetworkMap shown={filtered} hosts={hosts} filtering={filtering} row={netRow} />
+                </section>
+              )}
+              {(layout === "map" || layout === "network" ? [] : sections).map((s) => (
                 <section key={s.id} className="host-section" aria-label={s.title || "Hosts"}>
                   {s.title && (
                     <h2 className="group-title" {...envAttributes(s.env)}>
@@ -728,8 +775,34 @@ export function HostsView({
             links={links}
             onSelect={(h) => setSelectedId(h.id)}
           />
-          <HostFacts host={shown} credentials={credentials} last={lastSeen(shown)} />
+          <HostFacts
+            host={shown}
+            uplink={shown.uplink ? byId.get(shown.uplink) : undefined}
+            credentials={credentials}
+            last={lastSeen(shown)}
+          />
         </DetailPane>
+      )}
+      {placing && onPlace && (
+        <PlaceDialog
+          host={placing}
+          hosts={hosts}
+          onSave={onPlace}
+          onClose={() => setPlacing(null)}
+        />
+      )}
+      {asking && client && onPlace && (
+        <NeighboursDialog
+          client={client}
+          sessions={askable}
+          hosts={hosts}
+          onPlace={onPlace}
+          onAdd={(address) => {
+            setAsking(false);
+            onAdd(address);
+          }}
+          onClose={() => setAsking(false)}
+        />
       )}
     </div>
   );

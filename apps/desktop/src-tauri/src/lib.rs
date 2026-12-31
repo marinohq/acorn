@@ -16,6 +16,7 @@ mod looks;
 mod m2_m5;
 mod mosh;
 mod network;
+mod place;
 mod recording;
 mod remote;
 #[cfg(target_os = "linux")]
@@ -368,6 +369,8 @@ struct HostSummaryDto {
     icon: Option<String>,
     proxy: Option<String>,
     env: BTreeMap<String, String>,
+    uplink: Option<String>,
+    uplink_port: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -406,6 +409,10 @@ struct HostInputDto {
     env: BTreeMap<String, String>,
     #[serde(default)]
     icon: Option<String>,
+    #[serde(default)]
+    uplink: Option<String>,
+    #[serde(default)]
+    uplink_port: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -563,6 +570,8 @@ fn host_to_dto(meta: &ItemMeta, h: &Host) -> HostSummaryDto {
         icon: h.icon.clone(),
         proxy: h.proxy.as_ref().map(ToString::to_string),
         env: h.env.clone(),
+        uplink: h.uplink.map(|u| u.to_string()),
+        uplink_port: h.uplink_port.clone(),
     }
 }
 
@@ -1007,6 +1016,8 @@ fn hosts_save(state: State<'_, AppState>, input: HostInputDto) -> Result<HostSum
         })?;
     host.env = input.env;
     host.icon = input.icon;
+    let own = input.id.as_deref().and_then(|id| id.parse().ok());
+    place::set(&mut host, own, input.uplink.as_deref(), input.uplink_port)?;
     // The form doesn't know what the server said about itself. Another server has to say it again.
     host.os = input
         .id
@@ -1866,6 +1877,8 @@ pub fn run() {
             hosts_list,
             hosts_save,
             hosts_delete,
+            place::hosts_place,
+            place::hosts_neighbours,
             groups::groups_list,
             groups::groups_save,
             groups::groups_delete,

@@ -19,6 +19,7 @@ import { CredentialForm } from "./CredentialForm";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { Form } from "./Form";
 import { IconPicker } from "./IconPicker";
+import { PlaceFields } from "./PlaceDialog";
 import { Select } from "./Select";
 import { ServerIcon } from "./ServerIcon";
 import { ConfirmDialog, errorText, SaveError, Sheet } from "./ui";
@@ -106,6 +107,8 @@ export function HostEditorPanel({
   const [tagsText, setTagsText] = useState(from?.tags.join(", ") ?? "");
   const [credentialId, setCredentialId] = useState(from?.credentialId ?? "");
   const [notes, setNotes] = useState(from?.notes ?? "");
+  const [uplink, setUplink] = useState(from?.uplink ?? "");
+  const [uplinkPort, setUplinkPort] = useState(host?.uplinkPort ?? "");
   const [jumpHosts, setJumpHosts] = useState<string[]>(from?.jumpHosts ?? []);
   const [osc52Clipboard, setOsc52Clipboard] = useState(from?.osc52Clipboard ?? false);
   const [confirmPaste, setConfirmPaste] = useState<boolean>(
@@ -244,6 +247,8 @@ export function HostEditorPanel({
         credentialId: credentialId || null,
         notes: notes.trim() || null,
         jumpHosts,
+        uplink: uplink || null,
+        uplinkPort: uplinkPort.trim() || null,
         osc52Clipboard,
         // Unless somebody chose, it goes on following the environment.
         confirmMultilinePaste: confirmPasteTouched ? confirmPaste : null,
@@ -539,6 +544,22 @@ export function HostEditorPanel({
           )}
           <p className="muted small">
             Tags like ubuntu, postgres, k8s or aws pick the automatic icon.
+          </p>
+        </fieldset>
+
+        <fieldset className="form-section">
+          <legend>Place in the network</legend>
+          <PlaceFields
+            id={host?.id}
+            hosts={allHosts}
+            uplink={uplink}
+            port={uplinkPort}
+            onUplink={setUplink}
+            onPort={setUplinkPort}
+            form="host-form"
+          />
+          <p className="muted small">
+            Only for the drawing in Hosts, Network. How Acorn connects is set below.
           </p>
         </fieldset>
 
