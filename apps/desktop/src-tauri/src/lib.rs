@@ -1900,7 +1900,7 @@ fn open_window(
     }
     #[cfg(target_os = "macos")]
     if let Some(number) = chosen.page_number() {
-        window = window.data_store_identifier(number);
+        window = window.profile_identifier(number);
     }
     window
         .on_navigation(guard::stays_in_app)
