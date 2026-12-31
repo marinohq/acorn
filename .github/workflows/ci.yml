@@ -59,13 +59,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux
-            os: ubuntu-latest
-          - name: macos
-            os: macos-latest
-          - name: windows
-            os: windows-latest
+        # A private repository has few free minutes, and macOS costs ten times as many. So Dependabot's pull
+        # requests run on Linux only until Acorn is public; main always runs on all three.
+        include: >-
+          ${{ fromJSON(github.event.repository.private && github.event.pull_request.user.login == 'dependabot[bot]'
+          && '[{"name":"linux","os":"ubuntu-latest"}]'
+          || '[{"name":"linux","os":"ubuntu-latest"},{"name":"macos","os":"macos-latest"},{"name":"windows","os":"windows-latest"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
