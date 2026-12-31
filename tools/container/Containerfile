@@ -1,7 +1,7 @@
 # Lightweight dev image: Rust toolchain + Rust/TOML/shell linters.
 # Node/pnpm and Tauri system libs are added when apps/desktop exists (Phase 1, S2).
 # Rarely-used linters (gitleaks, hadolint, actionlint) run from their own images via ./dev.
-FROM docker.io/library/rust:1.100-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2
+FROM docker.io/library/rust:1.100-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e
 
 # The base image is pinned, so its packages age: bring in what was fixed since (`./dev scan`).
 RUN apt-get update \
