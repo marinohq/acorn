@@ -1,0 +1,15 @@
+# What a reader would see broken. Line length and inline HTML (README pictures) are free.
+gitignore: true
+globs: ["*.md", "docs/**/*.md", "community/**/*.md", ".github/**/*.md"]
+ignores: ["CLAUDE.md"]
+config:
+  MD013: false
+  MD033: false
+  MD041: false
+  # The changelog repeats "Added" and "Fixed" under each version.
+  MD024: { siblings_only: true }
+  # Tables line up in the source or not, nobody sees it.
+  MD060: false
+  MD022: false
+  MD031: false
+  MD032: false

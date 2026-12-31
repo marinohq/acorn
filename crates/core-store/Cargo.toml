@@ -1,0 +1,23 @@
+[package]
+name = "core-store"
+description = "SQLite persistence for encrypted vault items."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-domain.workspace = true
+core-vault.workspace = true
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde_json.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+secrecy.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

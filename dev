@@ -1,0 +1,339 @@
+#!/bin/sh
+# Dev entry point. Everything runs in containers, so the host needs only podman or docker.
+# Usage: ./dev <command>   (./dev help)
+set -eu
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+P=proj # resource-name prefix; becomes the brand name once there is one
+
+GITLEAKS_IMG="docker.io/zricethezav/gitleaks:latest@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+HADOLINT_IMG="docker.io/hadolint/hadolint:latest-debian@sha256:9a3944b7fddcb947d1ffd90829ac1a6e5c30479223358f249d8b96c7d0019e27"
+ACTIONLINT_IMG="docker.io/rhysd/actionlint:latest@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
+
+MARKDOWNLINT_IMG="docker.io/davidanson/markdownlint-cli2:latest@sha256:b08223e17462fa15145e5ec429cd965cda4f9bc006ead6cd4dacc7de1a4edb06"
+TRIVY_IMG="docker.io/aquasec/trivy:latest@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+
+ENGINE=${DEV_ENGINE:-}
+if [ -z "$ENGINE" ]; then
+  if command -v podman >/dev/null 2>&1; then
+    ENGINE=podman
+  elif command -v docker >/dev/null 2>&1; then
+    ENGINE=docker
+  else
+    echo "dev: podman or docker is required" >&2
+    exit 1
+  fi
+fi
+
+hash_of() { cat "$@" | sha256sum | cut -c1-12; }
+DEV_IMG="localhost/$P-dev:$(hash_of "$ROOT/tools/container/Containerfile")"
+SSHD_IMG="localhost/$P-sshd:$(hash_of "$ROOT/tools/harness/Containerfile" "$ROOT/tools/harness/entrypoint.sh")"
+
+# Rootless podman: container root IS the host user (no host privilege), so bind-mounted
+# files keep their owner. Avoids --userns=keep-id, which duplicates the whole image on disk.
+# Docker: the image's default non-root user (uid 1000).
+USERNS=""
+[ "$ENGINE" = podman ] && USERNS="--user 0:0"
+TTY=""
+[ -t 0 ] && [ -t 1 ] && TTY="-t"
+
+ensure_image() { # tag context containerfile
+  $ENGINE image inspect "$1" >/dev/null 2>&1 || $ENGINE build -t "$1" -f "$3" "$2"
+}
+
+ensure_networks() {
+  $ENGINE network inspect "$P-edge" >/dev/null 2>&1 || $ENGINE network create "$P-edge" >/dev/null
+  $ENGINE network inspect "$P-inner" >/dev/null 2>&1 || $ENGINE network create --internal "$P-inner" >/dev/null
+}
+
+# Run a command in the dev container. The host's ~/.ssh, agent and keychain are NEVER mounted.
+in_dev() {
+  ensure_image "$DEV_IMG" "$ROOT/tools/container" "$ROOT/tools/container/Containerfile"
+  ensure_networks
+  # shellcheck disable=SC2086
+  $ENGINE run --rm -i $TTY $USERNS ${DEV_ARGS:-} \
+    --network "$P-edge" \
+    -v "$ROOT:/work:z" -w /work \
+    -v "$P-cargo:/home/dev/.cargo" \
+    -v "$P-target:/target" \
+    -v "$P-harness-keys:/harness" \
+    -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}" \
+    -e HARNESS_REQUIRED="${HARNESS_REQUIRED:-0}" \
+    -e HARNESS_KEY=/harness/id_ed25519 \
+    -e HARNESS_CERT=/harness/id_ed25519-cert.pub \
+    -e HARNESS_CA_PUB=/harness/ca_ed25519.pub \
+    -e HARNESS_PASSWORD=harness-password \
+    -e HARNESS_PW_HOST="$P-pw" \
+    -e HARNESS_KEY_HOST="$P-key" \
+    -e HARNESS_CERT_HOST="$P-cert" \
+    -e HARNESS_ROTATED_HOST="$P-rotated" \
+    -e HARNESS_OTP_HOST="$P-otp" \
+    -e HARNESS_LEGACY_HOST="$P-legacy" \
+    -e HARNESS_TOTP_SECRET=JBSWY3DPEHPK3PXP \
+    -e HARNESS_BASTION_HOST="$P-bastion" \
+    -e HARNESS_INTERNAL_HOST="$P-internal" \
+    "$DEV_IMG" "$@"
+}
+
+start_sshd() { # name network [engine run args...]
+  name=$1 net=$2
+  shift 2
+  if [ "$($ENGINE container inspect -f '{{.State.Running}}' "$P-$name" 2>/dev/null || true)" = "true" ]; then
+    return 0
+  fi
+  $ENGINE rm -f "$P-$name" >/dev/null 2>&1 || true
+  $ENGINE run -d --name "$P-$name" --network "$net" \
+    --memory=128m --cpus=0.5 --pids-limit=64 --security-opt=no-new-privileges:true \
+    -v "$P-harness-keys:/harness:ro" \
+    -e TEST_PASSWORD=harness-password "$@" "$SSHD_IMG" >/dev/null
+}
+
+harness_keys() {
+  ensure_image "$SSHD_IMG" "$ROOT/tools/harness" "$ROOT/tools/harness/Containerfile"
+  in_dev sh -c '
+    test -f /harness/id_ed25519 || ssh-keygen -q -t ed25519 -N "" -C harness -f /harness/id_ed25519
+    test -f /harness/ca_ed25519 || ssh-keygen -q -t ed25519 -N "" -C harness-ca -f /harness/ca_ed25519
+    test -f /harness/id_ed25519-cert.pub || ssh-keygen -q -s /harness/ca_ed25519 -I tester-cert -n tester /harness/id_ed25519.pub
+  '
+}
+
+harness_up() {
+  harness_keys
+  start_sshd pw "$P-edge" -e AUTH=password
+  start_sshd key "$P-edge" -e AUTH=key
+  start_sshd cert "$P-edge" -e AUTH=cert
+  start_sshd rotated "$P-edge" -e AUTH=key -e ALLOW_ROTATE=1
+  start_sshd otp "$P-edge" -e AUTH=otp
+  start_sshd legacy "$P-edge" -e AUTH=legacy
+  start_sshd internal "$P-inner" -e AUTH=key # reachable only via the bastion
+  if [ "$($ENGINE container inspect -f '{{.State.Running}}' "$P-bastion" 2>/dev/null || true)" != "true" ]; then
+    start_sshd bastion "$P-edge" -e AUTH=key
+    $ENGINE network connect "$P-inner" "$P-bastion"
+  fi
+  echo "harness up: $P-pw (password), $P-key, $P-cert, $P-rotated, $P-otp (password + TOTP), $P-legacy (SHA-1 only), $P-bastion -> $P-internal"
+}
+
+# The desktop app needs the host's WebKitGTK and Node, so these two run outside the container.
+DESKTOP_TARGET=${CARGO_TARGET_DIR:-$ROOT/apps/desktop/src-tauri/target}
+
+desktop_checks() {
+  (
+    cd "$ROOT/apps/desktop"
+    pnpm install --frozen-lockfile
+    pnpm run lint
+    pnpm run typecheck
+    pnpm test
+    pnpm run build
+    cd src-tauri
+    if cargo clippy --version >/dev/null 2>&1; then
+      cargo clippy --locked --all-targets -- -D warnings
+    else
+      echo "desktop: clippy is not installed here, SKIPPED (CI runs it)" >&2
+    fi
+    cargo test --locked --all-targets
+  )
+  echo "desktop: all checks passed"
+}
+
+e2e() {
+  harness_keys
+  (cd "$ROOT/apps/desktop" && pnpm bundle --debug --no-bundle)
+  python3 "$ROOT/tools/e2e/run.py" --engine "$ENGINE" --image "$SSHD_IMG" \
+    --app "$DESKTOP_TARGET/debug/acorn" "$@"
+}
+
+harness_down() {
+  for n in pw key cert rotated otp legacy bastion internal; do $ENGINE rm -f "$P-$n" >/dev/null 2>&1 || true; done
+  $ENGINE network rm "$P-inner" "$P-edge" >/dev/null 2>&1 || true
+}
+
+secrets() {
+  echo "==> gitleaks"
+  if [ "${1:-}" = "--staged" ]; then
+    $ENGINE run --rm -v "$ROOT:/repo:ro,z" \
+      -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+      "$GITLEAKS_IMG" git --pre-commit --staged --no-banner --config /repo/.gitleaks.toml /repo
+  else
+    $ENGINE run --rm -v "$ROOT:/repo:ro,z" "$GITLEAKS_IMG" \
+      dir --no-banner --config /repo/.gitleaks.toml /repo
+  fi
+}
+
+lint_extra() {
+  echo "==> hadolint"
+  $ENGINE run --rm -v "$ROOT:/repo:ro,z" -w /repo "$HADOLINT_IMG" \
+    hadolint tools/container/Containerfile tools/harness/Containerfile
+  echo "==> actionlint"
+  $ENGINE run --rm -v "$ROOT:/repo:ro,z" -w /repo "$ACTIONLINT_IMG" -color
+  echo "==> markdownlint"
+  $ENGINE run --rm -v "$ROOT:/repo:ro,z" -w /repo "$MARKDOWNLINT_IMG"
+}
+
+# Known holes in the two images we build, serious ones that have a fix. The image goes in as a
+# file, so the scanner never gets the container engine's socket.
+scan() {
+  ensure_image "$DEV_IMG" "$ROOT/tools/container" "$ROOT/tools/container/Containerfile"
+  ensure_image "$SSHD_IMG" "$ROOT/tools/harness" "$ROOT/tools/harness/Containerfile"
+  tmp=$(mktemp -d)
+  # What the scanner writes belongs to root under docker, so a container removes it.
+  trap '$ENGINE run --rm --entrypoint rm -v "$tmp:/scan:z" "$TRIVY_IMG" -rf /scan/cache; rm -rf "$tmp"' EXIT
+  bad=0
+  for img in "$SSHD_IMG" "$DEV_IMG"; do
+    echo "==> trivy $img"
+    $ENGINE save -o "$tmp/image.tar" "$img"
+    chmod 644 "$tmp/image.tar"
+    # Both scans share one download of the list of holes; it can take minutes.
+    $ENGINE run --rm -v "$tmp:/scan:z" "$TRIVY_IMG" --cache-dir /scan/cache image \
+      --input /scan/image.tar --timeout 20m \
+      --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --no-progress --exit-code 1 "$@" || bad=1
+    rm -f "$tmp/image.tar"
+  done
+  return "$bad"
+}
+
+metrics() {
+  echo "==> images"
+  for img in "$DEV_IMG" "$SSHD_IMG"; do
+    size=$($ENGINE image inspect -f '{{.Size}}' "$img" 2>/dev/null) || size=
+    [ -n "$size" ] && echo "$((size / 1000000)) MB  $img" || echo "not built  $img"
+  done
+  echo "==> running test servers"
+  names=$($ENGINE ps --format '{{.Names}}' | grep "^$P-" || true)
+  if [ -n "$names" ]; then
+    # shellcheck disable=SC2086
+    $ENGINE stats --no-stream --format '{{.Name}}  {{.CPUPerc}}  {{.MemUsage}}' $names
+  else
+    echo "none (./dev up starts them)"
+  fi
+  echo "==> desktop app"
+  for f in "$DESKTOP_TARGET/release/acorn" "$DESKTOP_TARGET/debug/acorn" "$ROOT"/apps/desktop/dist/assets/*.js; do
+    [ -f "$f" ] && echo "$(($(wc -c <"$f") / 1000)) kB  $(basename "$(dirname "$f")")/$(basename "$f")"
+  done
+  return 0
+}
+
+# Regenerable build output only. Never source, lockfiles, localspace/, harness keys or the cargo registry.
+BUILD_DIRS="target apps/desktop/src-tauri/target apps/desktop/dist"
+
+disk_report() {
+  echo "==> free space"
+  df -h "$ROOT" | tail -n 1
+  echo "==> project build output (removed by ./dev prune)"
+  for d in $BUILD_DIRS; do
+    [ -e "$ROOT/$d" ] && du -sh "$ROOT/$d" 2>/dev/null
+  done
+  [ -d "$ROOT/apps/desktop/node_modules" ] && du -sh "$ROOT/apps/desktop/node_modules" 2>/dev/null
+  echo "==> container storage ($ENGINE)"
+  $ENGINE system df 2>/dev/null || true
+  echo "==> project images (only the current tags are needed)"
+  $ENGINE images --format '{{.Repository}}:{{.Tag}} {{.Size}}' 2>/dev/null | grep "^localhost/$P-" || true
+}
+
+prune() {
+  deep=0
+  [ "${1:-}" = "--deep" ] && deep=1
+  echo "==> removing build output: $BUILD_DIRS"
+  for d in $BUILD_DIRS; do rm -rf "${ROOT:?}/$d"; done
+  echo "==> removing the $P-target build-cache volume"
+  $ENGINE volume rm -f "$P-target" >/dev/null 2>&1 || echo "   (in use or missing, skipped)"
+  echo "==> removing stale $P images (keeping $DEV_IMG and $SSHD_IMG)"
+  $ENGINE images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E "^localhost/$P-(dev|sshd):" |
+    while read -r img; do
+      [ "$img" = "$DEV_IMG" ] || [ "$img" = "$SSHD_IMG" ] || $ENGINE image rm "$img" >/dev/null 2>&1 || true
+    done
+  if [ "$deep" = 1 ]; then
+    echo "==> --deep: removing apps/desktop/node_modules (pnpm install restores it)"
+    rm -rf "${ROOT:?}/apps/desktop/node_modules"
+  fi
+  echo "Kept: source, lockfiles, localspace/, $P-cargo (crate downloads), $P-harness-keys."
+  echo "Not touched: images and volumes of other projects. Prune those yourself, e.g. '$ENGINE image prune'."
+  df -h "$ROOT" | tail -n 1
+}
+
+usage() {
+  cat <<'EOF'
+./dev <command>
+  test [--unit] [args]  run tests in the container (starts the SSH harness unless --unit)
+  fmt                   format everything in place
+  fmt-check             check formatting only
+  lint                  all linters (clippy, shellcheck, typos, machete, hadolint, actionlint, markdownlint)
+  deny                  dependency advisories, licenses, sources
+  coverage              lines of the vault and SSH crates that no test reaches
+  bench [name]          time the work of the core crates (memory limits are part of `test`)
+  scan                  known holes in the two container images (Trivy)
+  metrics               sizes of images, app and bundle; load of the running test servers
+  secrets [--staged]    gitleaks secret scan
+  ci                    exactly what CI runs
+  desktop               desktop app: frontend checks + backend tests (host: pnpm, WebKitGTK dev)
+  e2e                   drive the real desktop app against real sshd (host: Xvfb, WebKitWebDriver)
+  windows               type-check the core crates and acorn-tui for Windows
+  shell                 interactive shell in the dev container
+  run <cmd> [args]      run one command in the dev container
+  up | down             start or stop the OpenSSH test harness
+  hooks                 enable the repo's git hooks (.githooks)
+  disk                  show free space and what this project uses on disk
+  prune [--deep]        delete regenerable build output (target dirs, build-cache volume,
+                        stale project images); --deep also removes node_modules
+  clean                 remove harness, caches and images for this project
+Env: DEV_ENGINE=podman|docker (default: podman if installed)
+EOF
+}
+
+cmd=${1:-help}
+[ $# -gt 0 ] && shift
+case "$cmd" in
+  test)
+    if [ "${1:-}" = "--unit" ]; then
+      HARNESS_REQUIRED=0 in_dev tools/tasks.sh test "$@"
+    else
+      harness_up
+      HARNESS_REQUIRED=1 in_dev tools/tasks.sh test "$@"
+    fi
+    ;;
+  coverage)
+    # Adds a compiler component, which only root may do under docker.
+    harness_up
+    USERNS="--user 0:0"
+    DEV_ARGS="--tmpfs /tmp:exec" # the instrumented build is big, and used once
+    HARNESS_REQUIRED=1 in_dev tools/tasks.sh coverage
+    ;;
+  bench) in_dev cargo bench --locked -p acorn-bench -- "$@" ;;
+  fmt | fmt-check | deny) in_dev tools/tasks.sh "$cmd" ;;
+  lint)
+    in_dev tools/tasks.sh lint
+    lint_extra
+    ;;
+  secrets) secrets "$@" ;;
+  scan) scan "$@" ;;
+  metrics) metrics ;;
+  ci)
+    harness_up
+    HARNESS_REQUIRED=1 in_dev tools/tasks.sh ci "$@"
+    lint_extra
+    secrets
+    echo "ci: all checks passed"
+    ;;
+  desktop) desktop_checks ;;
+  e2e) e2e "$@" ;;
+  windows) in_dev tools/windows-check.sh ;;
+  shell) in_dev bash ;;
+  run) in_dev "$@" ;;
+  up) harness_up ;;
+  down) harness_down ;;
+  hooks)
+    git -C "$ROOT" config core.hooksPath .githooks
+    echo "git hooks enabled (.githooks)"
+    ;;
+  disk) disk_report ;;
+  prune) prune "$@" ;;
+  clean)
+    harness_down
+    $ENGINE volume rm -f "$P-cargo" "$P-target" "$P-harness-keys" >/dev/null 2>&1 || true
+    $ENGINE image rm -f "$DEV_IMG" "$SSHD_IMG" >/dev/null 2>&1 || true
+    ;;
+  help | -h | --help) usage ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

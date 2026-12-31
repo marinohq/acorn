@@ -1,0 +1,260 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The vault format has its own independent version.
+
+## [Unreleased]
+
+### Added
+
+- The app installs as **Acorn SSH**, with the ID `io.github.marinohq.Acorn`. Settings for look and layout from earlier test builds start afresh; the vault stays.
+- A new logo, app icon and mascot: a padlock shaped like an acorn, and a chipmunk at a laptop. You meet them at first start, on the lock screen, before you have hosts, and in About.
+- New standard colours, bark and terracotta, in dark and light. They are also two looks, Acorn and Acorn light, which `acorn-tui` has too.
+- On a slow connection, what you type shows at once instead of after the server's answer (**Appearance → Terminal → Typing** turns it off). Passwords never show.
+- The status bar says when a connection is slow, and how slow.
+- Old and small computers on Linux: without a graphics chip, or with 2 GB of memory or less, Acorn draws in a plainer way that needs half the memory. It runs in 1 GB, and even 512 MB, beside a light desktop.
+- Glass panels (**Appearance → Looks → Fine-tune → Panels**), and two looks made of them: Liquid glass and Sea glass.
+- `acorn-tui` has themes: the same looks as the desktop app, tried on while you choose (`t`).
+- `acorn-tui` lists all its keys (`?`). Type to search them, press Enter to do one.
+- `acorn-tui` options (`o`): borders, background, details and key hints. Your own keys and looks go in `~/.config/acorn-ssh`.
+- `acorn-tui` shows everything about the selected host, snippet or tunnel beside the list, and underlines what a search found.
+- Find in the terminal marks every match and says which one you are at.
+- Choose words, such as "error", that are always coloured in terminal output.
+- `Ctrl+Shift+K` (`⌘⇧K`) clears the scrollback, and a button jumps back to the latest output.
+- Files can be sorted by name, size or last change, and copies show their speed and the time left.
+- `acorn-tui`: search takes words in any order and also covers tunnels and environments. Page Up, Page Down, Home and End work, Esc clears the search and Ctrl+C quits.
+- Vault & sync shows the way to your sync folder and whether the last sync worked. The health check says when it ran.
+- Change the master password and renew the recovery key. Other computers get both through the sync folder.
+- After unlocking with the recovery key you can choose a new master password right away.
+- When a connection fails, Acorn says what to check.
+- `acorn-tui change-password` and `acorn-tui new-recovery-key`.
+- After unlocking, Acorn says which files edited from a server were never sent back, and where they are.
+- Arrow keys work in lists, choices and tabs.
+- About, in Appearance and the command palette: the version, details to copy into a bug report, and the licences of all software inside.
+- Choose whether terminals are drawn with the graphics chip. Without one, as in most virtual machines, Acorn now draws them the lighter way by itself: twice as fast, and about 140 MB less memory.
+- Linux packages describe the app to software centres.
+- A [privacy page](docs/privacy.md): what Acorn connects to and what it keeps.
+- Choose a host's icon from a list of 192: routers, switches, layer 3 switches, access points, firewalls and other devices, plus systems, services and clouds. Scroll or search, and the choice syncs with the host. Names such as `sw01`, `core-switch` or `ap-lobby` get the right icon by themselves.
+- One search everywhere: several words in any order, first letters (`ppp` finds `prod-pg-primary`), accents ignored, and a typing mistake forgiven. Matches are underlined. Files, Keychain, Port forwarding and long server tool lists can now be searched too.
+- Hide the sidebar with a button or `Ctrl+Shift+B` (`⌘B`). Move the pointer to the edge to look at it, fold its groups, or keep the page icons.
+- Choose any font on this computer, or add your own files, for the terminal and for the interface.
+- More to adjust in Appearance: font weight, space around the terminal, minimum contrast, dimmed panels and the speed of motion.
+- Choose how long the vault stays open without use. On Linux it also locks when the screen locks. It locks after the computer slept on every system. The second part can be turned off in Vault & sync.
+- On production hosts, Acorn asks before a command that is hard to take back runs, such as `rm -r`, `reboot` or `drop table`. It can be turned off in Appearance.
+- A compose bar (`Ctrl+Shift+M`, `⌘⇧M`): write a command over several lines, then send it to one terminal, the visible panels or every session.
+- `Ctrl`+click (`⌘`+click) a path in the terminal to show it in Files, or an address like `http://localhost:3000` to open it through a tunnel. Before, such an address opened on your own computer.
+- Copy files straight from one server to another: choose the second server on the left side of Files.
+- Connect through a SOCKS5 or HTTP proxy, per host.
+- Environment variables per host, sent to its shells.
+- Tooltips in Acorn's own look, which also appear for keyboard focus.
+- Extensions can read commands that print JSON.
+- Bring your servers from PuTTY, KiTTY (`.reg`), MobaXterm (`.mxtsessions`), or any table with a host column (`.csv`, as Termius exports). You see what was found before anything is saved. Passwords in the file are not imported.
+- Command suggestions while typing, in grey behind the cursor; `→` accepts. They come from your snippets and from what you typed on that server since unlocking. Nothing is saved, and hidden input such as a password is never learnt.
+- Edit a server's file in the text editor of this computer. Every save goes back, unless somebody changed the file on the server meanwhile.
+- Run a snippet on several connected servers at once. Equal answers are grouped, so the odd one out shows.
+- A command to run after connecting, per host.
+- Hosts show the icon of the system the server says it runs.
+- Tunnels can start when their host connects.
+- Sign in with an OpenSSH certificate: add it next to the private key in Keychain.
+- Find in the terminal can match case and use regular expressions.
+- Reopen the last closed tab from the command palette.
+- A server's icon flies from the list to its connection screen.
+- The terminal's cursor leaves a short trail when it jumps, and scrolling is smooth. Both follow the Motion setting.
+- Panels slide to their new place, and dialogs leave instead of vanishing.
+- Folder sync can run by itself: at unlock, after a change, and every minute.
+- **Find devices** adds computers from your Tailscale or NetBird network.
+- A server list that stays in view, a page for each server, and files beside the terminal. Appearance > Interface has two layouts, Servers and Focus, and four switches to mix them. `Ctrl+Shift+B` (`⌘B`) shows or hides the list.
+- Open your vault on another computer through a sync folder: "I already use Acorn on another computer" at first start, or `acorn-tui join <folder>`.
+- Folder sync covers keys and passwords, encrypted like everything else.
+- Alacritty and Windows Terminal as external terminals. The host editor offers only the ones installed here, and `acorn-tui` comes with every installer, so they work without extra steps.
+- Up to eight terminal panels, split either way, with zoom, four arrangements and shortcuts. Workspaces remember them.
+- Extensions can refresh by themselves, colour states, draw percentages as bars and ask for values. Their format is [described](docs/extension-format.md) for other apps, with a schema and test cases, and `acorn-tui check-extension` checks a file.
+- Links in the terminal: Ctrl+click (⌘+click) opens them, and the real address is shown first.
+- Jump between commands and copy the last command's output, in shells that mark their prompt (OSC 133).
+- Press any key to reconnect after a session ends.
+- Interface size in Appearance > Interface. Text and buttons also grow by themselves in large windows.
+- Your own icons: give a host any SVG or PNG when you edit it, and use your own image for the app in Appearance > Interface.
+- Details beside the list on Hosts, Snippets, Port forwarding and Keychain: a host's route, sign-in and notes, a snippet with its fields and a live preview, a tunnel's address and traffic, and which hosts use a key.
+- Files offers your recent hosts when nothing is connected. New tunnels can fill in the port of common services.
+- Extensions: lists and commands for the connected server in a panel next to the terminal. Eight are included (Docker, Services, tmux, Server check, Listening ports, Debian updates, Kubernetes, Proxmox), and you can write your own as a JSON file. Every command is shown before an extension is added.
+- Encrypted local vault (Argon2id, XChaCha20-Poly1305) with recovery key, auto-lock and age-encrypted backups.
+- SSH with password, key, agent and certificate auth, multi-hop ProxyJump, and strict host-key verification.
+- Desktop app (Tauri): hosts, terminal tabs and splits, SFTP, port forwarding, snippets, themes, command palette.
+- TUI and CLI (`acorn-tui`): host browser, `connect`, `export-config`, `health`, `agent`, `sync`, `known-hosts [rm]`, `import-config`, interactive password prompt fallback, master password confirmation, and recovery key acknowledgement.
+- Folder sync, encrypted end to end.
+- Sign-in prompts in the desktop app and the TUI: passwords and keyboard-interactive (2FA/one-time code) challenges, on the target or any jump host. The desktop app can save a password that worked to the vault.
+- Importing `~/.ssh/config` offers to encrypt the key files your hosts use into the vault, and lists every skipped line with the reason.
+- Dropped connections come back by themselves in the same tab, with the screen kept and a visible countdown. Optional tmux session per host.
+- Files page with two panes: this computer and the server. Drag or select, copy whole folders, cancel, and confirm before replacing.
+- Mosh in the desktop app, per host. It falls back to SSH and says why when `mosh-server` or UDP isn't available. No predictive local echo yet.
+- Create an Ed25519 key in Keychain, copy its public half, or install it on a connected server.
+- Custom environments with a name, a colour and optional production-style protection.
+- Saved workspaces: reopen a set of sessions together.
+- Looks: 25 complete appearances, 17 dark and 8 light, two of them with very strong contrast, a Dark/Light filter, fine-tuning (accent, corners, spacing, backdrop, tabs, sidebar side, interface font), and sharing by code, JSON or `https://` address. Contributed looks live in `community/looks/`.
+- Desktop production safety shield: translucent `PROD · <host>` watermark on production terminals.
+- Desktop performance & craft upgrades: 8 ms / 64 KiB coalesced terminal IPC, visible-only WebGL contexts, opt-in terminal screen reader mode, persistent SQLite vault connection, event-driven zero-idle-CPU tab activity, lazy-loaded views & `xterm.js` (-48.8% startup JS chunk), CSS `linear()` spring micro-interactions, Copy-to-Checkmark SVG morph, and animated live SVG tunnel flow.
+- GitHub Actions automation: dedicated `lint.yml` (shellcheck/shfmt, rustfmt, clippy, cargo-deny/machete, unsafe/license policy check, actionlint, hadolint, gitleaks, docs link check, Conventional Commit PR title check), `security.yml` (CodeQL for Rust and JS/TS, OpenSSF Scorecard, dependency audit), nightly `fuzz.yml`, PR auto-labeler (`labeler.yml` + `sync-labels.yml`), auto-generated release notes config (`.github/release.yml`), and a community submission issue form.
+- Release artifacts now include `SHA256SUMS.txt`, CycloneDX SBOMs, frontend license inventory, SLSA build provenance attestations on tags, and an optional Linux-only `acorn-tui` tarball.
+
+### Security
+
+- Text you paste can no longer hide a sign that ends the paste early and runs the rest at once. Control characters are taken out first.
+- Extensions: a `{{placeholder}}` is refused in a command with `$(…)`, backquotes or `${…:…}` inside double quotes, where a name from the server could have run as a command.
+- The SSH agent drops its keys and open connections when it stops or starts again.
+- Files copied from server to server, and files in the sync folder, are private from the first moment.
+- Two tunnels from one port of the same server are refused; their connections could reach the wrong target.
+- The import says so when `~/.ssh/known_hosts` can't be read, instead of importing no server keys in silence.
+- Exporting a backup needs the master password, so nobody can copy all keys from a vault that was left open.
+- A server can no longer use a file name such as `../x` to make a download land outside the folder you chose.
+- Endless folder listings and oversized Mosh screens or messages from a server are stopped before they fill the memory.
+- The vault stays locked if the screen locks while it is being unlocked.
+- Extensions can't use `$'...'` quotes in commands, because a server's answer could break out of them.
+
+### Changed
+
+- Animations are 40 % shorter. **Appearance → Interface** still slows them down or turns them off.
+- The included JetBrains Mono also has the arrows, box lines and signs that prompts use, so they no longer come from another font.
+- Pages show their content almost at once. Rows used to appear one by one for up to a second.
+- The first-start steps slide the way you go, and the acorn travels between the lock screen and the app. Nothing moves when motion is off.
+- Forms say what is missing right at the field, in your look's own colours and font.
+- The sync folder has a new format. Older folders are refused; use an empty folder. Existing vaults are updated when they are opened.
+- A new host needs only an address, and empty pages lead to the first step.
+- Messages no longer cover forms, dialogs or the terminal. What needs your attention stays until you close it, and a long path can be copied.
+- The host list says the environment once, in headings that stay in sight, and shows which servers are reached through another.
+- Split view: a panel's bar says only what tells it from the others, and its buttons appear under the pointer or by keyboard. In narrow windows the server's header takes two rows instead of cutting its button off.
+- Search says what a result was found by when its name doesn't show it.
+- Everything moves at the same three speeds, and a server's icon travels with it from the list to its connection.
+- Lists with many hosts are lighter.
+- The empty Hosts page connects to an address right away. A host's details show the way to it, its sessions, tunnels and snippets, and start and stop its tunnels.
+- `acorn-tui sync` and `join` name damaged files and say when the folder can't be written.
+- `acorn-tui` no longer uses the processor while it waits.
+- Mosh encryption comes from a maintained library instead of our own code.
+- Dropdowns, checkboxes and sliders have Acorn's own look. Dropdowns work by keyboard and filter long lists. Text, spacing, corners and control heights follow one set of sizes.
+- The desktop app and `acorn-tui` use the same vault. If you have a vault from an earlier `acorn-tui`, both ask before using it.
+- Browsing files keeps one connection open per session instead of opening one per click.
+- Unified the packaged desktop binary name to `acorn` (`acorn.exe` on Windows) via `mainBinaryName` in `tauri.conf.json`. Windows and macOS ship as one installer (`.exe` / universal `.dmg`).
+- CI now compiles and tests both the Rust workspace and desktop backend across Linux, macOS, and Windows, and smoke-builds installers on `main` and manual runs.
+
+- Uploads are about three times faster on connections with some distance (measured at a 20 ms round trip: 13 to 41 MB/s or more).
+- New interface: hosts, snippets, tunnels and settings are compact lists instead of cards. Strong colour now marks the environment, including the terminal bar and status bar on production hosts. Terminals starts with your recent hosts, and the lock screen only asks for the password.
+- Typing in the desktop terminal is much more responsive: terminal data travels as raw bytes and an echo is sent at once.
+- Unlocking no longer blocks the window.
+- The desktop app no longer behaves like a web page: page zoom, reload, print and the browser menu are off. `Ctrl` with `+`, `-`, `0` or the wheel changes the terminal font size.
+
+### Fixed
+
+- Splitting a terminal and hiding the sidebar do less in one frame, which shows most on a slow computer.
+- On a computer too slow to show movement, panels and the sidebar take their place at once instead of jerking there. It looks again now and then.
+- Without a graphics chip, a new size or a new terminal no longer makes the whole page be worked out several times.
+- While a connection is being opened, or has failed, what you type no longer goes to the session hidden behind it.
+- The Paste button works for text copied in other programs.
+- After a click on a terminal's buttons, the panel menu or zen mode, typing goes to the terminal again. Enter no longer presses the button a second time.
+- Escape asks before it throws away a half-filled form.
+- Sessions keep their number when others close, and the palette and Snippets say which one they mean.
+- "Working" is blue everywhere, so it no longer looks like "needs attention", and a new window size alone doesn't show it.
+- Vault health says which item it means and what to do.
+- Memory no longer grows each time the sidebar is hidden or something else on screen is animated (Linux).
+- Each page opens at once the first time, too. It used to show a spinner for a third of a second.
+- Hiding the sidebar, opening Appearance and splitting a terminal no longer stutter.
+- Pressing Enter in a terminal no longer draws the whole window again.
+- A terminal that gets a new size no longer sends all its letters to the graphics chip again.
+- Splitting a terminal to the right hardly ever skips a frame now: a terminal that gets smaller keeps the surface it draws on, and the bold font is no longer loaded and drawn a second time.
+- Splitting a terminal shows the new panel at once, with a way to cancel, instead of after the server has answered.
+- The Theme and Terminal pages of Appearance no longer hang for a moment the first time.
+- Without a graphics chip, opening a terminal no longer lays out the whole window for every new character.
+- Every theme under **Appearance → Theme** came without its colours, and after choosing one the window could stay empty, also after a restart. A theme that was saved like that is repaired.
+- Importing a theme emptied the window as well.
+- When a page fails, it says so and can be opened again. Before, the whole window went blank.
+- Keys are sent at once. The system used to hold a key back until the one before had arrived, which made fast typing slower on a distant server. Tunnels and proxies had the same delay.
+- After Tab or an arrow key, typing on a slow connection shows at once again.
+- The button that leaves zen mode lay over the terminal's own buttons. It is now one of them. Other pages keep their navigation when you go there from zen mode.
+- The files panel beside a terminal showed no files on a low screen.
+- The find field fell apart into several rows in a narrow panel, "Connection lost" lay over the mark of a production server, and a long list of transfers pushed the files away.
+- Several sessions in the same folder all had the same name in the sidebar. They are numbered now.
+- Typing and output take about half the work: the light of a working session no longer pulses. The cursor stops blinking after 20 quiet seconds.
+- Memory no longer keeps growing on Linux while you move between pages. WebKitGTK kept every page that had a form or an unfinished animation, and emptied its caches only at 1 GB.
+- A quick click on an icon of the sidebar could go to the one next to it, right after the page had changed.
+- Switching tabs in Appearance does less work: the small sliding markers no longer make the whole page be measured again.
+- The list of installed fonts is read once, not at every visit to Terminal or Interface.
+- `acorn-tui` cut off its key hints when several terminals were installed, and crashed with an empty list in a very low window.
+- `acorn-tui` on Windows: characters typed with AltGr, such as `@`, work in the search.
+- Vault & sync no longer shows a folder as reached before it was synced.
+- The command palette and the Hosts search refused addresses such as `name@domain@host`.
+- A wrong password no longer makes the unlock button jump away.
+- The fingerprint of a new server is shown in one line, so it is easier to compare.
+- With the Mono interface font or large sizes, the sidebar's search button and the host filters are no longer cut off.
+- The keyboard focus is no longer lost in the environment picker or between the first-start steps.
+- A second Acorn that is cleaning up can no longer disturb a file that was just opened for editing.
+- **Remote port forwarding (`-R`) never carried any data.** It does now.
+- Saving a host or snippet that a sync or another window changed meanwhile no longer overwrites it. What you typed stays, and you can load the newer version.
+- Editing a host kept only its first jump host. All of them are kept now, and can be added, moved and removed.
+- Editing a host with your own picture no longer removes its icon on other computers.
+- A server that refuses a shell, a command or file access now says so at once. It used to look like an empty terminal, or a wait of a minute.
+- Stopping a tunnel also ends the connections that go through it.
+- Locking the vault or pressing Cancel really stops a connection being made.
+- A server whose name ends in `;` opens in tmux.
+- Accented letters and words from an input method (IBus, fcitx5) are no longer sent several times on Linux systems with an older WebKitGTK.
+- Folder sync no longer loses an edit when two computers change the same item while apart, or when the folder is moved. The other version is kept once, as "… (other device)".
+- Automatic sync no longer stops with "went back to an earlier state" when nothing did.
+- A slow or broken sync drive no longer freezes the window or keeps the vault from locking.
+- Restoring a backup is all or nothing, survives the next sync, and never replaces something newer: the backup's version is put next to it as "… (from backup)".
+- Editing a server's file never deletes work that wasn't sent. The copy stays in `edits` next to the vault, and the message says where.
+- Uploads, downloads and remote editing keep the old file until the new one is complete, where the server allows it. Permissions and links stay.
+- A snippet started from the command palette or a host's page ran again each time Snippets was opened, even on another server.
+- A host's snippet goes to the session in use, not to the first one.
+- A snippet sent to one server no longer goes to every panel while broadcast is on.
+- A connection that finishes after the vault was locked is closed instead of staying open.
+- Reading an `ssh_config` with very many servers is about ten times faster.
+- Text that was too pale in the light theme, such as "Never connected", "dev" and the colours of your own environments. Every page now meets WCAG 2.2 AA in both themes.
+- With a large interface size or a narrow window, the host list lost its last column, the search box shrank to nothing and the tabs in Appearance ran out of the window.
+- A long session name gave the server list a sideways scrollbar.
+- A font you added now really reaches the terminal, and trying a look no longer replaces it.
+- The vault did not lock when the computer slept, although the documentation said so.
+- The question before a dangerous command no longer moves while it appears, so a quick click can't miss.
+- Beside search results, Hosts shows the details of a result and not of a host that was filtered out.
+- Splitting and zooming panels, and showing them again, stutter less.
+- Tunnels marked to start by themselves never did.
+- Going to another page while a connection is being made no longer pulls you back when it is ready.
+- In the command palette, a command that matches what you typed comes before a server that only has the same letters.
+- No black frame around the terminal with light or coloured themes.
+- Section titles in the command palette, the host editor and the files table are drawn correctly again.
+- **Security:** a server's name could run commands on this computer when the server was opened in tmux.
+- **Security:** vaults created with `acorn-tui` are as strong as those of the desktop app.
+- **Security:** a server could fill the memory by opening channels without end, and its key wasn't checked again when keys were renewed (russh 0.67.1).
+- **Security:** links and endless files planted in a sync folder are no longer followed or read.
+- One damaged file in the sync folder no longer stops every sync. A computer that has the item writes it again.
+- Joining a vault works from a folder that can only be read, and a failed try no longer blocks the next one.
+- An upload could delete the file on the server if the server answered too late.
+- With a full disk, a new master password or recovery key could be in force although Acorn said that nothing had changed.
+- A password or recovery key from another computer is announced even if the sync folder can't be written.
+- Editing a server's file called `.sent` replaced its content on the server.
+- A second Acorn no longer lists or deletes files that the first one is editing.
+- **Security:** the check that protects a sync folder used a key that anyone with the folder could work out, so its index could be forged. The key now comes from your vault. Folders from earlier versions are refused; sync to an empty one.
+- Folder sync brought deleted items back, reported conflicts when nothing had changed, and in `acorn-tui` threw away what it received.
+- Reconnecting could open two connections at once and leave one running out of sight, and "Stop trying" was ignored while an attempt was under way.
+- Session recordings are written to a private file in Downloads while they run. They used to be kept in memory, were lost when the tab closed, and had the wrong size after a resize.
+- The last terminal line could be partly covered, because Acorn asked the server for one row too many.
+- Broadcasting input stops when the panels change. It used to continue into a session that took a panel's place, without the question for production hosts.
+- Appearance claimed terminal features that don't work, such as images and the Kitty keyboard protocol. The list is now checked by tests.
+- Opening a host in Kitty failed after Kitty had crashed once.
+- A shell that is killed on the server now shows as ended. Acorn used to treat it as a lost connection and reconnect by itself.
+- After Reconnect, typing goes to the terminal again, the new session starts below the old text instead of over it, and the status light no longer stays on "working".
+- Fast typing could arrive out of order.
+- On Linux without hardware compositing, changing the theme crashed the window.
+- A finished file transfer could crash the Files page, and a failed one was reported as successful.
+- Locking after inactivity now closes sessions and tunnels, like locking by hand.
+- Mosh: input typed in a lost datagram is sent again, and screen updates apply to the state they were made from.
+- SFTP in the desktop app now renders directories as folders and navigates into them (`RemoteEntryDto` + contract normalization).
+- New desktop terminal tabs now push their fitted PTY dimensions immediately on mount instead of staying 80×24.
+- `acorn-tui connect` now forwards `SIGWINCH` terminal resize events to the remote PTY.
+- Port-forwarding tunnels are now tied to their SSH session's liveness and automatically stop when the session closes or disconnects.
+
+- `ssh_config` import keeps `ProxyJump`. It used to be dropped, which turned hosts behind a bastion into direct connections. Importing again no longer duplicates hosts or known hosts.
+- An SSH agent with many keys no longer uses up the server's login attempts before a password or stored key can be tried.
+- `acorn-tui connect` uses the username saved on a credential, and names the server that is asking for a password (it could ask for the target's when a jump host wanted one).
+- Fixed Windows compile errors by gating Unix-only `SshAgentServer` and `CredentialSecret` imports in `apps/tui` and `apps/desktop/src-tauri`, and silencing unused-state warnings on non-Unix targets.
+
+### Known issues
+
+- Private keys with a passphrase are not imported from `~/.ssh`. Add them in Keychain.
+- Mosh is not available in the TUI, and doesn't work through jump hosts.

@@ -1,0 +1,39 @@
+[package]
+name = "acorn-tui"
+description = "Fast, local-first Ratatui TUI and CLI SSH client sharing the Acorn Rust core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "acorn-tui"
+path = "src/main.rs"
+
+[dependencies]
+core-domain = { workspace = true }
+core-platform = { workspace = true }
+core-ssh = { path = "../../crates/core-ssh" }
+core-sshconfig = { path = "../../crates/core-sshconfig" }
+core-store = { path = "../../crates/core-store" }
+core-sync = { path = "../../crates/core-sync" }
+core-term = { path = "../../crates/core-term" }
+core-vault = { workspace = true }
+crossterm = "0.29"
+ratatui = "0.30"
+secrecy = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { version = "1", features = [
+  "io-std",
+  "io-util",
+  "macros",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }
+
+[lints]
+workspace = true

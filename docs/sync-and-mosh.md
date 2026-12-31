@@ -1,0 +1,41 @@
+# Folder sync and Mosh
+
+## Folder sync
+
+Acorn can keep several computers in step through a folder that something else already syncs: Syncthing, iCloud Drive, a Git repository or a network drive. There is no Acorn account or server.
+
+**On the first computer:** open **Vault & sync**, enter the folder and choose **Sync now**.
+
+**On another computer:** start Acorn, choose **I already use Acorn on another computer**, enter the same folder and your master password. In the terminal: `acorn-tui join /path/to/folder`.
+
+After that, choose **Sync now** on either side, or turn on **Sync by itself** on each computer. Acorn then syncs at unlock, a few seconds after a change, and every minute while it is open and unlocked.
+
+### What is synced
+
+Hosts, groups, snippets, tunnels, trusted host keys, and **your keys and passwords**. Icons chosen from the list sync with their host. Looks, your own images and fonts, layout and other interface settings stay on each computer.
+
+### What someone with access to the folder can see
+
+- Every item is encrypted with your vault key. Your master password is needed to read any of it, so choose a strong one: the folder contains what is needed to try passwords against.
+- The vault's name, the number of items, their ids, how often and when they changed, and how many computers write are readable.
+- Changed, swapped or added files are noticed and skipped.
+
+### When things differ
+
+- **Changed on both computers:** the later version keeps the item, and the other is put next to it as "… (other device)". It doesn't matter in which order the computers sync.
+- **Deleted on one, changed on the other:** the change stays, unless whoever deleted it had already seen it.
+- **New master password or recovery key:** the other computers take it over with their next sync, and the old one stops opening the vault there. An old copy of the folder can still be opened with the old password.
+- **The folder went back in time**, for example after restoring a backup: nothing is synced, automatic sync stops, and Acorn waits until you choose **Sync anyway** (`acorn-tui sync --accept-older`). Nothing on this computer is lost by that.
+
+You can rename or move the folder. Folders written by a version of Acorn from before 24 December 2026 use an older format and are refused. Use an empty folder.
+
+## Mosh
+
+Mosh keeps a terminal alive through sleep, Wi-Fi changes and packet loss. Turn on **Use Mosh** in the host editor.
+
+- The server needs `mosh-server` installed and UDP ports 60000 to 61000 open.
+- Acorn signs in over SSH first, with the same host-key check, then moves the terminal to encrypted UDP.
+- If Mosh can't start, the session uses SSH and Acorn tells you why.
+- Files and tunnels always use the SSH connection. If that drops, they stop, but the terminal continues.
+
+Not supported yet: jump hosts, the TUI, and showing your typing before the server answers. As with any Mosh client, only the visible screen is kept in sync. Use tmux on the server for scrollback.

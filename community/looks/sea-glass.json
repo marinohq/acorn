@@ -1,0 +1,172 @@
+{
+  "format": "acorn-look/1",
+  "name": "Sea glass",
+  "author": "Acorn",
+  "mode": "light",
+  "terminal": {
+    "name": "Sea glass",
+    "foreground": {
+      "r": 22,
+      "g": 40,
+      "b": 46
+    },
+    "background": {
+      "r": 238,
+      "g": 244,
+      "b": 246
+    },
+    "cursor": {
+      "r": 11,
+      "g": 102,
+      "b": 117
+    },
+    "selection_background": {
+      "r": 174,
+      "g": 204,
+      "b": 210
+    },
+    "ansi": [
+      {
+        "r": 22,
+        "g": 40,
+        "b": 46
+      },
+      {
+        "r": 171,
+        "g": 43,
+        "b": 58
+      },
+      {
+        "r": 31,
+        "g": 107,
+        "b": 69
+      },
+      {
+        "r": 122,
+        "g": 90,
+        "b": 0
+      },
+      {
+        "r": 35,
+        "g": 95,
+        "b": 174
+      },
+      {
+        "r": 122,
+        "g": 63,
+        "b": 160
+      },
+      {
+        "r": 11,
+        "g": 102,
+        "b": 117
+      },
+      {
+        "r": 82,
+        "g": 97,
+        "b": 102
+      },
+      {
+        "r": 98,
+        "g": 111,
+        "b": 115
+      },
+      {
+        "r": 133,
+        "g": 34,
+        "b": 45
+      },
+      {
+        "r": 24,
+        "g": 83,
+        "b": 54
+      },
+      {
+        "r": 95,
+        "g": 70,
+        "b": 0
+      },
+      {
+        "r": 27,
+        "g": 74,
+        "b": 136
+      },
+      {
+        "r": 95,
+        "g": 49,
+        "b": 125
+      },
+      {
+        "r": 9,
+        "g": 80,
+        "b": 91
+      },
+      {
+        "r": 22,
+        "g": 40,
+        "b": 46
+      }
+    ]
+  },
+  "ui": {
+    "is_dark": false,
+    "background": {
+      "r": 238,
+      "g": 244,
+      "b": 246
+    },
+    "surface": {
+      "r": 246,
+      "g": 249,
+      "b": 250
+    },
+    "surface_elevated": {
+      "r": 251,
+      "g": 253,
+      "b": 253
+    },
+    "border": {
+      "r": 203,
+      "g": 211,
+      "b": 214
+    },
+    "text": {
+      "r": 22,
+      "g": 40,
+      "b": 46
+    },
+    "text_muted": {
+      "r": 95,
+      "g": 109,
+      "b": 114
+    },
+    "accent": {
+      "r": 11,
+      "g": 102,
+      "b": 117
+    },
+    "danger": {
+      "r": 171,
+      "g": 43,
+      "b": 58
+    }
+  },
+  "style": {
+    "accent": null,
+    "radius": 16,
+    "density": "cozy",
+    "backdrop": "none",
+    "panels": "glass",
+    "tabs": "pill",
+    "sidebar": "left",
+    "uiFont": "system"
+  },
+  "font": {
+    "family": "\"JetBrains Mono\", ui-monospace, monospace",
+    "size": 14,
+    "lineHeight": 1.2,
+    "letterSpacing": 0,
+    "cursor": "bar",
+    "blink": true
+  }
+}

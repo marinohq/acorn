@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What software centres on Linux show about the app. -->
+<component type="desktop-application">
+  <id>io.github.marinohq.Acorn</id>
+  <name>Acorn SSH</name>
+  <summary>SSH terminals, files and tunnels, encrypted on your device</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <developer id="io.github.marinohq">
+    <name>Marino</name>
+  </developer>
+  <description>
+    <p>
+      Acorn keeps your servers, keys and commands in a vault on your own computer, encrypted.
+      There is no account, no cloud and no subscription.
+    </p>
+    <ul>
+      <li>Terminals in tabs and up to eight panels</li>
+      <li>Files on your computer and on a server side by side</li>
+      <li>Port forwarding that shows where each tunnel goes</li>
+      <li>Jump hosts, proxies, Mosh and one-time codes</li>
+      <li>Sync through a folder you already have, encrypted end to end</li>
+    </ul>
+  </description>
+  <url type="homepage">https://github.com/marinohq/acorn</url>
+  <url type="bugtracker">https://github.com/marinohq/acorn/issues</url>
+  <launchable type="desktop-id">Acorn SSH.desktop</launchable>
+  <categories>
+    <category>Network</category>
+    <category>RemoteAccess</category>
+  </categories>
+  <keywords>
+    <keyword>ssh</keyword>
+    <keyword>terminal</keyword>
+    <keyword>sftp</keyword>
+    <keyword>tunnel</keyword>
+  </keywords>
+  <provides>
+    <binary>acorn</binary>
+    <binary>acorn-tui</binary>
+  </provides>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+</component>

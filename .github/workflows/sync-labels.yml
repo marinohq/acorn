@@ -1,0 +1,50 @@
+name: sync-labels
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/labels.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: sync repository labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create or update labels from .github/labels.yml
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import subprocess, yaml
+
+          with open(".github/labels.yml", encoding="utf-8") as fh:
+              labels = yaml.safe_load(fh)
+
+          for item in labels:
+              cmd = [
+                  "gh",
+                  "label",
+                  "create",
+                  item["name"],
+                  "--color",
+                  item["color"],
+                  "--description",
+                  item.get("description", ""),
+                  "--force",
+              ]
+              subprocess.run(cmd, check=True)
+              print(f"synced label: {item['name']}")
+          PY

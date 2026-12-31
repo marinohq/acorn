@@ -1,0 +1,34 @@
+# Lightweight dev image: Rust toolchain + Rust/TOML/shell linters.
+# Node/pnpm and Tauri system libs are added when apps/desktop exists (Phase 1, S2).
+# Rarely-used linters (gitleaks, hadolint, actionlint) run from their own images via ./dev.
+FROM docker.io/library/rust:1.100-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2
+
+# The base image is pinned, so its packages age: bring in what was fixed since (`./dev scan`).
+RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
+  && apt-get install -y --no-install-recommends ca-certificates git openssh-client shellcheck shfmt \
+  && rm -rf /var/lib/apt/lists/*
+
+RUN rustup component add rustfmt clippy
+
+# Resilience on flaky networks: more retries, longer stall timeout, no HTTP/2 multiplexing
+# (one stalled multiplexed connection otherwise blocks many parallel crate downloads).
+ENV CARGO_NET_RETRY=10 \
+  CARGO_HTTP_TIMEOUT=120 \
+  CARGO_HTTP_MULTIPLEXING=false
+
+# Prebuilt binaries via cargo-binstall; versions pinned.
+RUN cargo install --locked cargo-binstall@1.28.0 \
+  && cargo binstall --no-confirm --locked \
+    cargo-nextest@0.9.152 cargo-deny@0.22.1 cargo-machete@0.10.1 taplo-cli@0.10.0 typos-cli@1.52.2 \
+  && rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
+
+RUN useradd --create-home --uid 1000 dev \
+  && mkdir -p /target /harness /home/dev/.cargo \
+  && chown dev:dev /target /harness /home/dev/.cargo
+
+USER 1000:1000
+ENV CARGO_HOME=/home/dev/.cargo \
+  CARGO_TARGET_DIR=/target \
+  PATH=/usr/local/cargo/bin:$PATH
+WORKDIR /work

@@ -1,0 +1,552 @@
+export interface CustomEnvironment {
+  name: string;
+  /** `#rrggbb` */
+  color: string;
+  /** Apply the production guards. */
+  protected: boolean;
+}
+
+export type Environment = "none" | "dev" | "staging" | "prod" | CustomEnvironment;
+
+/** Interface choices besides colours. See lib/look.ts for the allowed values. */
+export interface UiStyle {
+  accent: string | null;
+  radius: number;
+  density: "compact" | "cozy" | "roomy";
+  backdrop: "none" | "grid" | "dots" | "lines" | "glow" | "aurora" | "dusk";
+  /** Glass: see-through side panels over a soft wallpaper. Never behind terminal text. */
+  panels: "solid" | "glass";
+  tabs: "flush" | "pill" | "line";
+  sidebar: "left" | "right";
+  uiFont: "plex" | "system" | "mono";
+}
+type ThemeMode = "dark" | "light";
+export type AnimationLevel = "full" | "reduced" | "off";
+export type CredentialMethod = "password" | "private_key" | "agent";
+
+export interface VaultStatus {
+  exists: boolean;
+  unlocked: boolean;
+  vaultId: string | null;
+  vaultName: string | null;
+  keychainEnabled: boolean;
+  /** Path of a vault from an older terminal app, offered when there is no other. */
+  oldVault?: string | null;
+  /** Why the sync folder could not be written, right after joining a vault. */
+  notWritten?: string | null;
+}
+
+export interface HostSummary {
+  id: string;
+  /** Goes up with every change, wherever it was made. */
+  revision: number;
+  label: string;
+  hostname: string;
+  port: number;
+  username: string | null;
+  groupId: string | null;
+  tags: string[];
+  environment: Environment;
+  credentialId: string | null;
+  notes: string | null;
+  jumpHosts?: string[];
+  osc52Clipboard?: boolean;
+  confirmMultilinePaste?: boolean | null;
+  shouldConfirmMultilinePaste?: boolean;
+  tmuxAutoAttach?: string | null;
+  preferMosh?: boolean;
+  preferredTerminal?: string | null;
+  startupCommand?: string | null;
+  /** `socks5://host:port` or `http://host:port`. */
+  proxy?: string | null;
+  env?: Record<string, string>;
+  /** An icon from the app's own list. Images the user added stay on their computer. */
+  icon?: string | null;
+  /** What the server said it runs, such as `ubuntu`. */
+  os?: string | null;
+}
+
+export interface HostInput {
+  id?: string;
+  /** Of the item as it was when the form opened. Left out for a new one. */
+  revision?: number | null;
+  label: string;
+  hostname: string;
+  port: number;
+  username: string | null;
+  groupId: string | null;
+  tags: string[];
+  environment: Environment;
+  credentialId: string | null;
+  notes: string | null;
+  jumpHosts?: string[];
+  osc52Clipboard?: boolean;
+  confirmMultilinePaste?: boolean | null;
+  tmuxAutoAttach?: string | null;
+  preferMosh?: boolean;
+  preferredTerminal?: string | null;
+  startupCommand?: string | null;
+  /** `socks5://host:port` or `http://host:port`. */
+  proxy?: string | null;
+  env?: Record<string, string>;
+  icon?: string | null;
+}
+
+export interface GroupSummary {
+  id: string;
+  label: string;
+  parentId: string | null;
+}
+
+/** Non-secret credential metadata returned to the UI. Secrets never cross IPC. */
+export interface CredentialSummary {
+  id: string;
+  label: string;
+  username: string | null;
+  method: CredentialMethod;
+}
+
+export type NewCredentialInput =
+  | {
+      label: string;
+      username: string | null;
+      method: "password";
+      password: string;
+    }
+  | {
+      label: string;
+      username: string | null;
+      method: "private_key";
+      privateKey: string;
+      passphrase: string | null;
+      /** Text of the `*-cert.pub` that belongs to the key. */
+      certificate?: string | null;
+    }
+  | {
+      label: string;
+      username: string | null;
+      method: "agent";
+    };
+
+export interface KnownHostSummary {
+  id: string;
+  pattern: string;
+  port: number;
+  algorithm: string;
+  fingerprint: string;
+  marker: "trusted" | "cert_authority" | "revoked";
+}
+
+export type HostKeyIssue =
+  | {
+      kind: "unknown";
+      hostname: string;
+      port: number;
+      algorithm: string;
+      fingerprint: string;
+      publicKey: string;
+    }
+  | {
+      kind: "mismatch";
+      hostname: string;
+      port: number;
+      algorithm: string;
+      knownFingerprints: string[];
+      presentedFingerprint: string;
+    }
+  | {
+      kind: "revoked";
+      hostname: string;
+      port: number;
+      fingerprint: string;
+    };
+
+export type ConnectResult =
+  | {
+      status: "connected";
+      sessionId: string;
+      hostFingerprint: string;
+      /** Null unless the user asked to save the password they typed. */
+      credentialSaved?: boolean | null;
+      /** The terminal runs over Mosh. */
+      mosh?: boolean;
+      /** Something the user should know, such as why Mosh wasn't used. */
+      notice?: string;
+    }
+  | {
+      status: "cancelled";
+    }
+  | {
+      status: "host_key_issue";
+      issue: HostKeyIssue;
+    }
+  | {
+      status: "error";
+      message: string;
+    };
+
+export interface AuthPrompt {
+  promptId: string;
+  hostname: string;
+  port: number;
+  username: string;
+  isJumpHost: boolean;
+  kind: "password" | "keyboard_interactive";
+  title: string;
+  instructions: string;
+  fields: { label: string; echo: boolean }[];
+  attempt: number;
+  canSave: boolean;
+}
+
+export type TerminalEvent =
+  | { type: "auth_prompt"; prompt: AuthPrompt }
+  | { type: "data"; bytes: Uint8Array }
+  /** Sent by the app itself, before the first output of a session that replaced a lost one. */
+  | { type: "reconnected" }
+  | { type: "exit"; code: number }
+  /** `lost`: the connection dropped, rather than the shell ending by itself. */
+  | { type: "closed"; reason: string; lost?: boolean };
+
+/** A device in a private network such as Tailscale. */
+interface NetworkDevice {
+  network: string;
+  name: string;
+  address: string;
+  os: string | null;
+  online: boolean;
+  /** A saved host already points at it. */
+  known: boolean;
+}
+
+export interface NetworkDevices {
+  networks: string[];
+  devices: NetworkDevice[];
+  problems: string[];
+}
+
+export interface ImportReport {
+  hostsImported: number;
+  knownHostsImported: number;
+  warnings: string[];
+  /** Key files the hosts use, by path. They are only read by `importKeyFiles`. */
+  keyFiles?: { path: string; hostCount: number }[];
+}
+
+/** What a file from PuTTY, MobaXterm or a table holds. Passwords in it never get this far. */
+export interface OtherApp {
+  source: string;
+  hosts: { name: string; address: string; port: number; username?: string | null }[];
+  alreadyThere: number;
+  skipped: string[];
+  secretsIgnored: number;
+}
+
+export interface KeyImport {
+  keysImported: number;
+  skipped: string[];
+}
+
+export interface RgbColor {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface TerminalTheme {
+  name: string;
+  foreground: RgbColor;
+  background: RgbColor;
+  cursor: RgbColor;
+  selection_background: RgbColor;
+  ansi: RgbColor[];
+}
+
+export interface UiTheme {
+  is_dark: boolean;
+  background: RgbColor;
+  surface: RgbColor;
+  surface_elevated: RgbColor;
+  border: RgbColor;
+  text: RgbColor;
+  text_muted: RgbColor;
+  accent: RgbColor;
+  danger: RgbColor;
+}
+
+export interface ThemePreset {
+  id: string;
+  name: string;
+  terminal: TerminalTheme;
+  ui?: UiTheme;
+}
+
+export interface ContrastAudit {
+  ratio: number;
+  meets_aa: boolean;
+  meets_aaa: boolean;
+  warning: string | null;
+}
+
+/** A font family installed on this computer. */
+export interface SystemFont {
+  family: string;
+  monospace: boolean;
+}
+
+export type CursorStyle = "block" | "bar" | "underline";
+
+export interface TerminalSettings {
+  theme: ThemeMode;
+  /** Id of the applied preset, so the Appearance view can mark it as selected. */
+  themeId?: string | null;
+  fontFamily: string;
+  fontSize: number;
+  lineHeight?: number;
+  letterSpacing?: number;
+  cursorStyle?: CursorStyle;
+  cursorBlink?: boolean;
+  scrollback?: number;
+  screenReaderMode?: boolean;
+  customCss?: string;
+  /** Only read, to move an old font file to lib/fonts.ts. */
+  customFontUrl?: string;
+  customFontName?: string;
+  /** A font list for the interface. Empty: the one from the look. */
+  uiFontFamily?: string;
+  fontWeight?: number;
+  /** Space around the terminal's text, in px. */
+  padding?: number;
+  /** Lighten or darken text until it stands out this much. 1 leaves the theme alone. */
+  minimumContrast?: number;
+  /** Draw terminals with the graphics chip. Unset: where there is one. */
+  gpuDrawing?: boolean;
+  /** Fade the panels that don't have the keyboard. */
+  dimPanels?: boolean;
+  /** How long motion takes, 1 being normal. */
+  motionSpeed?: number;
+  animationLevel?: AnimationLevel;
+  /** Draw a short trail when the terminal's cursor jumps. */
+  cursorTrail?: boolean;
+  /** Show how a command probably goes on. */
+  suggestions?: boolean;
+  /** Draw typing before a slow server has answered. */
+  quickEcho?: boolean;
+  /** Ask before a destructive command runs on a protected host. */
+  guardCommands?: boolean;
+  /** Size of the interface, 1 being normal. The terminal has its own font size. */
+  uiScale?: number;
+  mascotUrl?: string;
+  terminalTheme?: TerminalTheme | null;
+  uiTheme?: UiTheme | null;
+  style?: UiStyle;
+  /** Try again by itself when a connection drops. */
+  autoReconnect?: boolean;
+}
+
+/** Mirrors `core-domain::Extension`. The core checks it before the UI ever sees one. */
+export interface ExtensionAction {
+  title: string;
+  command: string;
+  run?: "background" | "terminal";
+  confirm?: boolean;
+  inputs?: ExtensionInput[];
+}
+/** Asked for before an action runs. */
+interface ExtensionInput {
+  name: string;
+  label: string;
+  default?: string;
+}
+export interface ExtensionView {
+  title: string;
+  command: string;
+  columns?: string[];
+  /** Paths into JSON output, one per column. */
+  json?: string[];
+  actions?: ExtensionAction[];
+  /** Seconds between automatic refreshes. */
+  refresh?: number;
+  status?: { column: string; good?: string[]; warn?: string[]; bad?: string[] };
+  /** The column to draw as a bar. */
+  meter?: string;
+}
+export interface Extension {
+  format: string;
+  id: string;
+  name: string;
+  author: string;
+  description: string;
+  views?: ExtensionView[];
+  actions?: ExtensionAction[];
+}
+export interface ExtensionOutput {
+  rows: string[][];
+  text: string;
+  error: string | null;
+}
+
+export interface SnippetSummary {
+  id: string;
+  /** Goes up with every change, wherever it was made. */
+  revision: number;
+  label: string;
+  command: string;
+  description: string | null;
+  tags: string[];
+  autoExecute: boolean;
+  placeholders: string[];
+}
+
+export interface SnippetInput {
+  id?: string;
+  /** Of the item as it was when the form opened. Left out for a new one. */
+  revision?: number | null;
+  label: string;
+  command: string;
+  description: string | null;
+  tags: string[];
+  autoExecute: boolean;
+}
+
+export interface TunnelSummary {
+  id: string;
+  /** Goes up with every change, wherever it was made. */
+  revision: number;
+  label: string;
+  hostId: string;
+  summary: string;
+  autoStart: boolean;
+}
+
+export interface TunnelInput {
+  id?: string;
+  /** Of the item as it was when the form opened. Left out for a new one. */
+  revision?: number | null;
+  label: string;
+  hostId: string;
+  mode: "local" | "remote" | "dynamic";
+  bindHost: string;
+  bindPort: number;
+  targetHost?: string;
+  targetPort?: number;
+  autoStart: boolean;
+}
+
+export interface CommandResult {
+  output: string;
+  errors: string;
+  status: number | null;
+}
+
+/** A server's file that was changed on this computer and never sent back. */
+export interface UnsentCopy {
+  id: string;
+  name: string;
+  path: string;
+  /** Seconds since 1970. */
+  changedAt: number;
+}
+
+/** What happens to a server's file while it is open in the editor of this computer. */
+export type EditEvent =
+  | { type: "saved" }
+  | { type: "conflict" }
+  | { type: "failed"; message: string }
+  /** `copy` is the file on this computer, when the server lacks something that was saved there. */
+  | { type: "ended"; copy: string | null };
+
+export interface ActiveTunnel {
+  tunnelId: string;
+  sessionId?: string;
+  boundAddr: string | null;
+  remoteBoundPort: number | null;
+  activeConnections: number;
+  totalConnections: number;
+  bytesTx: number;
+  bytesRx: number;
+}
+
+export interface RemoteEntry {
+  name: string;
+  path: string;
+  kind?: "file" | "directory" | "symlink" | "other";
+  is_dir: boolean;
+  size: number;
+  permissions: number | null;
+  modified_at?: number | null;
+}
+
+export interface TransferJob {
+  id: string;
+  direction: "upload" | "download" | "between";
+  local_path: string;
+  remote_path: string;
+  bytes_transferred: number;
+  total_bytes: number | null;
+  state: {
+    state: "queued" | "running" | "completed" | "cancelled" | "failed";
+    message?: string;
+  };
+}
+
+export interface DetectedBackend {
+  id: string;
+  label: string;
+  /** What opening a second server does there. */
+  note: string;
+  available: boolean;
+}
+
+export interface HealthFinding {
+  severity: "critical" | "warning" | "info";
+  message: string;
+  /** What it is about, and what to do. */
+  item_label?: string;
+  remediation?: string;
+}
+
+export interface AgentStatus {
+  running: boolean;
+  socketPath: string | null;
+  loadedKeys: number;
+}
+
+export interface SyncResult {
+  /** The folder went back to an earlier state. Nothing was synced; the user has to decide. */
+  older: boolean;
+  sent: number;
+  received: number;
+  conflicts: number;
+  /** Files in the folder that aren't Acorn's or failed their check. */
+  ignoredFiles: number;
+  /** The damaged ones among them, by name. */
+  damagedFiles: string[];
+  /** Set on another computer, and valid here from now on. */
+  passwordChanged: boolean;
+  recoveryChanged: boolean;
+  /** Why the folder could not be written, when a new password came from it all the same. */
+  notWritten: string | null;
+}
+
+/** What bringing back a backup did. */
+export interface Restore {
+  restored: number;
+  unchanged: number;
+  /** Changed here after the backup: both versions are kept. */
+  newerHere: number;
+}
+
+/** A vault another computer put in a sync folder. */
+export interface FolderVault {
+  id: string;
+  name: string;
+}
+
+export function rgbToHex(c: RgbColor): string {
+  const hex = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${hex(c.r)}${hex(c.g)}${hex(c.b)}`;
+}

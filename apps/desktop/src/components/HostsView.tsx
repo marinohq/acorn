@@ -1,0 +1,623 @@
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  FileDown,
+  Info,
+  LayoutGrid,
+  List,
+  Pencil,
+  Plug,
+  Plus,
+  Search,
+  Tag,
+  X,
+} from "lucide-react";
+import { type FormEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { envAttributes, envName, isProtected } from "../lib/environment";
+import { address as addressOf, findHosts, whyFound } from "../lib/findHost";
+import { formatAgo, type HostColor } from "../lib/hostColor";
+import { takeTile } from "../lib/motion";
+import type { Workspace } from "../lib/settings";
+import { terminalName } from "../lib/terminals";
+import type { CredentialSummary, Environment, GroupSummary, HostSummary } from "../types";
+import { looksLikeQuickConnect } from "./CommandPalette";
+import { EnvPill } from "./EnvironmentPicker";
+import { FirstHost } from "./FirstHost";
+import { Form } from "./Form";
+import { HostFacts, type HostLinks, HostRoute, HostWork } from "./HostParts";
+import { LongList } from "./LongList";
+import { Menu } from "./Menu";
+import { WayGlyph } from "./Route";
+import { ServerIcon } from "./ServerIcon";
+import {
+  DetailPane,
+  EmptyState,
+  Found,
+  IconButton,
+  Segmented,
+  Spinner,
+  ViewHeader,
+  Why,
+} from "./ui";
+
+interface Props {
+  hosts: HostSummary[];
+  groups: GroupSummary[];
+  credentials?: CredentialSummary[];
+  /** Whether the details pane is open, and how to change that. */
+  details?: boolean;
+  onDetailsChange?: (open: boolean) => void;
+  layout: "grid" | "list";
+  recentHostIds: string[];
+  hostColors?: Readonly<Record<string, HostColor>>;
+  lastConnected?: Readonly<Record<string, number>>;
+  connectingIds: ReadonlySet<string>;
+  openSessionsByHost: ReadonlyMap<string, number>;
+  onLayoutChange: (l: "grid" | "list") => void;
+  onConnect: (h: HostSummary) => void;
+  onEdit: (h: HostSummary) => void;
+  /** With an address to start from, if there is one. */
+  onAdd: (address?: string) => void;
+  /** Sessions, tunnels and snippets, for the details. */
+  links: HostLinks;
+  onImport: () => void;
+  onImportOther?: () => void;
+  onFindDevices?: () => void;
+  onQuickConnect: (target: string) => void;
+  onLaunchExternal?: (h: HostSummary) => void;
+  workspaces?: readonly Workspace[];
+  onOpenWorkspace?: (w: Workspace) => void;
+  onDeleteWorkspace?: (id: string) => void;
+}
+
+export function HostsView({
+  hosts,
+  groups,
+  credentials = [],
+  details = false,
+  onDetailsChange,
+  layout,
+  recentHostIds,
+  hostColors = {},
+  lastConnected = {},
+  connectingIds,
+  openSessionsByHost,
+  onLayoutChange,
+  onConnect,
+  onEdit,
+  onAdd,
+  links,
+  onImport,
+  onImportOther,
+  onFindDevices,
+  onQuickConnect,
+  onLaunchExternal,
+  workspaces = [],
+  onOpenWorkspace,
+  onDeleteWorkspace,
+}: Props) {
+  const [search, setSearch] = useState("");
+  const [groupFilter, setGroupFilter] = useState<string | null>(null);
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [copiedHostId, setCopiedHostId] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const groupCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const h of hosts) {
+      if (h.groupId) map.set(h.groupId, (map.get(h.groupId) ?? 0) + 1);
+    }
+    return map;
+  }, [hosts]);
+
+  const byId = useMemo(() => new Map(hosts.map((h) => [h.id, h])), [hosts]);
+  const allTags = useMemo(
+    () => Array.from(new Set(hosts.flatMap((h) => h.tags))).sort((a, b) => a.localeCompare(b)),
+    [hosts],
+  );
+  // The letter shows at once, the list follows.
+  const q = useDeferredValue(search.trim());
+  const byName = useMemo(() => [...hosts].sort((a, b) => a.label.localeCompare(b.label)), [hosts]);
+  const candidates = useMemo(
+    () =>
+      byName.filter(
+        (h) =>
+          (!groupFilter || h.groupId === groupFilter) && (!tagFilter || h.tags.includes(tagFilter)),
+      ),
+    [byName, groupFilter, tagFilter],
+  );
+  const filtered = useMemo(() => findHosts(candidates, q), [candidates, q]);
+
+  const recent = recentHostIds
+    .map((id) => byId.get(id))
+    .filter((h): h is HostSummary => Boolean(h))
+    .slice(0, 4);
+  const filtering = Boolean(q || groupFilter || tagFilter);
+
+  const sections: Array<{
+    id: string;
+    title: string;
+    hosts: HostSummary[];
+    /** What all of them share. The heading says it once, so the rows needn't. */
+    env?: Environment;
+  }> = [];
+  if (groups.length > 0 && !groupFilter) {
+    for (const g of groups) {
+      const list = filtered.filter((h) => h.groupId === g.id);
+      if (list.length) sections.push({ id: g.id, title: g.label, hosts: list });
+    }
+    const known = new Set(groups.map((g) => g.id));
+    const rest = filtered.filter((h) => !h.groupId || !known.has(h.groupId));
+    if (rest.length) sections.push({ id: "__ungrouped", title: "Ungrouped", hosts: rest });
+  } else {
+    sections.push({ id: "__all", title: "", hosts: filtered });
+  }
+
+  for (const s of sections) {
+    const env = s.hosts[0]?.environment;
+    if (
+      s.title &&
+      env &&
+      envName(env) &&
+      s.hosts.every((h) => envName(h.environment) === envName(env))
+    )
+      s.env = env;
+  }
+
+  const shown = details
+    ? filtering
+      ? // Beside results, one of them: the one that was picked, or the best.
+        (filtered.find((h) => h.id === selectedId) ?? filtered[0])
+      : (selectedId && byId.get(selectedId)) || recent[0] || sections[0]?.hosts[0]
+    : undefined;
+
+  // One box for both jobs (Termius): Enter connects to user@host, or to the
+  // only host left after filtering.
+  function submitSearch(e: FormEvent) {
+    e.preventDefault();
+    const t = search.trim();
+    if (!t) return;
+    // For what is typed now: the list may still show the letter before.
+    const found = findHosts(candidates, t);
+    if (looksLikeQuickConnect(t) && found.length === 0) {
+      onQuickConnect(t);
+      setSearch("");
+    } else if (found.length === 1) {
+      onConnect(found[0]);
+    } else if (looksLikeQuickConnect(t)) {
+      onQuickConnect(t);
+      setSearch("");
+    }
+  }
+
+  const renderHost = (h: HostSummary, said: boolean) => {
+    const busy = connectingIds.has(h.id);
+    const open = openSessionsByHost.get(h.id) ?? 0;
+    const jump = h.jumpHosts?.[0] ? byId.get(h.jumpHosts[0]) : undefined;
+    const address = addressOf(h);
+    return (
+      <li
+        key={h.id}
+        className={`host${open > 0 ? " is-open" : ""}${shown?.id === h.id ? " is-shown" : ""}`}
+        data-color={hostColors[h.id]}
+      >
+        <button
+          type="button"
+          className="host-main"
+          aria-label={`Connect to ${h.label}`}
+          aria-busy={busy}
+          onClick={() => {
+            if (!busy) onConnect(h);
+          }}
+        >
+          <ServerIcon host={h} size={layout === "grid" ? "lg" : "sm"} />
+          <span className="host-name">
+            <span className="host-label">
+              <Found text={h.label} query={q} />
+            </span>
+            {hostColors[h.id] && <span className="host-color" aria-hidden="true" />}
+            {!said && <EnvPill env={h.environment} query={q} />}
+            {q && <Why texts={whyFound(h, q)} query={q} />}
+          </span>
+          <span className="host-addr">
+            <Found text={address} query={q} />
+          </span>
+          <span className="host-route">
+            {jump && (
+              <>
+                <WayGlyph /> {jump.label}
+              </>
+            )}
+          </span>
+          <span className="host-tags" title={h.tags.join(", ")}>
+            <Found text={h.tags.join(", ")} query={q} />
+          </span>
+          <span className="host-state">
+            {busy ? (
+              <>
+                <Spinner size={13} /> Connecting
+              </>
+            ) : open > 0 ? (
+              <>
+                <span className="led led-connected" aria-hidden="true" />
+                {open === 1 ? "Open" : `${open} open`}
+              </>
+            ) : lastConnected[h.id] ? (
+              <span
+                className="host-ago"
+                title={`Last connected ${new Date(lastConnected[h.id]).toLocaleString()}`}
+              >
+                {formatAgo(lastConnected[h.id])}
+              </span>
+            ) : (
+              <span className="sr-only">Never connected</span>
+            )}
+          </span>
+        </button>
+        <div className="host-actions">
+          <IconButton
+            label={
+              copiedHostId === h.id
+                ? `Copied SSH command for ${h.label}`
+                : `Copy SSH command for ${h.label}`
+            }
+            active={copiedHostId === h.id}
+            onClick={() => {
+              const portFlag = h.port !== 22 ? ` -p ${h.port}` : "";
+              const target = h.username ? `${h.username}@${h.hostname}` : h.hostname;
+              void navigator.clipboard?.writeText(`ssh${portFlag} ${target}`);
+              setCopiedHostId(h.id);
+              if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+              copyTimerRef.current = setTimeout(() => setCopiedHostId(null), 1400);
+            }}
+          >
+            {copiedHostId === h.id ? (
+              <Check size={15} className="ic-check-morph" aria-hidden="true" />
+            ) : (
+              <Copy size={15} aria-hidden="true" />
+            )}
+          </IconButton>
+          {onLaunchExternal && h.preferredTerminal && (
+            <IconButton
+              label={`Open ${h.label} in ${terminalName(h.preferredTerminal)}`}
+              onClick={() => onLaunchExternal(h)}
+            >
+              <ExternalLink size={15} />
+            </IconButton>
+          )}
+          {onDetailsChange && (
+            <IconButton
+              label={`Show details of ${h.label}`}
+              onClick={() => {
+                takeTile(h.id, ".host-section");
+                flushSync(() => {
+                  setSelectedId(h.id);
+                  onDetailsChange(true);
+                });
+                // In a small window they are below the list.
+                viewRef.current?.querySelector(".detail")?.scrollIntoView?.({ block: "nearest" });
+              }}
+            >
+              <Info size={15} />
+            </IconButton>
+          )}
+          <IconButton label={`Edit ${h.label}`} onClick={() => onEdit(h)}>
+            <Pencil size={15} />
+          </IconButton>
+        </div>
+      </li>
+    );
+  };
+
+  const row = (h: HostSummary) => renderHost(h, false);
+  const sayingEnv = (h: HostSummary) => renderHost(h, true);
+  const lastSeen = (h: HostSummary) =>
+    lastConnected[h.id] ? formatAgo(lastConnected[h.id]) : "Never";
+  const quickTarget = looksLikeQuickConnect(search.trim()) ? search.trim() : null;
+  function clearFilters() {
+    setSearch("");
+    setGroupFilter(null);
+    setTagFilter(null);
+  }
+
+  return (
+    <div ref={viewRef} className="view view-hosts with-detail">
+      <div className="view-main">
+        {hosts.length === 0 ? (
+          <h1 className="sr-only">Hosts</h1>
+        ) : (
+          <ViewHeader
+            title="Hosts"
+            search={
+              hosts.length > 0 && (
+                <Form className="omnibox" onSubmit={submitSearch}>
+                  <Search size={16} aria-hidden="true" />
+                  <input
+                    type="search"
+                    aria-label="Search hosts or connect"
+                    placeholder="Search hosts, or type user@host to connect"
+                    value={search}
+                    spellCheck={false}
+                    autoComplete="off"
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  {quickTarget ? (
+                    <button type="submit" className="btn btn-sm btn-primary">
+                      <Plug size={14} aria-hidden="true" /> Connect to {quickTarget}
+                    </button>
+                  ) : (
+                    <kbd className="kbd">⏎</kbd>
+                  )}
+                </Form>
+              )
+            }
+            actions={
+              hosts.length > 0 && (
+                <>
+                  <Menu
+                    label="Import hosts"
+                    icon={<FileDown size={16} />}
+                    items={[
+                      { id: "ssh", label: "From ~/.ssh/config", run: onImport },
+                      ...(onImportOther
+                        ? [{ id: "other", label: "From another app", run: onImportOther }]
+                        : []),
+                      ...(onFindDevices
+                        ? [{ id: "network", label: "Find devices", run: onFindDevices }]
+                        : []),
+                    ]}
+                  />
+                  <button
+                    type="button"
+                    className={`btn${shown ? "" : " btn-primary"}`}
+                    onClick={() => onAdd()}
+                  >
+                    <Plus size={15} aria-hidden="true" /> New host
+                  </button>
+                </>
+              )
+            }
+          >
+            {hosts.length > 0 && (
+              <div className="filter-stack">
+                {/* biome-ignore lint/a11y/useSemanticElements: a toolbar of toggle chips, not a form fieldset */}
+                <div className="filter-row" role="group" aria-label="Filters">
+                  <div className="filter-chips">
+                    <button
+                      type="button"
+                      className={`filter-chip${groupFilter === null && tagFilter === null ? " is-on" : ""}`}
+                      aria-pressed={groupFilter === null && tagFilter === null}
+                      onClick={clearFilters}
+                    >
+                      All <span className="chip-count">{hosts.length}</span>
+                    </button>
+                    {groups.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        className={`filter-chip${groupFilter === g.id ? " is-on" : ""}`}
+                        aria-pressed={groupFilter === g.id}
+                        onClick={() => setGroupFilter(groupFilter === g.id ? null : g.id)}
+                      >
+                        {g.label} <span className="chip-count">{groupCounts.get(g.id) ?? 0}</span>
+                      </button>
+                    ))}
+                    {allTags.length > 0 && (
+                      <button
+                        type="button"
+                        className={`filter-chip filter-tags-toggle${tagsOpen || tagFilter ? " is-on" : ""}`}
+                        aria-expanded={tagsOpen}
+                        onClick={() => setTagsOpen((v) => !v)}
+                      >
+                        <Tag size={12} aria-hidden="true" />
+                        <span>{tagFilter ? `#${tagFilter}` : `Tags (${allTags.length})`}</span>
+                        <ChevronDown
+                          size={12}
+                          className={`chev${tagsOpen ? " is-open" : ""}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    )}
+                    {filtering && (
+                      <IconButton label="Reset filters" onClick={clearFilters}>
+                        <X size={14} />
+                      </IconButton>
+                    )}
+                  </div>
+                  <Segmented
+                    label="Layout"
+                    value={layout}
+                    onChange={onLayoutChange}
+                    options={[
+                      { value: "list", label: "List", icon: <List size={14} aria-hidden="true" /> },
+                      {
+                        value: "grid",
+                        label: "Grid",
+                        icon: <LayoutGrid size={14} aria-hidden="true" />,
+                      },
+                    ]}
+                  />
+                </div>
+                {tagsOpen && allTags.length > 0 && (
+                  // biome-ignore lint/a11y/useSemanticElements: tag filter drawer
+                  <div className="tag-drawer" role="group" aria-label="Filter by tag">
+                    {allTags.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        className={`filter-chip filter-tag${tagFilter === t ? " is-on" : ""}`}
+                        aria-pressed={tagFilter === t}
+                        onClick={() => setTagFilter(tagFilter === t ? null : t)}
+                      >
+                        #{t}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </ViewHeader>
+        )}
+
+        <div className="view-body">
+          {hosts.length === 0 ? (
+            <FirstHost
+              onQuickConnect={onQuickConnect}
+              onAdd={onAdd}
+              onImport={onImport}
+              onImportOther={onImportOther}
+              onFindDevices={onFindDevices}
+            />
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              title={quickTarget ? `Connect to ${quickTarget}?` : "No matching hosts"}
+              body={
+                quickTarget
+                  ? "No saved host matches. Press Enter to open a one-off session; it won't be saved."
+                  : q
+                    ? `Nothing matches “${search.trim()}”. Try a hostname, user or tag.`
+                    : "No hosts match these filters."
+              }
+              actions={
+                <button type="button" className="btn" onClick={clearFilters}>
+                  Reset filters
+                </button>
+              }
+            />
+          ) : (
+            <>
+              {!filtering && workspaces.length > 0 && (
+                <section className="host-section recent" aria-label="Workspaces">
+                  <h2 className="group-title">Workspaces</h2>
+                  <ul className="recent-strip">
+                    {workspaces.map((w) => (
+                      <li key={w.id} className="workspace-pill">
+                        <button
+                          type="button"
+                          className="recent-pill"
+                          onClick={() => onOpenWorkspace?.(w)}
+                          aria-label={`Open workspace ${w.name}`}
+                        >
+                          <span className="workspace-icons" aria-hidden="true">
+                            {w.tabs.slice(0, 3).map((t, i) => {
+                              const h = t.hostId ? byId.get(t.hostId) : undefined;
+                              return h ? <ServerIcon key={i} host={h} size="sm" /> : null;
+                            })}
+                          </span>
+                          <span>{w.name}</span>
+                          <span className="muted small">{w.tabs.length}</span>
+                        </button>
+                        <IconButton
+                          label={`Delete workspace ${w.name}`}
+                          onClick={() => onDeleteWorkspace?.(w.id)}
+                        >
+                          <X size={13} />
+                        </IconButton>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {!filtering && recent.length > 0 && hosts.length > 4 && (
+                <section className="host-section recent" aria-label="Recent">
+                  <h2 className="group-title">Recent</h2>
+                  <ul className="recent-strip">
+                    {recent.map((h) => (
+                      <li key={h.id}>
+                        <button
+                          type="button"
+                          className="recent-pill"
+                          onClick={() => onConnect(h)}
+                          aria-label={`Reconnect to ${h.label}`}
+                        >
+                          <ServerIcon host={h} size="sm" />
+                          <span>{h.label}</span>
+                          {isProtected(h.environment) && <EnvPill env={h.environment} />}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {sections.map((s) => (
+                <section key={s.id} className="host-section" aria-label={s.title || "Hosts"}>
+                  {s.title && (
+                    <h2 className="group-title" {...envAttributes(s.env)}>
+                      {s.title}
+                      {s.env && !s.title.toLowerCase().startsWith(envName(s.env)) && (
+                        <EnvPill env={s.env} />
+                      )}
+                      <span className="group-count">{s.hosts.length}</span>
+                    </h2>
+                  )}
+                  <ul className={layout === "grid" ? "host-grid" : "host-table"}>
+                    <LongList as="li" items={s.hosts}>
+                      {/* Cards and results are read one by one, far from the heading. */}
+                      {s.env && layout === "list" && !filtering ? sayingEnv : row}
+                    </LongList>
+                  </ul>
+                </section>
+              ))}
+            </>
+          )}
+        </div>
+      </div>
+      {shown && (
+        <DetailPane
+          label={`Details of ${shown.label}`}
+          title={
+            <span className="detail-host">
+              {shown.label}
+              {envName(shown.environment) !== "" && <EnvPill env={shown.environment} />}
+            </span>
+          }
+          subtitle={<span className="mono">{addressOf(shown)}</span>}
+          onClose={() => onDetailsChange?.(false)}
+          actions={
+            <>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={connectingIds.has(shown.id)}
+                onClick={() => onConnect(shown)}
+              >
+                {openSessionsByHost.has(shown.id) ? "New session" : "Connect"}
+              </button>
+              <button type="button" className="btn" onClick={() => onEdit(shown)}>
+                Edit
+              </button>
+            </>
+          }
+        >
+          <HostRoute
+            host={shown}
+            hosts={hosts}
+            open={openSessionsByHost.has(shown.id)}
+            busy={connectingIds.has(shown.id)}
+            onSelect={(h) => setSelectedId(h.id)}
+          />
+          {shown.notes && <p className="detail-notes">{shown.notes}</p>}
+          <HostWork
+            host={shown}
+            hosts={hosts}
+            links={links}
+            onSelect={(h) => setSelectedId(h.id)}
+          />
+          <HostFacts host={shown} credentials={credentials} last={lastSeen(shown)} />
+        </DetailPane>
+      )}
+    </div>
+  );
+}

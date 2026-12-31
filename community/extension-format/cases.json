@@ -1,0 +1,905 @@
+{
+  "about": "For any program that reads the format. 'schema' says whether schema.json catches it; the rest needs code. A null result means the value must be refused.",
+  "valid": [
+    {
+      "name": "one action",
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "actions": [
+          {
+            "title": "Go",
+            "command": "uptime"
+          }
+        ]
+      }
+    },
+    {
+      "name": "text without columns",
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "uptime"
+          }
+        ]
+      }
+    },
+    {
+      "name": "go templates are not placeholders",
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "docker ps --format '{{.Names}}'",
+            "columns": [
+              "name"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "everything",
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "refresh": 5,
+            "meter": "used",
+            "status": {
+              "column": "name",
+              "good": [
+                "Up"
+              ],
+              "warn": [],
+              "bad": [
+                "Exited"
+              ]
+            },
+            "actions": [
+              {
+                "title": "Go",
+                "command": "scale {{name}} {{count}}",
+                "run": "terminal",
+                "confirm": true,
+                "inputs": [
+                  {
+                    "name": "count",
+                    "label": "How many",
+                    "default": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder after an equals sign",
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "x --name={{name}}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "json output",
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "docker ps --format json",
+            "columns": [
+              "name",
+              "state"
+            ],
+            "json": [
+              "Names",
+              "State.Status"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "quoted substitutions without a placeholder, and a quoted variable with one",
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "echo \"$(hostname)\"",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "ls \"${HOME}\" {{name}}"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown format",
+      "schema": true,
+      "extension": {
+        "format": "other/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "actions": [
+          {
+            "title": "Go",
+            "command": "ls"
+          }
+        ]
+      }
+    },
+    {
+      "name": "nothing in it",
+      "schema": true,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test"
+      }
+    },
+    {
+      "name": "unknown field",
+      "schema": true,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "cmd": "ls"
+          }
+        ]
+      }
+    },
+    {
+      "name": "capitals in the id",
+      "schema": true,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "Docker",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "ls"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "refresh too often",
+      "schema": true,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "refresh": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "line break in a command",
+      "schema": true,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "ls\nrm x"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "nine columns",
+      "schema": true,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "a",
+              "b",
+              "c",
+              "d",
+              "e",
+              "f",
+              "g",
+              "h",
+              "i"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "meter is not a column",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "meter": "size"
+          }
+        ]
+      }
+    },
+    {
+      "name": "status is not a column",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "status": {
+              "column": "size"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "input named like a column",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "a {{name}}",
+                "inputs": [
+                  {
+                    "name": "name",
+                    "label": "L"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown placeholder",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo {{other}}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder in single quotes",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo '{{name}}'"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder in double quotes",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo \"{{name}}\""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder in quotes within a quoted command substitution",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo \"$(basename \"{{name}}\")\""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder in quotes within quoted backquotes",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo \"`basename \"{{name}}\"`\""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder in quotes within a quoted default value",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo \"${X:-\"{{name}}\"}\""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder in backquotes",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo `ls {{name}}`"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder inside another shell",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "sh -c 'docker logs {{name}}'"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder after a backslash",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo \\{{name}}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder after a dollar sign",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo ${{name}}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder as the command",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "true && {{name}}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "placeholder in a list's own command",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls {{name}}",
+            "columns": [
+              "name",
+              "used"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "quote never closed",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo 'open"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "text that reorders itself",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "ls",
+            "columns": [
+              "name",
+              "used"
+            ],
+            "actions": [
+              {
+                "title": "Go",
+                "command": "echo ‮{{name}}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a json path for only one of two columns",
+      "schema": false,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "docker ps --format json",
+            "columns": [
+              "a",
+              "b"
+            ],
+            "json": [
+              "x"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an empty part in a json path",
+      "schema": true,
+      "extension": {
+        "format": "acorn-extension/1",
+        "id": "x",
+        "name": "X",
+        "author": "Me",
+        "description": "Test",
+        "views": [
+          {
+            "title": "A",
+            "command": "docker ps --format json",
+            "columns": [
+              "a"
+            ],
+            "json": [
+              "x..y"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "commands": [
+    {
+      "command": "echo {{name}}",
+      "values": {
+        "name": "web"
+      },
+      "result": "echo 'web'"
+    },
+    {
+      "command": "echo {{name}}",
+      "values": {
+        "name": "web; rm -rf ~"
+      },
+      "result": "echo 'web; rm -rf ~'"
+    },
+    {
+      "command": "echo {{name}}",
+      "values": {
+        "name": "it's"
+      },
+      "result": "echo 'it'\\''s'"
+    },
+    {
+      "command": "echo {{name}}",
+      "values": {
+        "name": "$(id)"
+      },
+      "result": "echo '$(id)'"
+    },
+    {
+      "command": "x --n={{name}}",
+      "values": {
+        "name": "-5"
+      },
+      "result": "x --n='-5'"
+    },
+    {
+      "command": "echo {{name}}",
+      "values": {
+        "name": "-rf"
+      },
+      "result": null
+    },
+    {
+      "command": "echo {{name}}",
+      "values": {
+        "name": ""
+      },
+      "result": null
+    },
+    {
+      "command": "echo {{name}}",
+      "values": {
+        "name": "a\nb"
+      },
+      "result": null
+    },
+    {
+      "command": "echo {{name}}",
+      "values": {
+        "name": "a\\b"
+      },
+      "result": null
+    },
+    {
+      "command": "echo {{name}}",
+      "values": {
+        "name": "‮x"
+      },
+      "result": null
+    }
+  ]
+}

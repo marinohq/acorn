@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "core-ssh-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+core-domain = { path = "../../core-domain" }
+core-ssh = { path = ".." }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "parse_known_hosts"
+path = "fuzz_targets/parse_known_hosts.rs"
+test = false
+doc = false
+bench = false

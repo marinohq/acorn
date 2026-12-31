@@ -1,0 +1,57 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: ["type: bug", "status: needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security issue?** Don't file it here. Follow SECURITY.md instead.
+        Never paste private keys, passwords, recovery keys, vault files or hostnames you want to keep private.
+  - type: dropdown
+    id: app
+    attributes:
+      label: App
+      options: [Desktop, TUI / CLI, Mobile, Core library]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From Appearance → About → Copy details, or the installed package version.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Fedora 44 (Wayland), macOS 15, Windows 11…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add a host with password auth
+        2. Connect
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: server
+    attributes:
+      label: Server details (if relevant)
+      description: OpenSSH version (`ssh -V` on the server), auth method, jump hosts. No secrets.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Redact hostnames and usernames if needed.
+      render: text

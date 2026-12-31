@@ -1,0 +1,32 @@
+localspace/
+
+# Rust
+target/
+
+# Node
+node_modules/
+dist/
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Claude Code, local to one machine
+.claude/settings.local.json
+.claude/worktrees/
+
+# Secrets (never commit)
+.env
+.env.*
+*.pem
+*.key
+
+# acorn-tui, copied here while building installers (apps/desktop/scripts/build-cli.mjs)
+apps/desktop/src-tauri/binaries/
+
+# Licence texts of bundled packages (apps/desktop/scripts/build-notices.mjs)
+apps/desktop/public/third-party.txt

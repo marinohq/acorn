@@ -1,0 +1,82 @@
+{
+  "format": "acorn-extension/1",
+  "id": "proxmox",
+  "name": "Proxmox",
+  "author": "Acorn",
+  "description": "Start, stop and enter the containers and VMs on a Proxmox node.",
+  "views": [
+    {
+      "title": "Containers",
+      "command": "pct list | awk 'NR>1 {print $1 \"\\t\" $NF \"\\t\" $2}'",
+      "columns": [
+        "id",
+        "name",
+        "status"
+      ],
+      "actions": [
+        {
+          "title": "Enter",
+          "command": "pct enter {{id}}",
+          "run": "terminal"
+        },
+        {
+          "title": "Start",
+          "command": "pct start {{id}}",
+          "confirm": true
+        },
+        {
+          "title": "Shut down",
+          "command": "pct shutdown {{id}}",
+          "confirm": true
+        }
+      ],
+      "refresh": 30,
+      "status": {
+        "column": "status",
+        "good": [
+          "running"
+        ],
+        "warn": [
+          "paused"
+        ],
+        "bad": [
+          "stopped"
+        ]
+      }
+    },
+    {
+      "title": "VMs",
+      "command": "qm list | awk 'NR>1 {print $1 \"\\t\" $2 \"\\t\" $3}'",
+      "columns": [
+        "id",
+        "name",
+        "status"
+      ],
+      "actions": [
+        {
+          "title": "Start",
+          "command": "qm start {{id}}",
+          "confirm": true
+        },
+        {
+          "title": "Shut down",
+          "command": "qm shutdown {{id}}",
+          "confirm": true
+        }
+      ],
+      "refresh": 30,
+      "status": {
+        "column": "status",
+        "good": [
+          "running"
+        ],
+        "warn": [
+          "paused"
+        ],
+        "bad": [
+          "stopped"
+        ]
+      }
+    }
+  ]
+}

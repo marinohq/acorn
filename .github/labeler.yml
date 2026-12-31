@@ -1,0 +1,91 @@
+# Auto-labeling rules for actions/labeler v6.
+# Keep label names synchronized with .github/labels.yml.
+
+"area: vault":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/core-vault/**"
+          - "crates/core-store/**"
+
+"area: ssh":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/core-ssh/**"
+          - "crates/core-sshconfig/**"
+
+"area: sftp":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/core-sftp/**"
+
+"area: mosh":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/core-mosh/**"
+
+"area: sync":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/core-sync/**"
+
+"area: terminal":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/core-term/**"
+          - "crates/core-theme/**"
+
+"area: ui":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "apps/desktop/**"
+
+"area: tui":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "apps/tui/**"
+
+"area: mobile":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/core-ffi/**"
+          - "apps/mobile/**"
+
+"area: community":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "community/**"
+
+"area: ci":
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+          - "tools/**"
+          - "dev"
+          - ".githooks/**"
+          - "deny.toml"
+          - "rust-toolchain.toml"
+
+"area: docs":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "docs/**"
+          - "*.md"
+
+security:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/core-vault/**"
+          - "crates/core-ssh/**"
+          - "SECURITY.md"
+          - ".gitleaks.toml"
+          - "deny.toml"
+          - "apps/desktop/src-tauri/capabilities/**"
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/Cargo.toml"
+          - "**/Cargo.lock"
+          - "apps/desktop/package.json"
+          - "apps/desktop/pnpm-lock.yaml"
+          - ".github/dependabot.yml"

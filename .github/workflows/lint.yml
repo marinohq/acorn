@@ -1,0 +1,236 @@
+name: lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shell:
+    name: shellcheck & shfmt
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install shellcheck and shfmt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck shfmt
+
+      - name: Run shellcheck and shfmt
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(
+            {
+              printf '%s\n' dev tools/tasks.sh tools/harness/entrypoint.sh \
+                .githooks/pre-commit .githooks/commit-msg .githooks/pre-push
+              find . -type f -name '*.sh' \
+                -not -path './.git/*' \
+                -not -path './*/node_modules/*' \
+                -not -path './node_modules/*' \
+                -not -path './*/target/*' \
+                -not -path './target/*' \
+                -not -path './localspace/*' \
+                | sed 's|^\./||'
+            } | sort -u
+          )
+          echo "Checking ${#scripts[@]} shell script(s):"
+          printf '  %s\n' "${scripts[@]}"
+          shellcheck "${scripts[@]}"
+          shfmt -d "${scripts[@]}"
+
+  rust-standards:
+    name: rust standards
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Tauri Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev pkg-config
+
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop/src-tauri -> target
+
+      - name: Prepare placeholder frontend dist
+        run: mkdir -p apps/desktop/dist
+
+      - name: Check rustfmt
+        run: |
+          cargo fmt --all --check
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --all --check
+
+      - name: Check clippy (-D warnings)
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Enforce unsafe_code forbid and MIT OR Apache-2.0 license policy
+        run: |
+          python3 - <<'PY'
+          import glob, sys, tomllib
+
+          for manifest in ["Cargo.toml", "apps/desktop/src-tauri/Cargo.toml"]:
+              with open(manifest, "rb") as fh:
+                  data = tomllib.load(fh)
+              rust_lints = (
+                  data.get("workspace", {}).get("lints", {}).get("rust", {})
+                  if "workspace" in data and "lints" in data.get("workspace", {})
+                  else data.get("lints", {}).get("rust", {})
+              )
+              if rust_lints.get("unsafe_code") != "forbid":
+                  sys.exit(f"{manifest}: unsafe_code must be 'forbid', got {rust_lints.get('unsafe_code')!r}")
+              print(f"unsafe_code=forbid OK: {manifest}")
+
+          manifests = sorted(
+              glob.glob("crates/*/Cargo.toml")
+              + ["apps/tui/Cargo.toml", "apps/desktop/src-tauri/Cargo.toml"]
+          )
+          for manifest in manifests:
+              with open(manifest, "rb") as fh:
+                  data = tomllib.load(fh)
+              pkg = data.get("package", {})
+              lic = pkg.get("license")
+              if lic == {"workspace": True}:
+                  with open("Cargo.toml", "rb") as wfh:
+                      lic = tomllib.load(wfh).get("workspace", {}).get("package", {}).get("license")
+              if lic != "MIT OR Apache-2.0":
+                  sys.exit(f"{manifest}: license must be 'MIT OR Apache-2.0', got {lic!r}")
+              print(f"license OK: {manifest}")
+          PY
+
+      - name: Install cargo-deny and cargo-machete
+        run: |
+          if ! command -v cargo-binstall >/dev/null 2>&1; then
+            cargo install --locked cargo-binstall@1.28.0
+          fi
+          cargo binstall --no-confirm --locked cargo-deny@0.22.1 cargo-machete@0.10.1
+
+      - name: Run cargo deny and cargo machete
+        run: |
+          cargo deny --locked check
+          cargo deny --manifest-path apps/desktop/src-tauri/Cargo.toml --config deny.toml --locked check
+          cargo machete
+
+  repo-hygiene:
+    name: repo hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate .github YAML and SHA-pinning
+        run: |
+          python3 - <<'PY'
+          import glob, re, sys, yaml
+
+          files = sorted(glob.glob(".github/**/*.yml", recursive=True))
+          if not files:
+              sys.exit("No .github YAML files found")
+          for path in files:
+              with open(path, encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print(f"YAML OK: {path}")
+
+          sha_re = re.compile(r"^[0-9a-f]{40}$")
+          bad = []
+
+          def walk_steps(node, wf):
+              if isinstance(node, dict):
+                  uses = node.get("uses")
+                  if isinstance(uses, str):
+                      if "@" not in uses:
+                          bad.append((wf, uses, "<no ref>"))
+                      else:
+                          action, ref = uses.rsplit("@", 1)
+                          if not sha_re.match(ref):
+                              bad.append((wf, action, ref))
+                  for v in node.values():
+                      walk_steps(v, wf)
+              elif isinstance(node, list):
+                  for item in node:
+                      walk_steps(item, wf)
+
+          for wf in sorted(glob.glob(".github/workflows/*.yml")):
+              with open(wf, encoding="utf-8") as fh:
+                  doc = yaml.safe_load(fh)
+              walk_steps(doc, wf)
+          if bad:
+              sys.exit(f"Unpinned actions found: {bad}")
+          print("All workflow actions are pinned to 40-char commit SHAs.")
+          PY
+
+      - name: Run actionlint
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            docker.io/rhysd/actionlint:latest@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+
+      - name: Run hadolint
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            docker.io/hadolint/hadolint:latest-debian@sha256:9a3944b7fddcb947d1ffd90829ac1a6e5c30479223358f249d8b96c7d0019e27 \
+            hadolint tools/container/Containerfile tools/harness/Containerfile
+
+      - name: Run gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            docker.io/zricethezav/gitleaks:latest@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            dir --no-banner --config /repo/.gitleaks.toml /repo
+
+  docs-links:
+    name: docs links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check internal markdown links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --offline --no-progress --verbose README.md CONTRIBUTING.md SECURITY.md SUPPORT.md CHANGELOG.md docs/
+          fail: true
+
+      - name: Check Markdown
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            docker.io/davidanson/markdownlint-cli2:latest@sha256:b08223e17462fa15145e5ec429cd965cda4f9bc006ead6cd4dacc7de1a4edb06
+
+  pr-title:
+    name: pr title (conventional commits)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! printf '%s' "$PR_TITLE" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .{1,72}$'; then
+            echo "PR title must follow Conventional Commits, e.g. 'fix(vault): reject tampered items'" >&2
+            echo "  got: $PR_TITLE" >&2
+            exit 1
+          fi
+          echo "PR title OK: $PR_TITLE"

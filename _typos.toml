@@ -1,0 +1,21 @@
+[files]
+extend-exclude = [
+  "LICENSE-*",
+  "apps/desktop/src-tauri/vendor/",
+  "Cargo.lock",
+  "pnpm-lock.yaml",
+]
+
+[default]
+# Searches are tested with typing mistakes. Those lines end in this mark.
+extend-ignore-re = ["(?Rm)^.*typos:ignore$"]
+
+[default.extend-words]
+# Project vocabulary (crate and product names)
+Ratatui = "Ratatui"
+ratatui = "ratatui"
+caf = "caf"
+# Infrastructure names matched by the host icon rules (apps/desktop/src/lib/hostIcon.ts)
+aks = "aks"           # Azure Kubernetes Service
+routeros = "routeros" # MikroTik RouterOS
+hass = "hass"         # Home Assistant

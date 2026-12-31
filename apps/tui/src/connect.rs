@@ -1,0 +1,426 @@
+//! Raw TTY SSH passthrough for `acorn-tui connect <target>`.
+//!
+//! Enforces strict host-key verification (prompts on first-seen, hard-fails on mismatch or
+//! revoked keys), resolves multi-hop ProxyJump chains from the vault, and streams raw PTY
+//! bytes + terminal resize events directly between the user's terminal and `core-ssh`.
+
+use std::collections::BTreeSet;
+use std::io::{self, BufRead, Write};
+
+use core_domain::{
+    Host, ItemId, ItemKind, ItemMeta, ItemPayload, QuickConnect, Timestamp, Username, first_proxy,
+};
+use core_ssh::{
+    AuthMethod, AuthPromptRequest, AuthPrompter, ConnectError, ConnectTarget, HostKeyDecision,
+    JumpHop, PromptFuture, PtyRequest, ShellEvent, SshConfig, TrustSnapshot, connect_interactive,
+};
+use core_store::{VaultIndex, VaultStore};
+use core_vault::UnlockedVault;
+use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
+use secrecy::SecretString;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+/// Asks for passwords and one-time codes on the controlling terminal.
+struct TtyPrompter;
+
+impl AuthPrompter for TtyPrompter {
+    fn prompt(&self, request: AuthPromptRequest) -> PromptFuture<'_> {
+        Box::pin(async move {
+            // Terminal input blocks; keep the SSH transport running meanwhile.
+            tokio::task::spawn_blocking(move || ask_on_tty(&request).ok())
+                .await
+                .ok()
+                .flatten()
+        })
+    }
+}
+
+fn ask_on_tty(request: &AuthPromptRequest) -> Result<Vec<SecretString>, String> {
+    if request.attempt > 1 {
+        eprintln!("That was not accepted. Try again.");
+    }
+    for text in [&request.title, &request.instructions] {
+        if !text.is_empty() {
+            eprintln!("{text}");
+        }
+    }
+    request
+        .fields
+        .iter()
+        .map(|field| {
+            let prompt = prompt_text(request, &field.label);
+            if field.echo {
+                eprint!("{prompt}");
+                let _ = io::stderr().flush();
+                let mut line = String::new();
+                match io::stdin().lock().read_line(&mut line) {
+                    Ok(n) if n > 0 => Ok(SecretString::from(line.trim_end_matches(['\r', '\n']))),
+                    _ => Err("input closed".to_owned()),
+                }
+            } else {
+                crate::prompt_secret(&prompt)
+            }
+        })
+        .collect()
+}
+
+/// `(user@host) Label: `, so it is always clear which server is asking.
+fn prompt_text(request: &AuthPromptRequest, label: &str) -> String {
+    let label = label.trim_end_matches([':', ' ']);
+    let port = match request.port.get() {
+        22 => String::new(),
+        p => format!(":{p}"),
+    };
+    format!(
+        "({}@{}{port}) {label}: ",
+        request.username.as_str(),
+        request.host.as_str()
+    )
+}
+
+/// Resolve a target string (UUID, label, or `user@host[:port]`) and connect with raw TTY.
+///
+/// # Errors
+/// Returns a human-readable error message on connection, auth, or host-key failure.
+pub async fn run_connect(
+    store: &VaultStore,
+    unlocked: &UnlockedVault,
+    index: &mut VaultIndex,
+    target_str: &str,
+) -> Result<i32, String> {
+    let (connect_target, config) = resolve_target(index, target_str)?;
+
+    let session = loop {
+        let trust =
+            TrustSnapshot::from_vault(index.known_hosts().map(|(_, k)| k.clone()).collect());
+        match connect_interactive(&connect_target, &trust, &config, &TtyPrompter).await {
+            Ok(s) => break s,
+            Err(ConnectError::HostKeyRejected(rej)) => match &rej.decision {
+                HostKeyDecision::Unknown {
+                    algorithm,
+                    fingerprint,
+                } => {
+                    eprintln!(
+                        "\nHost key verification required for {}:{}",
+                        rej.host,
+                        rej.port.get()
+                    );
+                    eprintln!("  Algorithm:   {algorithm}");
+                    eprintln!("  Fingerprint: {fingerprint}");
+                    eprint!("Trust this host key and save to vault? [yes/no]: ");
+                    let _ = io::stderr().flush();
+                    let mut answer = String::new();
+                    io::stdin()
+                        .lock()
+                        .read_line(&mut answer)
+                        .map_err(|e| format!("failed to read confirmation: {e}"))?;
+                    if answer.trim().eq_ignore_ascii_case("yes")
+                        && let Some(kh) = rej
+                            .into_trusted_known_host(Timestamp::now())
+                            .map_err(|e| format!("invalid known host: {e}"))?
+                    {
+                        let meta = ItemMeta::new(unlocked.vault_id(), ItemKind::KnownHost);
+                        let payload = ItemPayload::KnownHost(kh);
+                        store
+                            .put_item(unlocked, &meta, &payload)
+                            .map_err(|e| format!("failed to save known host: {e}"))?;
+                        index.insert(meta, payload);
+                        continue;
+                    }
+                    return Err("connection aborted: host key was not trusted".into());
+                }
+                HostKeyDecision::Mismatch {
+                    known_fingerprints,
+                    presented_fingerprint,
+                    ..
+                } => {
+                    return Err(format!(
+                        "SECURITY BLOCK: HOST KEY MISMATCH for {}:{}!\n  Expected:  {}\n  Presented: {presented_fingerprint}\nConnection refused. Remove the old key from your vault explicitly if rotation was intentional.",
+                        rej.host,
+                        rej.port.get(),
+                        known_fingerprints.join(", ")
+                    ));
+                }
+                HostKeyDecision::Revoked { fingerprint } => {
+                    return Err(format!(
+                        "SECURITY BLOCK: Host key for {}:{} ({fingerprint}) is REVOKED. Connection refused.",
+                        rej.host,
+                        rej.port.get()
+                    ));
+                }
+                HostKeyDecision::Trusted => {
+                    return Err("unexpected host key decision".into());
+                }
+            },
+            Err(e) => return Err(format!("SSH connection failed: {e}")),
+        }
+    };
+
+    let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
+    #[cfg(not(unix))]
+    let mut shown = (cols, rows);
+    let shell = session
+        .open_shell(PtyRequest {
+            term: std::env::var("TERM").unwrap_or_else(|_| "xterm-256color".into()),
+            cols: u32::from(cols),
+            rows: u32::from(rows),
+        })
+        .await
+        .map_err(|e| format!("failed to open PTY shell: {e}"))?;
+    let (writer, mut events) = shell.into_parts();
+
+    enable_raw_mode().map_err(|e| format!("failed to enable raw terminal mode: {e}"))?;
+    let mut stdin = tokio::io::stdin();
+    let mut stdout = tokio::io::stdout();
+    let mut in_buf = [0u8; 4096];
+    let mut exit_code = 0i32;
+
+    #[cfg(unix)]
+    let mut sigwinch =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change()).ok();
+
+    let loop_result: Result<(), String> = loop {
+        #[cfg(unix)]
+        let resize_fut = async {
+            match sigwinch.as_mut() {
+                Some(sig) => {
+                    sig.recv().await;
+                }
+                None => std::future::pending::<()>().await,
+            }
+        };
+        // Windows has no signal for this, so look now and then.
+        #[cfg(not(unix))]
+        let resize_fut = async {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                let now = crossterm::terminal::size().unwrap_or(shown);
+                if now != shown {
+                    shown = now;
+                    break;
+                }
+            }
+        };
+
+        tokio::select! {
+            read_res = stdin.read(&mut in_buf) => {
+                match read_res {
+                    Ok(0) => break Ok(()),
+                    Ok(n) => {
+                        if writer.write(&in_buf[..n]).await.is_err() {
+                            break Ok(());
+                        }
+                    }
+                    Err(e) => break Err(format!("stdin error: {e}")),
+                }
+            }
+            () = resize_fut => {
+                if let Ok((new_cols, new_rows)) = crossterm::terminal::size() {
+                    let _ = writer.resize(u32::from(new_cols), u32::from(new_rows)).await;
+                }
+            }
+            ev = events.recv() => {
+                match ev {
+                    Some(ShellEvent::Data(bytes) | ShellEvent::Stderr(bytes)) => {
+                        if let Err(e) = stdout.write_all(&bytes).await {
+                            break Err(format!("stdout error: {e}"));
+                        }
+                        let _ = stdout.flush().await;
+                    }
+                    Some(ShellEvent::Exit(code)) => {
+                        exit_code = code as i32;
+                    }
+                    Some(ShellEvent::Closed) | None => break Ok(()),
+                }
+            }
+        }
+    };
+
+    let _ = disable_raw_mode();
+    let _ = session.disconnect().await;
+    loop_result?;
+    Ok(exit_code)
+}
+
+fn resolve_target(
+    index: &VaultIndex,
+    target_str: &str,
+) -> Result<(ConnectTarget, SshConfig), String> {
+    // 1. Try UUID lookup
+    if let Ok(id) = target_str.parse::<ItemId>()
+        && let Some((_, host)) = index.host(id)
+    {
+        return build_host_target(index, id, host);
+    }
+
+    // 2. Try exact label lookup
+    if let Some((meta, host)) = index
+        .hosts()
+        .find(|(_, h)| h.label.as_str().eq_ignore_ascii_case(target_str))
+    {
+        return build_host_target(index, meta.id, host);
+    }
+
+    // 3. Fallback to QuickConnect (`user@host[:port]`)
+    let qc = QuickConnect::parse(target_str)
+        .map_err(|e| format!("host '{target_str}' not found and not a valid quick-connect: {e}"))?;
+    let username = qc
+        .username
+        .or_else(default_username)
+        .ok_or_else(|| "no username specified".to_owned())?;
+    let target = ConnectTarget {
+        host: qc.hostname,
+        port: qc.port,
+        username,
+        auth: vec![AuthMethod::agent()],
+        jump_chain: Vec::new(),
+    };
+    Ok((target, SshConfig::default()))
+}
+
+fn build_host_target(
+    index: &VaultIndex,
+    host_id: ItemId,
+    host: &Host,
+) -> Result<(ConnectTarget, SshConfig), String> {
+    let username = resolve_username(index, host)
+        .ok_or_else(|| "host has no username configured".to_owned())?;
+    let auth = resolve_auth(index, host);
+
+    let mut visited = BTreeSet::new();
+    visited.insert(host_id);
+    let mut jump_chain = Vec::new();
+    for jump_id in &host.jump_hosts {
+        collect_jumps(index, *jump_id, &mut visited, &mut jump_chain)?;
+    }
+
+    let target = ConnectTarget {
+        host: host.hostname.clone(),
+        port: host.port,
+        username,
+        auth,
+        jump_chain,
+    };
+    let config = SshConfig {
+        proxy: first_proxy(host, |id| index.host(id).map(|(_, h)| h)).cloned(),
+        env: host.env.clone(),
+        ..SshConfig::default()
+    };
+    Ok((target, config))
+}
+
+fn collect_jumps(
+    index: &VaultIndex,
+    jump_id: ItemId,
+    visited: &mut BTreeSet<ItemId>,
+    out: &mut Vec<JumpHop>,
+) -> Result<(), String> {
+    if !visited.insert(jump_id) {
+        return Err("ProxyJump cycle detected in host configuration".into());
+    }
+    let Some((_, hop)) = index.host(jump_id) else {
+        return Err(format!("ProxyJump target {jump_id} not found in vault"));
+    };
+    for nested in &hop.jump_hosts {
+        collect_jumps(index, *nested, visited, out)?;
+    }
+    let username = resolve_username(index, hop)
+        .ok_or_else(|| format!("jump host '{}' has no username", hop.label.as_str()))?;
+    out.push(JumpHop {
+        host: hop.hostname.clone(),
+        port: hop.port,
+        username,
+        auth: resolve_auth(index, hop),
+    });
+    Ok(())
+}
+
+fn resolve_auth(index: &VaultIndex, host: &Host) -> Vec<AuthMethod> {
+    if let Some(cid) = host.credential
+        && let Some((_, cred)) = index.credential(cid)
+    {
+        return vec![AuthMethod::from_credential(cred.secret.clone())];
+    }
+    vec![AuthMethod::agent()]
+}
+
+/// The credential's username wins, then the host's, then the local user. Same order as
+/// the desktop app.
+fn resolve_username(index: &VaultIndex, host: &Host) -> Option<Username> {
+    host.credential
+        .and_then(|id| index.credential(id))
+        .and_then(|(_, c)| c.username.clone())
+        .or_else(|| host.username.clone())
+        .or_else(default_username)
+}
+
+fn default_username() -> Option<Username> {
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .ok()
+        .and_then(|u| Username::new(u).ok())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use core_domain::{Credential, CredentialSecret, Hostname, Label, Port, VaultId};
+    use core_ssh::{AuthPromptField, AuthPromptKind};
+
+    use super::*;
+
+    #[test]
+    fn the_username_saved_on_a_credential_is_used() {
+        let vault = VaultId::new();
+        let mut index = VaultIndex::default();
+        let cred = ItemMeta::new(vault, ItemKind::Credential);
+        index.insert(
+            cred,
+            ItemPayload::Credential(Credential {
+                label: Label::new("ops").unwrap(),
+                username: Some(Username::new("deploy").unwrap()),
+                secret: CredentialSecret::Agent,
+            }),
+        );
+        let mut host = Host::new(
+            Label::new("web").unwrap(),
+            Hostname::new("web.example").unwrap(),
+        );
+        host.username = Some(Username::new("ada").unwrap());
+        host.credential = Some(cred.id);
+        index.insert(
+            ItemMeta::new(vault, ItemKind::Host),
+            ItemPayload::Host(host),
+        );
+
+        let (target, _) = resolve_target(&index, "web").unwrap();
+        assert_eq!(target.username.as_str(), "deploy");
+    }
+
+    #[test]
+    fn prompts_name_the_server_that_is_asking() {
+        let mut request = AuthPromptRequest {
+            host: Hostname::new("bastion.example").unwrap(),
+            port: Port::SSH,
+            username: Username::new("ada").unwrap(),
+            hop: Some(0),
+            kind: AuthPromptKind::KeyboardInteractive,
+            title: String::new(),
+            instructions: String::new(),
+            fields: vec![AuthPromptField {
+                label: "Verification code:".into(),
+                echo: false,
+            }],
+            attempt: 1,
+        };
+        assert_eq!(
+            prompt_text(&request, "Verification code: "),
+            "(ada@bastion.example) Verification code: "
+        );
+        request.port = Port::new(2222).unwrap();
+        assert_eq!(
+            prompt_text(&request, "Password"),
+            "(ada@bastion.example:2222) Password: "
+        );
+    }
+}

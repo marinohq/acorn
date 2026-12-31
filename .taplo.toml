@@ -1,0 +1,10 @@
+include = ["**/*.toml"]
+exclude = [
+  "**/target/**",
+  "**/node_modules/**",
+  "localspace/**",
+  "apps/desktop/src-tauri/vendor/**",
+]
+
+[formatting]
+reorder_keys = false

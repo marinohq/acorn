@@ -1,0 +1,4 @@
+allowBuilds:
+  esbuild: false
+# Minutes. Most poisoned releases are found and removed within a day.
+minimumReleaseAge: 1440

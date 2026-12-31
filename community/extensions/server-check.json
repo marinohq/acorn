@@ -1,0 +1,51 @@
+{
+  "format": "acorn-extension/1",
+  "id": "server-check",
+  "name": "Server check",
+  "author": "Acorn",
+  "description": "What is using the disk, the memory and the processor right now.",
+  "views": [
+    {
+      "title": "Disks",
+      "command": "df -hP -x tmpfs -x devtmpfs | awk 'NR>1 {print $6 \"\\t\" $5 \"\\t\" $4 \"\\t\" $2}'",
+      "columns": [
+        "mount",
+        "used",
+        "free",
+        "size"
+      ],
+      "actions": [
+        {
+          "title": "Find what fills it",
+          "command": "sudo du -xh --max-depth=1 {{mount}} | sort -h | tail -20",
+          "run": "terminal"
+        }
+      ],
+      "meter": "used"
+    },
+    {
+      "title": "Processes",
+      "command": "ps -eo pid,pcpu,pmem,user,comm --sort=-pcpu | awk 'NR>1 && NR<=31 {print $1 \"\\t\" $5 \"\\t\" $2 \"\\t\" $3 \"\\t\" $4}'",
+      "columns": [
+        "pid",
+        "name",
+        "cpu",
+        "memory",
+        "user"
+      ],
+      "actions": [
+        {
+          "title": "End process",
+          "command": "kill {{pid}}",
+          "confirm": true
+        }
+      ],
+      "refresh": 10,
+      "meter": "cpu"
+    },
+    {
+      "title": "Overview",
+      "command": "uptime; echo; free -h"
+    }
+  ]
+}

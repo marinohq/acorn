@@ -1,0 +1,25 @@
+[package]
+name = "core-sftp"
+description = "SFTP client and bounded streaming transfer queue over core-ssh."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-ssh = { path = "../core-ssh" }
+russh-sftp = "4.0.0"
+serde = { workspace = true }
+thiserror = { workspace = true }
+tokio = { version = "1", features = ["fs", "io-util", "sync"] }
+uuid = { workspace = true }
+
+[dev-dependencies]
+core-domain = { workspace = true }
+secrecy = { workspace = true }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

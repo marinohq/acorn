@@ -1,0 +1,70 @@
+{
+  "format": "acorn-extension/1",
+  "id": "docker",
+  "name": "Docker",
+  "author": "Acorn",
+  "description": "See containers, open a shell in one, read its logs or restart it.",
+  "views": [
+    {
+      "title": "Containers",
+      "command": "docker ps -a --format '{{.Names}}\\t{{.Status}}\\t{{.Image}}'",
+      "columns": [
+        "name",
+        "status",
+        "image"
+      ],
+      "actions": [
+        {
+          "title": "Open shell",
+          "command": "docker exec -it {{name}} sh",
+          "run": "terminal"
+        },
+        {
+          "title": "Follow logs",
+          "command": "docker logs --tail 100 -f {{name}}",
+          "run": "terminal"
+        },
+        {
+          "title": "Start",
+          "command": "docker start {{name}}",
+          "confirm": true
+        },
+        {
+          "title": "Restart",
+          "command": "docker restart {{name}}",
+          "confirm": true
+        },
+        {
+          "title": "Stop",
+          "command": "docker stop {{name}}",
+          "confirm": true
+        }
+      ],
+      "refresh": 15,
+      "status": {
+        "column": "status",
+        "good": [
+          "Up"
+        ],
+        "warn": [
+          "Paused",
+          "Restarting",
+          "Created"
+        ],
+        "bad": [
+          "Exited",
+          "Dead"
+        ]
+      }
+    },
+    {
+      "title": "Images",
+      "command": "docker images --format '{{.Repository}}:{{.Tag}}\\t{{.Size}}\\t{{.CreatedSince}}'",
+      "columns": [
+        "image",
+        "size",
+        "created"
+      ]
+    }
+  ]
+}

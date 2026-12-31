@@ -1,0 +1,20 @@
+[package]
+name = "core-term"
+description = "Open a server in the user's own terminal: Kitty, Ghostty, WezTerm, Alacritty, Windows Terminal, tmux."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-platform = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = "3"
+
+[lints]
+workspace = true

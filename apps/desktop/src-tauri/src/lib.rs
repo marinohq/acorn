@@ -1,0 +1,1887 @@
+//! Tauri 2 desktop backend.
+//!
+//! Security boundary: secrets live only inside [`AppState`] (Rust core) and are
+//! never serialized to the webview. Terminal bytes stream over `tauri::ipc::Channel`.
+
+mod auth_prompt;
+mod extensions;
+mod files;
+mod fonts;
+mod graphics;
+mod guard;
+mod import;
+mod keys;
+mod looks;
+mod m2_m5;
+mod mosh;
+mod network;
+mod recording;
+mod remote;
+#[cfg(target_os = "linux")]
+mod screen_lock;
+mod stream;
+mod sync;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use core_domain::{
+    Credential, CredentialSecret, Environment, Host, Hostname, ItemId, ItemKind, ItemMeta,
+    ItemPayload, KnownHost, KnownHostMarker, Label, Port, QuickConnect, Tag, Timestamp, Username,
+    VaultId, VaultInfo, first_proxy,
+};
+use core_sftp::TransferQueue;
+use core_ssh::{
+    ActiveTunnel, AuthMethod, ConnectError, ConnectTarget, HostKeyDecision, JumpHop,
+    KnownHostsFile, PtyRequest, Session, SshConfig, TrustSnapshot, connect_interactive,
+    fingerprint_sha256_base64,
+};
+// The local agent is a Unix socket; core-ssh only exports the server on unix.
+#[cfg(unix)]
+use core_ssh::{AgentKeyRing, SshAgentServer};
+use core_store::{VaultIndex, VaultStore};
+use core_vault::{
+    AutoLock, KdfParams, RecoveryKey, UnlockedVault, VaultError, VaultHeader, check_new_password,
+    create_vault, renew_recovery_key, replace_password, unlock_with_password, unlock_with_recovery,
+};
+use secrecy::{ExposeSecret, SecretString};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
+use tokio::sync::{Mutex as AsyncMutex, watch};
+use uuid::Uuid;
+
+use crate::mosh::ShellInput;
+use crate::stream::{EventSink, FlowControl};
+
+const DEFAULT_IDLE_LOCK: Duration = Duration::from_secs(15 * 60);
+/// A server that doesn't answer must not hold up the lock.
+const CLOSE_PATIENCE: Duration = Duration::from_secs(2);
+const MAX_IDLE_LOCK_MINUTES: u32 = 8 * 60;
+
+pub(crate) struct ActiveVault {
+    pub(crate) info: VaultInfo,
+    pub(crate) unlocked: UnlockedVault,
+    pub(crate) index: VaultIndex,
+    pub(crate) auto_lock: AutoLock,
+}
+
+pub(crate) struct SessionHandle {
+    pub(crate) writer: ShellInput,
+    pub(crate) session: Arc<Session>,
+    pub(crate) flow: Arc<FlowControl>,
+    /// Opened when its files are first looked at.
+    pub(crate) sftp: Arc<tokio::sync::Mutex<Option<Arc<core_sftp::SftpClient>>>>,
+}
+
+pub(crate) struct ManagedTunnel {
+    pub(crate) session_id: String,
+    pub(crate) tunnel: ActiveTunnel,
+}
+
+pub(crate) struct StoreGuard<'a>(std::sync::MutexGuard<'a, Option<VaultStore>>);
+
+impl std::ops::Deref for StoreGuard<'_> {
+    type Target = VaultStore;
+
+    fn deref(&self) -> &Self::Target {
+        if let Some(store) = self.0.as_ref() {
+            store
+        } else {
+            unreachable!("StoreGuard is only constructed after initializing the VaultStore")
+        }
+    }
+}
+
+/// When the vault locks by itself. The strict answer until the window has said otherwise.
+#[derive(Clone, Copy)]
+pub(crate) struct LockPolicy {
+    idle: Duration,
+    /// Also when the screen locks or the computer goes to sleep.
+    pub(crate) with_screen: bool,
+}
+
+impl Default for LockPolicy {
+    fn default() -> Self {
+        Self {
+            idle: DEFAULT_IDLE_LOCK,
+            with_screen: true,
+        }
+    }
+}
+
+pub(crate) struct AppState {
+    pub(crate) db_path: PathBuf,
+    store: Mutex<Option<VaultStore>>,
+    pub(crate) active: Mutex<Option<ActiveVault>>,
+    pub(crate) sessions: Arc<AsyncMutex<HashMap<String, SessionHandle>>>,
+    pub(crate) active_tunnels: Arc<AsyncMutex<HashMap<String, ManagedTunnel>>>,
+    pub(crate) transfer_queue: AsyncMutex<TransferQueue>,
+    pub(crate) auth_prompts: auth_prompt::PendingPrompts,
+    pub(crate) offered_keys: guard::OfferedKeys,
+    /// Counts how often the vault was locked, and wakes whoever has to stop then.
+    pub(crate) locks: watch::Sender<u64>,
+    lock_policy: Mutex<LockPolicy>,
+    #[cfg(unix)]
+    pub(crate) agent: AsyncMutex<Option<(SshAgentServer, AgentKeyRing)>>,
+}
+
+impl AppState {
+    fn new(db_path: PathBuf) -> Self {
+        Self {
+            db_path,
+            store: Mutex::new(None),
+            active: Mutex::new(None),
+            sessions: Arc::new(AsyncMutex::new(HashMap::new())),
+            active_tunnels: Arc::new(AsyncMutex::new(HashMap::new())),
+            transfer_queue: AsyncMutex::new(TransferQueue::new()),
+            auth_prompts: auth_prompt::PendingPrompts::default(),
+            offered_keys: guard::OfferedKeys::default(),
+            locks: watch::Sender::new(0),
+            lock_policy: Mutex::new(LockPolicy::default()),
+            #[cfg(unix)]
+            agent: AsyncMutex::new(None),
+        }
+    }
+
+    pub(crate) fn lock_count(&self) -> u64 {
+        *self.locks.borrow()
+    }
+
+    pub(crate) fn lock_policy(&self) -> Result<LockPolicy, String> {
+        self.lock_policy
+            .lock()
+            .map(|p| *p)
+            .map_err(|_| "state lock poisoned".to_owned())
+    }
+
+    pub(crate) fn open_store(&self) -> Result<StoreGuard<'_>, String> {
+        let mut guard = self
+            .store
+            .lock()
+            .map_err(|_| "store lock poisoned".to_owned())?;
+        if guard.is_none() {
+            *guard = Some(VaultStore::open(&self.db_path).map_err(|e| e.to_string())?);
+        }
+        Ok(StoreGuard(guard))
+    }
+
+    /// Put the vault at `from` in place of our own database, which must not hold one.
+    pub(crate) fn replace_empty_store(&self, from: &Path) -> Result<(), String> {
+        if !self
+            .open_store()?
+            .list_vaults()
+            .map_err(|e| e.to_string())?
+            .is_empty()
+        {
+            return Err("this computer already has a vault".to_owned());
+        }
+        let mut guard = self
+            .store
+            .lock()
+            .map_err(|_| "store lock poisoned".to_owned())?;
+        // Opening and closing it writes anything SQLite still kept beside the file.
+        drop(VaultStore::open(from).map_err(|e| e.to_string())?);
+        *guard = None;
+        let own = &self.db_path;
+        let empty = own.with_extension("db.empty");
+        std::fs::rename(own, &empty).map_err(|e| e.to_string())?;
+        if let Err(e) = core_platform::move_vault(from, own) {
+            let _ = std::fs::rename(&empty, own);
+            return Err(e.to_string());
+        }
+        let _ = std::fs::remove_file(&empty);
+        Ok(())
+    }
+}
+
+/// Make `unlocked` the open vault.
+/// `locks` is [`AppState::lock_count`] from before the key was computed, which takes a moment. If the
+/// screen locked meanwhile, the vault stays closed.
+pub(crate) fn open_vault(
+    state: &AppState,
+    locks: u64,
+    info: VaultInfo,
+    unlocked: UnlockedVault,
+    items: Vec<(ItemMeta, ItemPayload)>,
+) -> Result<(), String> {
+    let policy = state.lock_policy()?;
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    if state.lock_count() != locks {
+        return Err("the vault was locked meanwhile".to_owned());
+    }
+    *guard = Some(ActiveVault {
+        info,
+        unlocked,
+        index: VaultIndex::from_items(items),
+        auto_lock: AutoLock::new(policy.idle, Instant::now()),
+    });
+    Ok(())
+}
+
+pub(crate) async fn stop_tunnels_for_session(
+    tunnels: &AsyncMutex<HashMap<String, ManagedTunnel>>,
+    session_id: &str,
+) -> usize {
+    let mut guard = tunnels.lock().await;
+    let to_remove: Vec<String> = guard
+        .iter()
+        .filter(|(_, m)| m.session_id == session_id)
+        .map(|(id, _)| id.clone())
+        .collect();
+    let count = to_remove.len();
+    for id in to_remove {
+        if let Some(managed) = guard.remove(&id) {
+            managed.tunnel.stop();
+        }
+    }
+    count
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct VaultStatusDto {
+    exists: bool,
+    unlocked: bool,
+    vault_id: Option<String>,
+    vault_name: Option<String>,
+    keychain_enabled: bool,
+    /// A vault from an older terminal app, offered when there is no other.
+    old_vault: Option<String>,
+    /// Only after joining from a folder: why that couldn't be written. The vault is open all the
+    /// same, and the next sync tries again.
+    not_written: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateVaultResponse {
+    recovery_key: String,
+    status: VaultStatusDto,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HostSummaryDto {
+    id: String,
+    /// Goes back with the form, so that it can't overwrite a change made since.
+    revision: u64,
+    label: String,
+    hostname: String,
+    port: u16,
+    username: Option<String>,
+    group_id: Option<String>,
+    tags: Vec<String>,
+    environment: Environment,
+    credential_id: Option<String>,
+    notes: Option<String>,
+    jump_hosts: Vec<String>,
+    osc52_clipboard: bool,
+    confirm_multiline_paste: Option<bool>,
+    should_confirm_multiline_paste: bool,
+    tmux_auto_attach: Option<String>,
+    prefer_mosh: bool,
+    preferred_terminal: Option<String>,
+    startup_command: Option<String>,
+    os: Option<String>,
+    icon: Option<String>,
+    proxy: Option<String>,
+    env: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HostInputDto {
+    id: Option<String>,
+    /// Of the host that was opened. Not needed for a new one.
+    #[serde(default)]
+    revision: Option<u64>,
+    label: String,
+    hostname: String,
+    port: u16,
+    username: Option<String>,
+    group_id: Option<String>,
+    tags: Vec<String>,
+    environment: Environment,
+    credential_id: Option<String>,
+    notes: Option<String>,
+    #[serde(default)]
+    jump_hosts: Vec<String>,
+    #[serde(default)]
+    osc52_clipboard: bool,
+    #[serde(default)]
+    confirm_multiline_paste: Option<bool>,
+    #[serde(default)]
+    tmux_auto_attach: Option<String>,
+    #[serde(default)]
+    prefer_mosh: bool,
+    #[serde(default)]
+    preferred_terminal: Option<String>,
+    #[serde(default)]
+    startup_command: Option<String>,
+    #[serde(default)]
+    proxy: Option<String>,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    #[serde(default)]
+    icon: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GroupSummaryDto {
+    id: String,
+    label: String,
+    parent_id: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CredentialSummaryDto {
+    id: String,
+    label: String,
+    username: Option<String>,
+    method: &'static str,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "method", rename_all = "snake_case")]
+enum NewCredentialInputDto {
+    Password {
+        label: String,
+        username: Option<String>,
+        password: String,
+    },
+    PrivateKey {
+        label: String,
+        username: Option<String>,
+        #[serde(rename = "privateKey")]
+        private_key: String,
+        passphrase: Option<String>,
+        #[serde(default)]
+        certificate: Option<String>,
+    },
+    Agent {
+        label: String,
+        username: Option<String>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KnownHostSummaryDto {
+    id: String,
+    pattern: String,
+    port: u16,
+    algorithm: String,
+    fingerprint: String,
+    marker: KnownHostMarker,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum HostKeyIssueDto {
+    #[serde(rename_all = "camelCase")]
+    Unknown {
+        hostname: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+        public_key: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Mismatch {
+        hostname: String,
+        port: u16,
+        algorithm: String,
+        known_fingerprints: Vec<String>,
+        presented_fingerprint: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Revoked {
+        hostname: String,
+        port: u16,
+        fingerprint: String,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum ConnectResultDto {
+    #[serde(rename_all = "camelCase")]
+    Connected {
+        session_id: String,
+        host_fingerprint: String,
+        /// `None` when saving was not requested.
+        credential_saved: Option<bool>,
+        mosh: bool,
+        /// Something the user should know, such as why Mosh wasn't used.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        notice: Option<String>,
+    },
+    /// The user dismissed a sign-in prompt.
+    Cancelled,
+    HostKeyIssue {
+        issue: HostKeyIssueDto,
+    },
+    Error {
+        message: String,
+    },
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum TerminalEventDto {
+    AuthPrompt {
+        prompt: auth_prompt::AuthPromptDto,
+    },
+    Exit {
+        code: u32,
+    },
+    /// `lost` is true when the connection dropped, false when the shell ended by itself.
+    Closed {
+        reason: String,
+        lost: bool,
+    },
+}
+
+fn host_to_dto(meta: &ItemMeta, h: &Host) -> HostSummaryDto {
+    HostSummaryDto {
+        id: meta.id.to_string(),
+        revision: meta.revision,
+        label: h.label.to_string(),
+        hostname: h.hostname.to_string(),
+        port: h.port.get(),
+        username: h.username.as_ref().map(ToString::to_string),
+        group_id: h.group.map(|g| g.to_string()),
+        tags: h.tags.iter().map(ToString::to_string).collect(),
+        environment: h.environment.clone(),
+        credential_id: h.credential.map(|c| c.to_string()),
+        notes: h.notes.clone(),
+        jump_hosts: h.jump_hosts.iter().map(ToString::to_string).collect(),
+        osc52_clipboard: h.osc52_clipboard,
+        confirm_multiline_paste: h.confirm_multiline_paste,
+        should_confirm_multiline_paste: h.should_confirm_multiline_paste(),
+        tmux_auto_attach: h.tmux_auto_attach.clone(),
+        prefer_mosh: h.prefer_mosh,
+        preferred_terminal: h.preferred_terminal.clone(),
+        startup_command: h.startup_command.clone(),
+        os: h.os.clone(),
+        icon: h.icon.clone(),
+        proxy: h.proxy.as_ref().map(ToString::to_string),
+        env: h.env.clone(),
+    }
+}
+
+fn cred_to_dto(meta: &ItemMeta, c: &Credential) -> CredentialSummaryDto {
+    CredentialSummaryDto {
+        id: meta.id.to_string(),
+        label: c.label.to_string(),
+        username: c.username.as_ref().map(ToString::to_string),
+        method: c.secret.method(),
+    }
+}
+
+pub(crate) fn current_status(state: &AppState) -> Result<VaultStatusDto, String> {
+    let guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    if let Some(active) = guard.as_ref() {
+        return Ok(VaultStatusDto {
+            exists: true,
+            unlocked: true,
+            vault_id: Some(active.info.id.to_string()),
+            vault_name: Some(active.info.name.to_string()),
+            keychain_enabled: false,
+            old_vault: None,
+            not_written: None,
+        });
+    }
+    let store = state.open_store()?;
+    let vaults = store.list_vaults().map_err(|e| e.to_string())?;
+    if let Some(first) = vaults.first() {
+        let (_, header) = store.get_vault(first.id).map_err(|e| e.to_string())?;
+        Ok(VaultStatusDto {
+            exists: true,
+            unlocked: false,
+            vault_id: Some(first.id.to_string()),
+            vault_name: Some(first.name.to_string()),
+            keychain_enabled: header.keychain_slot.is_some(),
+            old_vault: None,
+            not_written: None,
+        })
+    } else {
+        Ok(VaultStatusDto {
+            exists: false,
+            unlocked: false,
+            vault_id: None,
+            vault_name: None,
+            keychain_enabled: false,
+            old_vault: core_platform::old_tui_vault().map(|p| p.display().to_string()),
+            not_written: None,
+        })
+    }
+}
+
+/// What the Paste button pastes. `WebKit` refuses the page text that another program copied, or
+/// hands over an empty one. `None` where the page can read it by itself.
+#[tauri::command]
+async fn clipboard_text(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    remote::must_be_open(&state)?;
+    #[cfg(target_os = "linux")]
+    {
+        let (send, text) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).request_text(move |_, text| {
+                let _ = send.send(text.unwrap_or_default().to_owned());
+            });
+        })
+        .map_err(|e| e.to_string())?;
+        // The program that copied it may hang, and it is the one that answers.
+        let text = tokio::time::timeout(std::time::Duration::from_secs(2), text).await;
+        match text {
+            Ok(Ok(text)) => Ok(Some(text)),
+            _ => Err("the program that copied it doesn't answer".to_owned()),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+/// Open a link the user clicked in a terminal.
+#[tauri::command(async)]
+fn link_open(url: String) -> Result<(), String> {
+    core_platform::open_web_link(&url).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn vault_status(state: State<'_, AppState>) -> Result<VaultStatusDto, String> {
+    let with_screen = state.lock_policy()?.with_screen;
+    let due = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?
+        .as_mut()
+        .is_some_and(|a| {
+            if with_screen {
+                a.auto_lock
+                    .notice_sleep(Instant::now(), std::time::SystemTime::now());
+            }
+            a.auto_lock.should_lock(Instant::now())
+        });
+    if due {
+        lock_now(&state).await?;
+    }
+    current_status(&state)
+}
+
+#[tauri::command(async)]
+fn vault_create(
+    state: State<'_, AppState>,
+    name: String,
+    master_password: String,
+) -> Result<CreateVaultResponse, String> {
+    let recovery_key = create_first_vault(&state, name, &SecretString::from(master_password))?;
+    Ok(CreateVaultResponse {
+        recovery_key: recovery_key.to_crockford().expose_secret().to_owned(),
+        status: current_status(&state)?,
+    })
+}
+
+/// Only one vault can be opened, so a second one would never be seen again. `acorn-tui` may have
+/// made one while the first page was open.
+fn create_first_vault(
+    state: &AppState,
+    name: String,
+    password: &SecretString,
+) -> Result<RecoveryKey, String> {
+    check_new_password(password).map_err(|e| e.to_string())?;
+    let locks = state.lock_count();
+    let info = VaultInfo {
+        id: VaultId::new(),
+        name: Label::new(name).map_err(|e| e.to_string())?,
+        created_at: Timestamp::now(),
+    };
+    let (header, unlocked, recovery_key) =
+        create_vault(info.id, password, KdfParams::default()).map_err(|e| e.to_string())?;
+    let store = state.open_store()?;
+    if !store.list_vaults().map_err(|e| e.to_string())?.is_empty() {
+        return Err("this computer already has a vault".to_owned());
+    }
+    store
+        .create_vault(&info, &header)
+        .map_err(|e| e.to_string())?;
+    drop(store);
+    if let Err(e) = open_vault(state, locks, info, unlocked, Vec::new()) {
+        // The vault exists, and its recovery key is shown only now.
+        tracing::warn!(error = %e, "the new vault stays locked");
+    }
+    Ok(recovery_key)
+}
+
+#[tauri::command(async)]
+fn vault_unlock(
+    state: State<'_, AppState>,
+    master_password: String,
+) -> Result<VaultStatusDto, String> {
+    let password = SecretString::from(master_password);
+    unlock(&state, |header| unlock_with_password(header, &password))?;
+    current_status(&state)
+}
+
+#[tauri::command(async)]
+fn vault_unlock_recovery(
+    state: State<'_, AppState>,
+    recovery_key: String,
+) -> Result<VaultStatusDto, String> {
+    let key = RecoveryKey::from_crockford(&recovery_key).map_err(|e| e.to_string())?;
+    unlock(&state, |header| unlock_with_recovery(header, &key))?;
+    current_status(&state)
+}
+
+fn unlock(
+    state: &AppState,
+    with: impl FnOnce(&VaultHeader) -> Result<UnlockedVault, VaultError>,
+) -> Result<(), String> {
+    let locks = state.lock_count();
+    let store = state.open_store()?;
+    let vaults = store.list_vaults().map_err(|e| e.to_string())?;
+    let first = vaults.first().ok_or_else(|| "no vault exists".to_owned())?;
+    let (info, header) = store.get_vault(first.id).map_err(|e| e.to_string())?;
+    let unlocked = with(&header).map_err(|e| e.to_string())?;
+    let items = store.list_items(&unlocked).map_err(|e| e.to_string())?;
+    // Everything else locks the vault first and the store second.
+    drop(store);
+    open_vault(state, locks, info, unlocked, items)
+}
+
+/// Change the master password of the open vault. `current` is the present one or, for somebody who
+/// forgot it, the recovery key.
+#[tauri::command(async)]
+fn vault_change_password(
+    state: State<'_, AppState>,
+    current: String,
+    new_password: String,
+) -> Result<(), String> {
+    let (current, new) = (
+        SecretString::from(current),
+        SecretString::from(new_password),
+    );
+    change_header(&state, |header| {
+        replace_password(header, &current, &new).map(|header| (header, ()))
+    })
+}
+
+/// Make a new recovery key for the open vault and return it. The old one no longer works then.
+#[tauri::command(async)]
+fn vault_renew_recovery_key(
+    state: State<'_, AppState>,
+    master_password: String,
+) -> Result<String, String> {
+    let password = SecretString::from(master_password);
+    let key = change_header(&state, |header| renew_recovery_key(header, &password))?;
+    Ok(key.to_crockford().expose_secret().to_owned())
+}
+
+/// Replace the header of the open vault. The store stays locked meanwhile, so a sync can't put
+/// something else there in between. It is one write: a crash leaves the old header or the new.
+fn change_header<T>(
+    state: &AppState,
+    change: impl FnOnce(&VaultHeader) -> Result<(VaultHeader, T), VaultError>,
+) -> Result<T, String> {
+    let id = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?
+        .as_ref()
+        .map(|active| active.info.id)
+        .ok_or_else(|| "vault is locked".to_owned())?;
+    let store = state.open_store()?;
+    let (_, header) = store.get_vault(id).map_err(|e| e.to_string())?;
+    let (header, result) = change(&header).map_err(|e| e.to_string())?;
+    store.update_header(&header).map_err(|e| e.to_string())?;
+    Ok(result)
+}
+
+#[tauri::command]
+async fn vault_lock(state: State<'_, AppState>) -> Result<VaultStatusDto, String> {
+    lock_now(&state).await?;
+    current_status(&state)
+}
+
+/// Forget the vault key and end everything that was opened with it.
+pub(crate) async fn lock_now(state: &AppState) -> Result<(), String> {
+    {
+        let mut guard = state
+            .active
+            .lock()
+            .map_err(|_| "state lock poisoned".to_owned())?;
+        *guard = None;
+        // While the guard is held: whoever reads the vault knows whether it was before or after.
+        state.locks.send_modify(|n| *n += 1);
+    }
+    state.auth_prompts.cancel_all();
+    state.offered_keys.clear();
+    #[cfg(unix)]
+    if let Some((server, ring)) = state.agent.lock().await.take() {
+        ring.clear();
+        drop(server);
+    }
+    for (_, managed) in state.active_tunnels.lock().await.drain() {
+        managed.tunnel.stop();
+    }
+    let sessions: Vec<_> = state.sessions.lock().await.drain().collect();
+    for (_, handle) in sessions {
+        handle.flow.release();
+        // Not only the terminal: a copy that is still running holds the connection open.
+        tokio::spawn(tokio::time::timeout(CLOSE_PATIENCE, async move {
+            tokio::join!(handle.writer.close(), handle.session.close())
+        }));
+    }
+    Ok(())
+}
+
+/// When to lock without being asked. It counts for the open vault and for the next one.
+#[tauri::command]
+fn vault_auto_lock(
+    state: State<'_, AppState>,
+    minutes: u32,
+    with_screen: bool,
+) -> Result<(), String> {
+    let idle = Duration::from_secs(u64::from(minutes.clamp(1, MAX_IDLE_LOCK_MINUTES)) * 60);
+    *state
+        .lock_policy
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())? = LockPolicy { idle, with_screen };
+    if let Some(active) = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?
+        .as_mut()
+    {
+        active.auto_lock.set_idle_timeout(idle);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn vault_touch(state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    if let Some(active) = guard.as_mut() {
+        active.auto_lock.touch(Instant::now());
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn hosts_list(state: State<'_, AppState>) -> Result<Vec<HostSummaryDto>, String> {
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    sync::reload_if_changed(&state, active)?;
+    Ok(active
+        .index
+        .hosts()
+        .map(|(m, h)| host_to_dto(m, h))
+        .collect())
+}
+
+#[tauri::command(async)]
+fn hosts_save(state: State<'_, AppState>, input: HostInputDto) -> Result<HostSummaryDto, String> {
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    sync::reload_if_changed(&state, active)?;
+    let mut host = Host::new(
+        Label::new(input.label).map_err(|e| e.to_string())?,
+        Hostname::new(input.hostname).map_err(|e| e.to_string())?,
+    );
+    host.port = Port::new(input.port).map_err(|e| e.to_string())?;
+    host.username = input
+        .username
+        .map(Username::new)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    host.group = input
+        .group_id
+        .map(|s| s.parse::<ItemId>())
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    for t in input.tags {
+        host.tags.insert(Tag::new(t).map_err(|e| e.to_string())?);
+    }
+    host.environment = input.environment;
+    host.credential = input
+        .credential_id
+        .map(|s| s.parse::<ItemId>())
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    host.notes = input.notes;
+    for j in input.jump_hosts {
+        let jid: ItemId = j
+            .parse()
+            .map_err(|e: core_domain::ValidationError| e.to_string())?;
+        host.jump_hosts.push(jid);
+    }
+    host.osc52_clipboard = input.osc52_clipboard;
+    host.confirm_multiline_paste = input.confirm_multiline_paste;
+    host.tmux_auto_attach = input
+        .tmux_auto_attach
+        .map(|n| tmux_session_name(&n))
+        .transpose()?;
+    host.prefer_mosh = input.prefer_mosh;
+    host.preferred_terminal = input.preferred_terminal;
+    host.startup_command = input
+        .startup_command
+        .map(|c| c.trim().to_owned())
+        .filter(|c| !c.is_empty());
+    host.proxy = input
+        .proxy
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| p.parse())
+        .transpose()
+        .map_err(|_| {
+            "Write the proxy as socks5://host:port or http://host:port, without a password."
+                .to_owned()
+        })?;
+    host.env = input.env;
+    host.icon = input.icon;
+    // The form doesn't know what the server said about itself. Another server has to say it again.
+    host.os = input
+        .id
+        .as_ref()
+        .and_then(|id| active.index.host(id.parse().ok()?))
+        .filter(|(_, old)| old.hostname == host.hostname && old.port == host.port)
+        .and_then(|(_, old)| old.os.clone());
+    host.validate().map_err(|e| e.to_string())?;
+
+    let meta = if let Some(id_str) = input.id {
+        let id: ItemId = id_str
+            .parse()
+            .map_err(|e: core_domain::ValidationError| e.to_string())?;
+        sync::after(active.index.host(id).map(|(m, _)| m), input.revision)?
+    } else {
+        ItemMeta::new(active.info.id, ItemKind::Host)
+    };
+
+    let store = state.open_store()?;
+    let payload = ItemPayload::Host(host.clone());
+    store
+        .put_item(&active.unlocked, &meta, &payload)
+        .map_err(|e| sync::explain(&store, active, &e))?;
+    active.index.insert(meta, payload);
+
+    // Changing a custom environment's colour or guard changes it for every host in it.
+    if let Environment::Custom(env) = &host.environment {
+        let stale: Vec<(ItemMeta, Host)> = active
+            .index
+            .hosts()
+            .filter(|(_, h)| {
+                matches!(&h.environment, Environment::Custom(e) if e.name() == env.name() && e != env)
+            })
+            .map(|(m, h)| (m.bumped(), h.clone()))
+            .collect();
+        for (meta, mut other) in stale {
+            other.environment = host.environment.clone();
+            let payload = ItemPayload::Host(other);
+            store
+                .put_item(&active.unlocked, &meta, &payload)
+                .map_err(|e| {
+                    let _ = sync::reload(&store, active);
+                    format!("The host was saved, but not the environment of every other host: {e}")
+                })?;
+            active.index.insert(meta, payload);
+        }
+    }
+    Ok(host_to_dto(&meta, &host))
+}
+
+#[tauri::command(async)]
+fn hosts_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let item_id: ItemId = id
+        .parse()
+        .map_err(|e: core_domain::ValidationError| e.to_string())?;
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    let (meta, _) = active
+        .index
+        .host(item_id)
+        .ok_or_else(|| "host not found".to_owned())?;
+    let meta = *meta;
+    let store = state.open_store()?;
+    store
+        .delete_item(active.info.id, &meta)
+        .map_err(|e| sync::explain(&store, active, &e))?;
+    active.index.remove(item_id);
+    Ok(())
+}
+
+#[tauri::command]
+fn groups_list(state: State<'_, AppState>) -> Result<Vec<GroupSummaryDto>, String> {
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    sync::reload_if_changed(&state, active)?;
+    Ok(active
+        .index
+        .groups()
+        .map(|(m, g)| GroupSummaryDto {
+            id: m.id.to_string(),
+            label: g.label.to_string(),
+            parent_id: g.parent.map(|p| p.to_string()),
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn credentials_list(state: State<'_, AppState>) -> Result<Vec<CredentialSummaryDto>, String> {
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    sync::reload_if_changed(&state, active)?;
+    Ok(active
+        .index
+        .credentials()
+        .map(|(m, c)| cred_to_dto(m, c))
+        .collect())
+}
+
+#[tauri::command(async)]
+fn credentials_create(
+    state: State<'_, AppState>,
+    input: NewCredentialInputDto,
+) -> Result<CredentialSummaryDto, String> {
+    let (label, username, secret) = match input {
+        NewCredentialInputDto::Password {
+            label,
+            username,
+            password,
+        } => (
+            label,
+            username,
+            CredentialSecret::Password {
+                password: SecretString::from(password),
+            },
+        ),
+        NewCredentialInputDto::PrivateKey {
+            label,
+            username,
+            private_key,
+            passphrase,
+            certificate,
+        } => {
+            let private_key = SecretString::from(private_key);
+            let passphrase = passphrase.map(SecretString::from);
+            let certificate = certificate
+                .map(|c| c.trim().to_owned())
+                .filter(|c| !c.is_empty());
+            if let Some(c) = &certificate {
+                core_ssh::check_certificate(c, &private_key, passphrase.as_ref())?;
+            }
+            let secret = CredentialSecret::PrivateKey {
+                private_key,
+                passphrase,
+                certificate,
+            };
+            (label, username, secret)
+        }
+        NewCredentialInputDto::Agent { label, username } => {
+            (label, username, CredentialSecret::Agent)
+        }
+    };
+    let cred = Credential {
+        label: Label::new(label).map_err(|e| e.to_string())?,
+        username: username
+            .map(Username::new)
+            .transpose()
+            .map_err(|e| e.to_string())?,
+        secret,
+    };
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    let meta = ItemMeta::new(active.info.id, ItemKind::Credential);
+    let store = state.open_store()?;
+    let payload = ItemPayload::Credential(cred.clone());
+    store
+        .put_item(&active.unlocked, &meta, &payload)
+        .map_err(|e| sync::explain(&store, active, &e))?;
+    active.index.insert(meta, payload);
+    Ok(cred_to_dto(&meta, &cred))
+}
+
+#[tauri::command]
+fn known_hosts_list(state: State<'_, AppState>) -> Result<Vec<KnownHostSummaryDto>, String> {
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    sync::reload_if_changed(&state, active)?;
+    Ok(active
+        .index
+        .known_hosts()
+        .map(|(m, k)| KnownHostSummaryDto {
+            id: m.id.to_string(),
+            pattern: k.pattern.clone(),
+            port: k.port.get(),
+            algorithm: k.algorithm.clone(),
+            fingerprint: fingerprint_sha256_base64(&k.public_key)
+                .unwrap_or_else(|| "invalid".to_owned()),
+            marker: k.marker,
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn known_hosts_trust(
+    state: State<'_, AppState>,
+    hostname: String,
+    port: u16,
+    algorithm: String,
+    public_key: String,
+) -> Result<(), String> {
+    let kh = state
+        .offered_keys
+        .take(&hostname, port, &algorithm, &public_key)
+        .ok_or_else(|| "no server has shown this key; connect again".to_owned())?;
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    let meta = ItemMeta::new(active.info.id, ItemKind::KnownHost);
+    let store = state.open_store()?;
+    let payload = ItemPayload::KnownHost(kh);
+    store
+        .put_item(&active.unlocked, &meta, &payload)
+        .map_err(|e| sync::explain(&store, active, &e))?;
+    active.index.insert(meta, payload);
+    Ok(())
+}
+
+#[tauri::command]
+fn known_hosts_remove(
+    state: State<'_, AppState>,
+    hostname: String,
+    port: u16,
+) -> Result<(), String> {
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    let matches: Vec<ItemMeta> = active
+        .index
+        .known_hosts()
+        .filter(|(_, k)| k.pattern == hostname && k.port.get() == port)
+        .map(|(m, _)| *m)
+        .collect();
+    let store = state.open_store()?;
+    for m in matches {
+        store
+            .delete_item(active.info.id, &m)
+            .map_err(|e| sync::explain(&store, active, &e))?;
+        active.index.remove(m.id);
+    }
+    Ok(())
+}
+
+fn load_user_known_hosts() -> KnownHostsFile {
+    let Some(home) = user_home() else {
+        return KnownHostsFile::empty();
+    };
+    KnownHostsFile::load(&home.join(".ssh").join("known_hosts"))
+}
+
+/// How a host wants its terminal opened.
+#[derive(Default)]
+struct TerminalOptions {
+    tmux: Option<String>,
+    startup: Option<String>,
+    mosh: bool,
+    ssh: SshConfig,
+}
+
+/// Connect, unless the vault is locked before that is done. Then the credentials are dropped at
+/// once. `locked` has to come from the moment they were read.
+async fn run_connect(
+    state: &AppState,
+    mut locked: watch::Receiver<u64>,
+    host_id: Option<ItemId>,
+    terminal: TerminalOptions,
+    target: ConnectTarget,
+    trust: TrustSnapshot,
+    size: (u32, u32),
+    on_event: Channel<InvokeResponseBody>,
+) -> ConnectResultDto {
+    let still_open = locked.clone();
+    let connect = open_session(
+        state, still_open, host_id, terminal, target, trust, size, on_event,
+    );
+    tokio::select! {
+        biased;
+        _ = locked.changed() => was_locked(),
+        result = connect => result,
+    }
+}
+
+fn was_locked() -> ConnectResultDto {
+    ConnectResultDto::Error {
+        message: "the vault was locked".to_owned(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn open_session(
+    state: &AppState,
+    locked: watch::Receiver<u64>,
+    host_id: Option<ItemId>,
+    terminal: TerminalOptions,
+    target: ConnectTarget,
+    trust: TrustSnapshot,
+    (cols, rows): (u32, u32),
+    on_event: Channel<InvokeResponseBody>,
+) -> ConnectResultDto {
+    let sink = EventSink::new(on_event);
+    let prompter = auth_prompt::ChannelPrompter::new(
+        state.auth_prompts.clone(),
+        sink.clone(),
+        host_id.is_some(),
+    );
+    let session = match connect_interactive(&target, &trust, &terminal.ssh, &prompter).await {
+        Ok(s) => s,
+        Err(ConnectError::HostKeyRejected(rej)) => {
+            // Only a key of an unknown server: one that changed can't be trusted from here.
+            if let Ok(Some(key)) = rej.into_trusted_known_host(Timestamp::now()) {
+                state.offered_keys.offer(key);
+            }
+            let issue = match rej.decision {
+                HostKeyDecision::Unknown {
+                    fingerprint,
+                    algorithm,
+                } => HostKeyIssueDto::Unknown {
+                    hostname: rej.host.to_string(),
+                    port: rej.port.get(),
+                    algorithm,
+                    fingerprint,
+                    public_key: rej.public_key,
+                },
+                HostKeyDecision::Mismatch {
+                    known_fingerprints,
+                    presented_fingerprint,
+                    algorithm,
+                } => HostKeyIssueDto::Mismatch {
+                    hostname: rej.host.to_string(),
+                    port: rej.port.get(),
+                    algorithm,
+                    known_fingerprints,
+                    presented_fingerprint,
+                },
+                HostKeyDecision::Revoked { fingerprint } => HostKeyIssueDto::Revoked {
+                    hostname: rej.host.to_string(),
+                    port: rej.port.get(),
+                    fingerprint,
+                },
+                HostKeyDecision::Trusted => {
+                    return ConnectResultDto::Error {
+                        message: "unexpected trusted rejection".to_owned(),
+                    };
+                }
+            };
+            return ConnectResultDto::HostKeyIssue { issue };
+        }
+        Err(ConnectError::AuthCancelled) => return ConnectResultDto::Cancelled,
+        Err(e) => {
+            return ConnectResultDto::Error {
+                message: e.to_string(),
+            };
+        }
+    };
+
+    let credential_saved = match (host_id, prompter.password_to_save()) {
+        (Some(id), Some(password)) => {
+            let saved =
+                auth_prompt::save_host_password(state, id, target.username.clone(), password);
+            if let Err(e) = &saved {
+                tracing::warn!("could not save the password: {e}");
+            }
+            Some(saved.is_ok())
+        }
+        _ => None,
+    };
+
+    let host_fingerprint = session
+        .negotiated_info()
+        .map(|i| i.host_fingerprint)
+        .unwrap_or_default();
+    let mut notice = None;
+    let mut over_mosh = None;
+    if terminal.mosh {
+        // Mosh speaks UDP, which these proxies don't carry.
+        let opened = if terminal.ssh.proxy.is_some() {
+            Err("Mosh can't go through a proxy, so this session uses SSH.".to_owned())
+        } else {
+            mosh::open(&session, &target, cols, rows).await
+        };
+        match opened {
+            Ok(opened) => over_mosh = Some(opened),
+            Err(why) => notice = Some(why),
+        }
+    }
+    let is_mosh = over_mosh.is_some();
+    let (writer, events) = if let Some(opened) = over_mosh {
+        opened
+    } else {
+        let pty = PtyRequest {
+            term: "xterm-256color".to_owned(),
+            cols,
+            rows,
+        };
+        match session.open_shell(pty).await {
+            Ok(shell) => {
+                let (writer, events) = shell.into_parts();
+                (ShellInput::Ssh(writer), events)
+            }
+            Err(e) => {
+                return ConnectResultDto::Error {
+                    message: e.to_string(),
+                };
+            }
+        }
+    };
+    if let Some(name) = terminal.tmux {
+        // The name is checked, so it needs no quoting. The leading space keeps it out of
+        // most shell histories. Without tmux on the server, the plain shell stays.
+        let _ = writer
+            .write(format!(" tmux new-session -A -s {name}\r").as_bytes())
+            .await;
+    } else if let Some(command) = terminal.startup {
+        let _ = writer.write(format!("{command}\r").as_bytes()).await;
+    }
+    let session = Arc::new(session);
+    let flow = Arc::new(FlowControl::default());
+    let session_id = Uuid::now_v7().to_string();
+    let mut sessions = state.sessions.lock().await;
+    // The lock empties this list after it has counted itself, so nothing slips through.
+    if locked.has_changed().unwrap_or(true) {
+        return was_locked();
+    }
+    sessions.insert(
+        session_id.clone(),
+        SessionHandle {
+            writer,
+            session: Arc::clone(&session),
+            flow: Arc::clone(&flow),
+            sftp: Arc::default(),
+        },
+    );
+    drop(sessions);
+
+    let sessions_ref = Arc::clone(&state.sessions);
+    let tunnels_ref = Arc::clone(&state.active_tunnels);
+    let sid_for_task = session_id.clone();
+    tokio::spawn(async move {
+        let _keep_session = session;
+        stream::pump(events, sink, flow).await;
+        // Session ended: remove dead session and tear down any bound tunnels (B8).
+        sessions_ref.lock().await.remove(&sid_for_task);
+        let _ = stop_tunnels_for_session(&tunnels_ref, &sid_for_task).await;
+    });
+
+    ConnectResultDto::Connected {
+        session_id,
+        host_fingerprint,
+        credential_saved,
+        mosh: is_mosh,
+        notice,
+    }
+}
+
+#[tauri::command]
+async fn ssh_connect_host(
+    state: State<'_, AppState>,
+    host_id: String,
+    cols: u32,
+    rows: u32,
+    on_event: Channel<InvokeResponseBody>,
+) -> Result<ConnectResultDto, String> {
+    let item_id: ItemId = host_id
+        .parse()
+        .map_err(|e: core_domain::ValidationError| e.to_string())?;
+    let (target, trust, terminal, locked) = {
+        let guard = state
+            .active
+            .lock()
+            .map_err(|_| "state lock poisoned".to_owned())?;
+        let active = guard.as_ref().ok_or_else(|| "vault is locked".to_owned())?;
+        let (_, host) = active
+            .index
+            .host(item_id)
+            .ok_or_else(|| "host not found".to_owned())?;
+        let cred = host
+            .credential
+            .and_then(|cid| active.index.credential(cid))
+            .map(|(_, c)| c.clone());
+        let username = cred
+            .as_ref()
+            .and_then(|c| c.username.clone())
+            .or_else(|| host.username.clone())
+            .or_else(|| {
+                std::env::var("USER")
+                    .ok()
+                    .and_then(|u| Username::new(u).ok())
+            })
+            .ok_or_else(|| "username required".to_owned())?;
+        let auth = match cred {
+            Some(c) => vec![AuthMethod::from_credential(c.secret)],
+            None => vec![AuthMethod::agent()],
+        };
+        let mut visited = BTreeSet::new();
+        visited.insert(item_id);
+        let mut jump_chain = Vec::new();
+        for jump_id in &host.jump_hosts {
+            collect_jump_hops(&active.index, *jump_id, &mut visited, &mut jump_chain)?;
+        }
+        let target = ConnectTarget {
+            host: host.hostname.clone(),
+            port: host.port,
+            username,
+            auth,
+            jump_chain,
+        };
+        let vault_kh: Vec<KnownHost> = active.index.known_hosts().map(|(_, k)| k.clone()).collect();
+        let trust = TrustSnapshot::new(vault_kh, load_user_known_hosts());
+        let terminal = TerminalOptions {
+            tmux: host
+                .tmux_auto_attach
+                .as_deref()
+                .and_then(|n| tmux_session_name(n).ok()),
+            startup: host.startup_command.clone(),
+            mosh: host.prefer_mosh,
+            ssh: SshConfig {
+                proxy: first_proxy(host, |id| active.index.host(id).map(|(_, h)| h)).cloned(),
+                env: host.env.clone(),
+                ..SshConfig::default()
+            },
+        };
+        (target, trust, terminal, state.locks.subscribe())
+    };
+    Ok(run_connect(
+        &state,
+        locked,
+        Some(item_id),
+        terminal,
+        target,
+        trust,
+        (cols, rows),
+        on_event,
+    )
+    .await)
+}
+
+/// tmux itself rejects `.` and `:`, and this is typed into a shell, so allow only plain names.
+fn tmux_session_name(name: &str) -> Result<String, String> {
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with('-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if ok {
+        Ok(name.to_owned())
+    } else {
+        Err("tmux session names can only use letters, digits, - and _".to_owned())
+    }
+}
+
+#[tauri::command]
+async fn ssh_quick_connect(
+    state: State<'_, AppState>,
+    target: String,
+    cols: u32,
+    rows: u32,
+    on_event: Channel<InvokeResponseBody>,
+) -> Result<ConnectResultDto, String> {
+    let parsed = QuickConnect::parse(&target).map_err(|e| e.to_string())?;
+    let username = parsed
+        .username
+        .or_else(|| {
+            std::env::var("USER")
+                .ok()
+                .and_then(|u| Username::new(u).ok())
+        })
+        .ok_or_else(|| "username required".to_owned())?;
+    let (trust, locked) = {
+        let guard = state
+            .active
+            .lock()
+            .map_err(|_| "state lock poisoned".to_owned())?;
+        let active = guard.as_ref().ok_or_else(|| "vault is locked".to_owned())?;
+        let vault_kh: Vec<KnownHost> = active.index.known_hosts().map(|(_, k)| k.clone()).collect();
+        let trust = TrustSnapshot::new(vault_kh, load_user_known_hosts());
+        (trust, state.locks.subscribe())
+    };
+    let connect_target = ConnectTarget {
+        host: parsed.hostname,
+        port: parsed.port,
+        username,
+        auth: vec![AuthMethod::agent()],
+        jump_chain: Vec::new(),
+    };
+    let terminal = TerminalOptions::default();
+    Ok(run_connect(
+        &state,
+        locked,
+        None,
+        terminal,
+        connect_target,
+        trust,
+        (cols, rows),
+        on_event,
+    )
+    .await)
+}
+
+/// Keystrokes and pastes: raw bytes in the body, the session id in a header.
+#[tauri::command]
+async fn ssh_write(state: State<'_, AppState>, request: Request<'_>) -> Result<(), String> {
+    let session_id = request
+        .headers()
+        .get("session")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| "session missing".to_owned())?;
+    let data = match request.body() {
+        InvokeBody::Raw(bytes) => bytes.clone(),
+        // Tauri's fallback transport can only carry JSON.
+        InvokeBody::Json(v) => serde_json::from_value(v.clone()).map_err(|e| e.to_string())?,
+    };
+    let writer = {
+        let sessions = state.sessions.lock().await;
+        sessions
+            .get(session_id)
+            .map(|h| h.writer.clone())
+            .ok_or_else(|| "session not found".to_owned())?
+    };
+    writer.write(&data).await
+}
+
+/// The webview has drawn `bytes` of output (see [`stream`]).
+#[tauri::command]
+async fn ssh_ack(
+    state: State<'_, AppState>,
+    session_id: String,
+    bytes: usize,
+) -> Result<(), String> {
+    if let Some(h) = state.sessions.lock().await.get(&session_id) {
+        h.flow.ack(bytes);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn ssh_resize(
+    state: State<'_, AppState>,
+    session_id: String,
+    cols: u32,
+    rows: u32,
+) -> Result<(), String> {
+    let writer = {
+        let sessions = state.sessions.lock().await;
+        sessions
+            .get(&session_id)
+            .map(|h| h.writer.clone())
+            .ok_or_else(|| "session not found".to_owned())?
+    };
+    writer.resize(cols, rows).await
+}
+
+#[tauri::command]
+async fn ssh_disconnect(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
+    let handle = state.sessions.lock().await.remove(&session_id);
+    let _ = stop_tunnels_for_session(&state.active_tunnels, &session_id).await;
+    if let Some(h) = handle {
+        h.flow.release();
+        let _ = h.writer.close().await;
+    }
+    Ok(())
+}
+
+fn collect_jump_hops(
+    index: &VaultIndex,
+    jump_id: ItemId,
+    visited: &mut BTreeSet<ItemId>,
+    out: &mut Vec<JumpHop>,
+) -> Result<(), String> {
+    if !visited.insert(jump_id) {
+        return Err("ProxyJump cycle detected in host configuration".to_owned());
+    }
+    let (_, hop) = index
+        .host(jump_id)
+        .ok_or_else(|| format!("ProxyJump host {jump_id} not found"))?;
+    for nested in &hop.jump_hosts {
+        collect_jump_hops(index, *nested, visited, out)?;
+    }
+    let cred = hop
+        .credential
+        .and_then(|cid| index.credential(cid))
+        .map(|(_, c)| c.clone());
+    let username = cred
+        .as_ref()
+        .and_then(|c| c.username.clone())
+        .or_else(|| hop.username.clone())
+        .or_else(|| {
+            std::env::var("USER")
+                .ok()
+                .and_then(|u| Username::new(u).ok())
+        })
+        .ok_or_else(|| format!("jump host '{}' requires a username", hop.label))?;
+    let auth = match cred {
+        Some(c) => vec![AuthMethod::from_credential(c.secret)],
+        None => vec![AuthMethod::agent()],
+    };
+    out.push(JumpHop {
+        host: hop.hostname.clone(),
+        port: hop.port,
+        username,
+        auth,
+    });
+    Ok(())
+}
+
+fn default_db_path() -> PathBuf {
+    // No home and no data dir at all is a broken environment; a relative path
+    // keeps the old behaviour and surfaces as a clear open error in the UI.
+    core_platform::vault_path().unwrap_or_else(|| PathBuf::from("vault.db"))
+}
+
+pub(crate) fn user_home() -> Option<PathBuf> {
+    core_platform::home()
+}
+
+/// WebKitGTK zooms the page on a touchpad pinch and has no setting to stop it.
+/// Claim the gesture on the window, before the web view sees it.
+#[cfg(target_os = "linux")]
+fn block_pinch_zoom(window: &tauri::WebviewWindow) {
+    use gtk::prelude::*;
+
+    let Ok(window) = window.gtk_window() else {
+        return;
+    };
+    let pinch = gtk::GestureZoom::new(&window);
+    pinch.set_propagation_phase(gtk::PropagationPhase::Capture);
+    pinch.connect_begin(|gesture, _| {
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+    });
+    // GTK only borrows the controller, so it has to live as long as the window.
+    window.connect_destroy(move |_| pinch.reset());
+}
+
+/// The one window, as `tauri.conf.json` describes it, and unable to go or open anything else.
+fn open_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .first()
+        .ok_or(tauri::Error::WindowNotFound)?;
+    tauri::WebviewWindowBuilder::from_config(app, config)?
+        .on_navigation(guard::stays_in_app)
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .build()
+}
+
+/// Start the Tauri desktop application.
+pub fn run() {
+    #[cfg(target_os = "linux")]
+    graphics::choose_drawing();
+    guard::no_memory_in_core_dumps();
+    let state = AppState::new(default_db_path());
+    let app = tauri::Builder::default()
+        .manage(state)
+        .setup(|app| {
+            let window = open_window(app.handle())?;
+            #[cfg(target_os = "linux")]
+            block_pinch_zoom(&window);
+            #[cfg(target_os = "linux")]
+            screen_lock::watch(app.handle());
+            let _ = window;
+            Ok(())
+        })
+        .manage(recording::Recordings::default())
+        .invoke_handler(tauri::generate_handler![
+            fonts::fonts_list,
+            graphics::graphics_chip,
+            vault_status,
+            vault_create,
+            vault_unlock,
+            vault_unlock_recovery,
+            vault_change_password,
+            vault_renew_recovery_key,
+            vault_lock,
+            vault_touch,
+            vault_auto_lock,
+            hosts_list,
+            hosts_save,
+            hosts_delete,
+            groups_list,
+            credentials_list,
+            credentials_create,
+            keys::keys_generate,
+            keys::keys_public,
+            keys::keys_install,
+            looks::looks_fetch,
+            link_open,
+            clipboard_text,
+            known_hosts_list,
+            known_hosts_trust,
+            known_hosts_remove,
+            import::import_openssh_defaults,
+            import::import_key_files,
+            import::other_app_files,
+            import::other_app_read,
+            import::other_app_import,
+            network::network_devices,
+            network::network_import,
+            ssh_connect_host,
+            ssh_quick_connect,
+            auth_prompt::ssh_auth_respond,
+            ssh_write,
+            ssh_ack,
+            ssh_resize,
+            ssh_disconnect,
+            m2_m5::snippets_list,
+            m2_m5::snippets_save,
+            m2_m5::snippets_delete,
+            m2_m5::snippets_render,
+            m2_m5::tunnels_list,
+            m2_m5::tunnels_save,
+            m2_m5::tunnels_delete,
+            m2_m5::tunnel_start,
+            m2_m5::tunnel_stop,
+            m2_m5::tunnels_active,
+            m2_m5::sftp_list_dir,
+            m2_m5::sftp_mkdir,
+            m2_m5::sftp_rename,
+            m2_m5::sftp_delete,
+            files::local_list_dir,
+            files::sftp_transfer,
+            files::sftp_copy_between,
+            files::sftp_cancel,
+            m2_m5::sftp_transfers,
+            m2_m5::themes_list,
+            m2_m5::themes_import,
+            m2_m5::themes_auto_fix_contrast,
+            m2_m5::terminals_detect,
+            m2_m5::terminal_launch_external,
+            extensions::extension_read,
+            extensions::extension_command,
+            extensions::extension_run,
+            remote::session_run,
+            remote::host_detect_os,
+            remote::remote_edit,
+            remote::edits_unsent,
+            remote::edits_discard,
+            recording::recording_start,
+            recording::recording_append,
+            recording::recording_stop,
+            m2_m5::ssh_config_export,
+            m2_m5::vault_health_audit,
+            m2_m5::agent_status,
+            m2_m5::agent_start,
+            m2_m5::agent_stop,
+            sync::sync_folder_now,
+            sync::sync_folder_vaults,
+            sync::sync_join,
+            sync::vault_use_old,
+            m2_m5::vault_backup_export,
+            m2_m5::vault_backup_import,
+        ])
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(|_, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                remote::delete_copies();
+            }
+        }),
+        Err(err) => tracing::error!("desktop app failed: {err}"),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use core_vault::{replace_password, unlock_with_password};
+    use tokio::io::AsyncReadExt as _;
+
+    use super::import::tests::open_state;
+    use super::*;
+
+    fn temp_home() -> PathBuf {
+        let home = std::env::temp_dir().join(format!("acorn-lib-{}", Uuid::now_v7()));
+        std::fs::create_dir_all(&home).unwrap();
+        home
+    }
+
+    fn secret(text: &str) -> SecretString {
+        SecretString::from(text)
+    }
+
+    /// The key takes a moment to compute, and the screen can lock meanwhile.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lock_during_unlocking_wins() {
+        let home = temp_home();
+        let state = open_state(&home);
+        lock_now(&state).await.unwrap();
+        let password = secret("test-master-password");
+        let runtime = tokio::runtime::Handle::current();
+        let unlocked = tokio::task::block_in_place(|| {
+            unlock(&state, |header| {
+                let vault = unlock_with_password(header, &password);
+                runtime.block_on(lock_now(&state)).unwrap();
+                vault
+            })
+        });
+        assert!(state.active.lock().unwrap().is_none(), "it is open");
+        assert!(unlocked.is_err());
+        unlock(&state, |header| unlock_with_password(header, &password)).unwrap();
+        assert!(state.active.lock().unwrap().is_some());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    /// The credentials were read while the vault was open; that must not be enough.
+    #[tokio::test]
+    async fn locking_ends_a_connection_that_is_being_made() {
+        let home = temp_home();
+        let state = Arc::new(open_state(&home));
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target = ConnectTarget {
+            host: Hostname::new("127.0.0.1").unwrap(),
+            port: Port::new(server.local_addr().unwrap().port()).unwrap(),
+            username: Username::new("x").unwrap(),
+            auth: vec![],
+            jump_chain: vec![],
+        };
+        let terminal = TerminalOptions {
+            tmux: None,
+            startup: None,
+            mosh: false,
+            ssh: SshConfig::default(),
+        };
+        let connecting = tokio::spawn({
+            let state = Arc::clone(&state);
+            let locked = state.locks.subscribe();
+            async move {
+                let page = Channel::new(|_| Ok(()));
+                let trust = TrustSnapshot::from_vault(vec![]);
+                run_connect(
+                    &state,
+                    locked,
+                    None,
+                    terminal,
+                    target,
+                    trust,
+                    (80, 24),
+                    page,
+                )
+                .await
+            }
+        });
+        // Connected, and the server says nothing.
+        let (mut tcp, _) = server.accept().await.unwrap();
+        lock_now(&state).await.unwrap();
+
+        let soon = Duration::from_secs(3);
+        let result = tokio::time::timeout(soon, connecting)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(result, ConnectResultDto::Error { message } if message.contains("locked"))
+        );
+        let mut sent = Vec::new();
+        let ended = tokio::time::timeout(soon, tcp.read_to_end(&mut sent)).await;
+        assert!(ended.is_ok(), "the connection is still open");
+        assert!(state.sessions.lock().await.is_empty());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_second_vault_is_not_made() {
+        let home = temp_home();
+        let state = open_state(&home);
+        let again = create_first_vault(&state, "b".to_owned(), &secret("long enough"));
+        assert!(again.unwrap_err().contains("already has a vault"));
+        assert_eq!(state.open_store().unwrap().list_vaults().unwrap().len(), 1);
+        drop(state);
+        std::fs::remove_dir_all(&home).unwrap();
+
+        let empty = AppState::new(std::env::temp_dir().join(format!("{}.db", Uuid::now_v7())));
+        let short = create_first_vault(&empty, "a".to_owned(), &secret("seven77"));
+        assert!(short.unwrap_err().contains("at least 8"));
+    }
+
+    #[test]
+    fn a_new_password_is_stored_only_when_the_old_one_was_right() {
+        let home = temp_home();
+        let state = open_state(&home);
+        let id = state.active.lock().unwrap().as_ref().unwrap().info.id;
+        let stored = || state.open_store().unwrap().get_vault(id).unwrap().1;
+        let before = stored();
+        let change = |current: &str| {
+            change_header(&state, |h| {
+                replace_password(h, &secret(current), &secret("the new one")).map(|h| (h, ()))
+            })
+        };
+        assert_eq!(
+            change("a wrong guess").unwrap_err(),
+            "wrong master password"
+        );
+        assert_eq!(stored(), before);
+
+        change("test-master-password").unwrap();
+        assert!(unlock_with_password(&stored(), &secret("the new one")).is_ok());
+        assert!(unlock_with_password(&stored(), &secret("test-master-password")).is_err());
+
+        *state.active.lock().unwrap() = None;
+        assert_eq!(change("the new one").unwrap_err(), "vault is locked");
+        drop(state);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_tmux_name_can_never_carry_a_command() {
+        for bad in ["", "a b", "a;reboot", "$(id)", "-t", "a\rb", "a.b"] {
+            assert!(tmux_session_name(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(tmux_session_name("acorn_1-x").as_deref(), Ok("acorn_1-x"));
+    }
+}

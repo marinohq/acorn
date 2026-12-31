@@ -1,0 +1,27 @@
+[package]
+name = "acorn-bench"
+description = "Memory limits and timings of the core crates. Never shipped."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-domain.workspace = true
+core-mosh = { path = "../../crates/core-mosh" }
+core-ssh = { path = "../../crates/core-ssh" }
+core-sshconfig = { path = "../../crates/core-sshconfig" }
+core-vault.workspace = true
+secrecy.workspace = true
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false }
+dhat = "0.3"
+
+[[bench]]
+name = "core"
+harness = false
+
+[lints]
+workspace = true

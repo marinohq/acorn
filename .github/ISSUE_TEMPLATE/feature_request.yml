@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest an improvement. Everything Acorn ships is free, with no paid tier.
+labels: ["type: feature", "status: needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the situation first, not the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: input
+    id: elsewhere
+    attributes:
+      label: Does another tool do this well?
+      placeholder: Termius, MobaXterm, XPipe, Kitty…
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options: [Vault, SSH / auth, SFTP, Tunnels, Terminal, Desktop UI, TUI, Mobile, Sync, Import / export, Other]

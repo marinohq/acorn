@@ -1,0 +1,172 @@
+{
+  "format": "acorn-look/1",
+  "name": "Liquid glass",
+  "author": "Acorn",
+  "mode": "dark",
+  "terminal": {
+    "name": "Liquid glass",
+    "foreground": {
+      "r": 232,
+      "g": 238,
+      "b": 252
+    },
+    "background": {
+      "r": 13,
+      "g": 18,
+      "b": 32
+    },
+    "cursor": {
+      "r": 143,
+      "g": 199,
+      "b": 255
+    },
+    "selection_background": {
+      "r": 49,
+      "g": 69,
+      "b": 94
+    },
+    "ansi": [
+      {
+        "r": 33,
+        "g": 38,
+        "b": 52
+      },
+      {
+        "r": 255,
+        "g": 138,
+        "b": 148
+      },
+      {
+        "r": 143,
+        "g": 224,
+        "b": 180
+      },
+      {
+        "r": 245,
+        "g": 208,
+        "b": 138
+      },
+      {
+        "r": 143,
+        "g": 182,
+        "b": 255
+      },
+      {
+        "r": 208,
+        "g": 166,
+        "b": 255
+      },
+      {
+        "r": 134,
+        "g": 220,
+        "b": 238
+      },
+      {
+        "r": 184,
+        "g": 190,
+        "b": 204
+      },
+      {
+        "r": 96,
+        "g": 100,
+        "b": 112
+      },
+      {
+        "r": 255,
+        "g": 167,
+        "b": 175
+      },
+      {
+        "r": 171,
+        "g": 232,
+        "b": 199
+      },
+      {
+        "r": 248,
+        "g": 220,
+        "b": 167
+      },
+      {
+        "r": 171,
+        "g": 200,
+        "b": 255
+      },
+      {
+        "r": 220,
+        "g": 188,
+        "b": 255
+      },
+      {
+        "r": 164,
+        "g": 229,
+        "b": 242
+      },
+      {
+        "r": 232,
+        "g": 238,
+        "b": 252
+      }
+    ]
+  },
+  "ui": {
+    "is_dark": true,
+    "background": {
+      "r": 13,
+      "g": 18,
+      "b": 32
+    },
+    "surface": {
+      "r": 21,
+      "g": 26,
+      "b": 40
+    },
+    "surface_elevated": {
+      "r": 31,
+      "g": 36,
+      "b": 49
+    },
+    "border": {
+      "r": 48,
+      "g": 53,
+      "b": 67
+    },
+    "text": {
+      "r": 232,
+      "g": 238,
+      "b": 252
+    },
+    "text_muted": {
+      "r": 162,
+      "g": 168,
+      "b": 182
+    },
+    "accent": {
+      "r": 143,
+      "g": 199,
+      "b": 255
+    },
+    "danger": {
+      "r": 255,
+      "g": 138,
+      "b": 148
+    }
+  },
+  "style": {
+    "accent": null,
+    "radius": 16,
+    "density": "cozy",
+    "backdrop": "none",
+    "panels": "glass",
+    "tabs": "pill",
+    "sidebar": "left",
+    "uiFont": "system"
+  },
+  "font": {
+    "family": "\"JetBrains Mono\", ui-monospace, monospace",
+    "size": 14,
+    "lineHeight": 1.2,
+    "letterSpacing": 0,
+    "cursor": "bar",
+    "blink": true
+  }
+}

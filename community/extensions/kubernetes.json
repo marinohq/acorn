@@ -1,0 +1,57 @@
+{
+  "format": "acorn-extension/1",
+  "id": "kubernetes",
+  "name": "Kubernetes",
+  "author": "Acorn",
+  "description": "List pods, open a shell in one or follow its logs.",
+  "views": [
+    {
+      "title": "Pods",
+      "command": "kubectl get pods -A --no-headers | awk '{print $2 \"\\t\" $1 \"\\t\" $4 \"\\t\" $3}'",
+      "columns": [
+        "pod",
+        "namespace",
+        "status",
+        "ready"
+      ],
+      "actions": [
+        {
+          "title": "Open shell",
+          "command": "kubectl exec -it -n {{namespace}} {{pod}} -- sh",
+          "run": "terminal"
+        },
+        {
+          "title": "Follow logs",
+          "command": "kubectl logs --tail=100 -f -n {{namespace}} {{pod}}",
+          "run": "terminal"
+        },
+        {
+          "title": "Delete pod",
+          "command": "kubectl delete pod -n {{namespace}} {{pod}}",
+          "confirm": true
+        }
+      ],
+      "refresh": 15,
+      "status": {
+        "column": "status",
+        "good": [
+          "Running",
+          "Completed"
+        ],
+        "warn": [
+          "Pending",
+          "ContainerCreating",
+          "Terminating"
+        ],
+        "bad": [
+          "Error",
+          "CrashLoopBackOff",
+          "ImagePullBackOff",
+          "ErrImagePull",
+          "Evicted",
+          "OOMKilled"
+        ]
+      }
+    }
+  ]
+}

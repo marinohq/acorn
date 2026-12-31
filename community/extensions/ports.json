@@ -1,0 +1,24 @@
+{
+  "format": "acorn-extension/1",
+  "id": "ports",
+  "name": "Listening ports",
+  "author": "Acorn",
+  "description": "Which programs accept connections, and on which address.",
+  "views": [
+    {
+      "title": "Listening",
+      "command": "ss -tulnH | awk '{print $5 \"\\t\" $1}'",
+      "columns": [
+        "address",
+        "protocol"
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "title": "Show program names",
+      "command": "sudo ss -tulnp",
+      "run": "terminal"
+    }
+  ]
+}

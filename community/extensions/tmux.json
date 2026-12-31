@@ -1,0 +1,44 @@
+{
+  "format": "acorn-extension/1",
+  "id": "tmux",
+  "name": "tmux",
+  "author": "Acorn",
+  "description": "Pick up a tmux session where you left it.",
+  "views": [
+    {
+      "title": "Sessions",
+      "command": "tmux list-sessions -F '#{session_name}|#{session_windows}|#{?session_attached,yes,no}' | tr '|' '\\t'",
+      "columns": [
+        "name",
+        "windows",
+        "attached"
+      ],
+      "actions": [
+        {
+          "title": "Attach",
+          "command": "tmux attach -t {{name}}",
+          "run": "terminal"
+        },
+        {
+          "title": "End session",
+          "command": "tmux kill-session -t {{name}}",
+          "confirm": true
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "title": "New session",
+      "command": "tmux new-session -s {{name}}",
+      "run": "terminal",
+      "inputs": [
+        {
+          "name": "name",
+          "label": "Name",
+          "default": "main"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,279 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use secrecy::ExposeSecret;
+use serde::{Deserialize, Serialize};
+
+use crate::{Credential, CredentialSecret, Host, ItemId, ItemMeta};
+
+/// Severity of a vault security health finding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HealthSeverity {
+    Info,
+    Warning,
+    Critical,
+}
+
+/// Category of a vault security health finding. Never contains secret material.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HealthFindingKind {
+    WeakPassword,
+    UnencryptedPrivateKey,
+    Osc52EnabledOnProd,
+    MultilinePasteGuardDisabledOnProd,
+    OrphanedCredentialReference,
+    OrphanedJumpHostReference,
+    JumpHostCycle,
+}
+
+/// A single actionable security health finding (secret-free).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthFinding {
+    pub item_id: ItemId,
+    pub item_label: String,
+    pub severity: HealthSeverity,
+    pub kind: HealthFindingKind,
+    pub message: String,
+    pub remediation: String,
+}
+
+/// Watchtower-style security posture summary for an unlocked vault.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthReport {
+    /// Overall security score from `0` to `100`.
+    pub score: u8,
+    pub total_hosts: usize,
+    pub total_credentials: usize,
+    pub findings: Vec<HealthFinding>,
+}
+
+/// Audit a vault's hosts and credentials for common security hygiene issues.
+///
+/// Pure function: performs no I/O and never copies secret bytes into the returned report.
+#[must_use]
+pub fn audit_vault_health<'a>(
+    hosts: impl IntoIterator<Item = &'a (ItemMeta, Host)>,
+    credentials: impl IntoIterator<Item = &'a (ItemMeta, Credential)>,
+) -> HealthReport {
+    let host_map: BTreeMap<ItemId, &Host> = hosts.into_iter().map(|(m, h)| (m.id, h)).collect();
+    let cred_map: BTreeMap<ItemId, &Credential> =
+        credentials.into_iter().map(|(m, c)| (m.id, c)).collect();
+
+    let mut findings = Vec::new();
+
+    for (&id, cred) in &cred_map {
+        match &cred.secret {
+            CredentialSecret::Password { password } => {
+                let pw = password.expose_secret();
+                if is_weak_password(pw) {
+                    findings.push(HealthFinding {
+                        item_id: id,
+                        item_label: cred.label.as_str().to_owned(),
+                        severity: HealthSeverity::Critical,
+                        kind: HealthFindingKind::WeakPassword,
+                        message: "Password is short or lacks character variety.".into(),
+                        remediation:
+                            "Replace with a 16+ character random passphrase or migrate to an Ed25519 SSH key."
+                                .into(),
+                    });
+                }
+            }
+            CredentialSecret::PrivateKey {
+                private_key,
+                passphrase,
+                ..
+            } => {
+                let pem = private_key.expose_secret();
+                if passphrase.is_none() && !pem.contains("ENCRYPTED") {
+                    findings.push(HealthFinding {
+                        item_id: id,
+                        item_label: cred.label.as_str().to_owned(),
+                        severity: HealthSeverity::Info,
+                        kind: HealthFindingKind::UnencryptedPrivateKey,
+                        message: "Private key has no OpenSSH passphrase (protected only by the vault)."
+                            .into(),
+                        remediation:
+                            "Add a passphrase to the key or use a hardware-backed FIDO2 / SSH agent key."
+                                .into(),
+                    });
+                }
+            }
+            CredentialSecret::Agent => {}
+        }
+    }
+
+    for (&id, host) in &host_map {
+        if host.environment.is_protected() && host.osc52_clipboard {
+            findings.push(HealthFinding {
+                item_id: id,
+                item_label: host.label.as_str().to_owned(),
+                severity: HealthSeverity::Warning,
+                kind: HealthFindingKind::Osc52EnabledOnProd,
+                message: "OSC 52 remote clipboard writes are enabled on a production host.".into(),
+                remediation: "Disable OSC 52 unless strictly required for this host.".into(),
+            });
+        }
+        if host.environment.is_protected() && !host.should_confirm_multiline_paste() {
+            findings.push(HealthFinding {
+                item_id: id,
+                item_label: host.label.as_str().to_owned(),
+                severity: HealthSeverity::Warning,
+                kind: HealthFindingKind::MultilinePasteGuardDisabledOnProd,
+                message: "Multi-line paste confirmation is disabled on a production host.".into(),
+                remediation:
+                    "Re-enable multi-line paste guard to prevent accidental command execution."
+                        .into(),
+            });
+        }
+        if let Some(cred_id) = host.credential
+            && !cred_map.contains_key(&cred_id)
+        {
+            findings.push(HealthFinding {
+                item_id: id,
+                item_label: host.label.as_str().to_owned(),
+                severity: HealthSeverity::Warning,
+                kind: HealthFindingKind::OrphanedCredentialReference,
+                message: "Host references a credential that no longer exists in this vault.".into(),
+                remediation: "Assign an existing credential or switch to SSH agent auth.".into(),
+            });
+        }
+        for &jump_id in &host.jump_hosts {
+            if !host_map.contains_key(&jump_id) {
+                findings.push(HealthFinding {
+                    item_id: id,
+                    item_label: host.label.as_str().to_owned(),
+                    severity: HealthSeverity::Warning,
+                    kind: HealthFindingKind::OrphanedJumpHostReference,
+                    message: "Host ProxyJump chain references a missing jump host.".into(),
+                    remediation: "Update the ProxyJump chain in the host editor.".into(),
+                });
+            }
+        }
+        if has_jump_cycle(id, &host_map) {
+            findings.push(HealthFinding {
+                item_id: id,
+                item_label: host.label.as_str().to_owned(),
+                severity: HealthSeverity::Critical,
+                kind: HealthFindingKind::JumpHostCycle,
+                message: "Host ProxyJump chain contains a cycle.".into(),
+                remediation: "Remove the circular jump-host reference.".into(),
+            });
+        }
+    }
+
+    findings.sort_by(|a, b| {
+        b.severity
+            .cmp(&a.severity)
+            .then_with(|| a.item_label.cmp(&b.item_label))
+    });
+
+    let penalty: u32 = findings
+        .iter()
+        .map(|f| match f.severity {
+            HealthSeverity::Critical => 20,
+            HealthSeverity::Warning => 8,
+            HealthSeverity::Info => 2,
+        })
+        .sum();
+    let score = 100u32.saturating_sub(penalty) as u8;
+
+    HealthReport {
+        score,
+        total_hosts: host_map.len(),
+        total_credentials: cred_map.len(),
+        findings,
+    }
+}
+
+fn is_weak_password(pw: &str) -> bool {
+    if pw.len() < 12 {
+        return true;
+    }
+    let has_lower = pw.bytes().any(|b| b.is_ascii_lowercase());
+    let has_upper = pw.bytes().any(|b| b.is_ascii_uppercase());
+    let has_digit = pw.bytes().any(|b| b.is_ascii_digit());
+    let has_symbol = pw
+        .bytes()
+        .any(|b| !b.is_ascii_alphanumeric() && !b.is_ascii_whitespace());
+    let classes =
+        u8::from(has_lower) + u8::from(has_upper) + u8::from(has_digit) + u8::from(has_symbol);
+    classes < 2
+}
+
+fn has_jump_cycle(start: ItemId, hosts: &BTreeMap<ItemId, &Host>) -> bool {
+    let mut visited = BTreeSet::new();
+    let mut stack = vec![start];
+    while let Some(curr) = stack.pop() {
+        if let Some(h) = hosts.get(&curr) {
+            for &next in &h.jump_hosts {
+                if next == start {
+                    return true;
+                }
+                if visited.insert(next) {
+                    stack.push(next);
+                }
+            }
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Environment;
+    use crate::{Hostname, ItemKind, Label, VaultId};
+    use secrecy::SecretString;
+
+    #[test]
+    fn flags_weak_password_and_prod_risks_without_leaking_secrets() {
+        let vid = VaultId::new();
+        let mut prod = Host::new(
+            Label::new("prod-api").unwrap(),
+            Hostname::new("10.0.0.10").unwrap(),
+        );
+        prod.environment = Environment::Prod;
+        prod.osc52_clipboard = true;
+        prod.confirm_multiline_paste = Some(false);
+        let prod_meta = ItemMeta::new(vid, ItemKind::Host);
+
+        let weak_cred = Credential {
+            label: Label::new("legacy-pw").unwrap(),
+            username: None,
+            secret: CredentialSecret::Password {
+                password: SecretString::from("password123"),
+            },
+        };
+        let cred_meta = ItemMeta::new(vid, ItemKind::Credential);
+
+        let hosts = [(prod_meta, prod)];
+        let creds = [(cred_meta, weak_cred)];
+        let report = audit_vault_health(&hosts, &creds);
+
+        assert!(report.score < 100);
+        assert_eq!(report.findings.len(), 3);
+        let serialized = serde_json::to_string(&report).unwrap();
+        assert!(!serialized.contains("password123"));
+    }
+
+    #[test]
+    fn detects_jump_host_cycle() {
+        let vid = VaultId::new();
+        let meta_a = ItemMeta::new(vid, ItemKind::Host);
+        let meta_b = ItemMeta::new(vid, ItemKind::Host);
+        let mut a = Host::new(Label::new("a").unwrap(), Hostname::new("a.local").unwrap());
+        let mut b = Host::new(Label::new("b").unwrap(), Hostname::new("b.local").unwrap());
+        a.jump_hosts.push(meta_b.id);
+        b.jump_hosts.push(meta_a.id);
+
+        let hosts = [(meta_a, a), (meta_b, b)];
+        let report = audit_vault_health(&hosts, &[]);
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.kind == HealthFindingKind::JumpHostCycle)
+        );
+    }
+}

@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Server extension, version 1",
+  "description": "One extension.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "acorn-extension/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,64}$",
+      "description": "Lowercase letters, digits and dashes."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "\\S",
+      "description": "Shown in lists."
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "\\S",
+      "description": "Who wrote it."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "\\S",
+      "description": "One sentence on what it is for."
+    },
+    "views": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "$ref": "#/$defs/view"
+      }
+    },
+    "actions": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "$ref": "#/$defs/action"
+      },
+      "description": "Commands that don't belong to an item in a list."
+    }
+  },
+  "required": [
+    "format",
+    "id",
+    "name",
+    "author",
+    "description"
+  ],
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "required": [
+        "views"
+      ],
+      "properties": {
+        "views": {
+          "type": "array",
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "actions"
+      ],
+      "properties": {
+        "actions": {
+          "type": "array",
+          "minItems": 1
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "view": {
+      "type": "object",
+      "description": "One list, or a block of text.",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "\\S",
+          "description": "The name of the list."
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]*\\S[^\\u0000-\\u001f\\u007f]*$",
+          "description": "Prints one item per line, columns separated by tabs. No placeholders."
+        },
+        "json": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "For a command that prints JSON: where each column is found in an item. One path per column.",
+          "items": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[^.]+(\\.[^.]+)*$"
+          }
+        },
+        "columns": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          },
+          "description": "Leave out to show the output as text."
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/action"
+          },
+          "description": "Commands for the selected item."
+        },
+        "refresh": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600,
+          "description": "Seconds between automatic refreshes while the list is on screen."
+        },
+        "status": {
+          "type": "object",
+          "description": "Colours an item by the start of one column's text.",
+          "properties": {
+            "column": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$"
+            },
+            "good": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "pattern": "\\S",
+                "description": "Start of the cell's text, in any case."
+              }
+            },
+            "warn": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "pattern": "\\S",
+                "description": "Start of the cell's text, in any case."
+              }
+            },
+            "bad": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "pattern": "\\S",
+                "description": "Start of the cell's text, in any case."
+              }
+            }
+          },
+          "required": [
+            "column"
+          ],
+          "additionalProperties": false
+        },
+        "meter": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "description": "A column of percentages to draw as a bar."
+        }
+      },
+      "required": [
+        "title",
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "action": {
+      "type": "object",
+      "description": "A command someone can choose.",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "\\S",
+          "description": "The text on the button."
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]*\\S[^\\u0000-\\u001f\\u007f]*$",
+          "description": "May contain {{name}} for a column of the selected item or an input."
+        },
+        "run": {
+          "enum": [
+            "background",
+            "terminal"
+          ],
+          "default": "background",
+          "description": "terminal: put it on the prompt without running it."
+        },
+        "confirm": {
+          "type": "boolean",
+          "default": false,
+          "description": "Ask first, showing the exact command. Use it for everything that changes the server."
+        },
+        "inputs": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/input"
+          }
+        }
+      },
+      "required": [
+        "title",
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "input": {
+      "type": "object",
+      "description": "Asked for before the command runs.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "\\S",
+          "description": "The question above the field."
+        },
+        "default": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "name",
+        "label"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

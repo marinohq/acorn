@@ -1,0 +1,172 @@
+{
+  "format": "acorn-look/1",
+  "name": "Blackout",
+  "author": "Acorn",
+  "mode": "dark",
+  "terminal": {
+    "name": "Blackout",
+    "foreground": {
+      "r": 255,
+      "g": 255,
+      "b": 255
+    },
+    "background": {
+      "r": 0,
+      "g": 0,
+      "b": 0
+    },
+    "cursor": {
+      "r": 255,
+      "g": 214,
+      "b": 10
+    },
+    "selection_background": {
+      "r": 71,
+      "g": 60,
+      "b": 3
+    },
+    "ansi": [
+      {
+        "r": 23,
+        "g": 23,
+        "b": 23
+      },
+      {
+        "r": 255,
+        "g": 123,
+        "b": 114
+      },
+      {
+        "r": 91,
+        "g": 227,
+        "b": 125
+      },
+      {
+        "r": 255,
+        "g": 214,
+        "b": 10
+      },
+      {
+        "r": 122,
+        "g": 184,
+        "b": 255
+      },
+      {
+        "r": 226,
+        "g": 155,
+        "b": 255
+      },
+      {
+        "r": 92,
+        "g": 225,
+        "b": 230
+      },
+      {
+        "r": 199,
+        "g": 199,
+        "b": 199
+      },
+      {
+        "r": 95,
+        "g": 95,
+        "b": 95
+      },
+      {
+        "r": 255,
+        "g": 156,
+        "b": 149
+      },
+      {
+        "r": 132,
+        "g": 234,
+        "b": 158
+      },
+      {
+        "r": 255,
+        "g": 224,
+        "b": 71
+      },
+      {
+        "r": 155,
+        "g": 202,
+        "b": 255
+      },
+      {
+        "r": 233,
+        "g": 180,
+        "b": 255
+      },
+      {
+        "r": 133,
+        "g": 232,
+        "b": 236
+      },
+      {
+        "r": 255,
+        "g": 255,
+        "b": 255
+      }
+    ]
+  },
+  "ui": {
+    "is_dark": true,
+    "background": {
+      "r": 0,
+      "g": 0,
+      "b": 0
+    },
+    "surface": {
+      "r": 9,
+      "g": 9,
+      "b": 9
+    },
+    "surface_elevated": {
+      "r": 19,
+      "g": 19,
+      "b": 19
+    },
+    "border": {
+      "r": 107,
+      "g": 107,
+      "b": 107
+    },
+    "text": {
+      "r": 255,
+      "g": 255,
+      "b": 255
+    },
+    "text_muted": {
+      "r": 173,
+      "g": 173,
+      "b": 173
+    },
+    "accent": {
+      "r": 255,
+      "g": 214,
+      "b": 10
+    },
+    "danger": {
+      "r": 255,
+      "g": 123,
+      "b": 114
+    }
+  },
+  "style": {
+    "accent": null,
+    "radius": 6,
+    "density": "cozy",
+    "backdrop": "none",
+    "panels": "solid",
+    "tabs": "line",
+    "sidebar": "left",
+    "uiFont": "system"
+  },
+  "font": {
+    "family": "\"JetBrains Mono\", ui-monospace, monospace",
+    "size": 14,
+    "lineHeight": 1.2,
+    "letterSpacing": 0,
+    "cursor": "block",
+    "blink": false
+  }
+}

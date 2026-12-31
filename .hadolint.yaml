@@ -1,0 +1,3 @@
+ignored:
+  - DL3008 # apt version pinning: base image is pinned by digest instead
+  - DL3018 # apk version pinning: same reason

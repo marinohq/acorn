@@ -1,0 +1,28 @@
+[package]
+name = "core-mosh"
+description = "Clean-room Rust Mosh (Mobile Shell) client: SSH bootstrap, RFC 7253 AES-128-OCB3, SSP, roaming UDP, and predictive local echo."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes = { version = "0.9", features = ["zeroize"] }
+base64 = "0.22"
+core-ssh = { path = "../core-ssh" }
+flate2 = "1"
+# Mosh's encryption, from RustCrypto. Its nonce and tag sizes are the defaults.
+ocb3 = { version = "0.2", default-features = false, features = ["alloc"] }
+secrecy = { workspace = true }
+thiserror = { workspace = true }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+# Keeps the screens that the server's updates refer to. MIT, no unsafe code of its own.
+vt100 = "0.18"
+
+[dev-dependencies]
+core-domain = { path = "../core-domain" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

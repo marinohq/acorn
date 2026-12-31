@@ -1,0 +1,25 @@
+[package]
+name = "core-ffi"
+description = "FFI-friendly facade over core-* crates for mobile frontends (UniFFI SwiftUI/Compose or flutter_rust_bridge)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-domain = { workspace = true }
+core-sshconfig = { path = "../core-sshconfig" }
+core-store = { path = "../core-store" }
+core-sync = { path = "../core-sync" }
+core-theme = { workspace = true }
+core-vault = { workspace = true }
+secrecy = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+uuid = { workspace = true }
+
+[lints]
+workspace = true

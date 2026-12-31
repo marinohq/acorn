@@ -1,0 +1,15 @@
+# Test-only OpenSSH server for the integration harness. Never deploy this.
+FROM docker.io/library/alpine:3@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+
+# The base image is pinned, so its packages age: bring in what was fixed since (`./dev scan`).
+# hadolint ignore=DL3017
+RUN apk upgrade --no-cache \
+  && apk add --no-cache openssh-server openssh-server-pam openssh-sftp-server google-authenticator \
+    mosh-server \
+  && adduser -D -s /bin/sh tester \
+  && adduser -D -s /bin/sh twofactor
+
+COPY entrypoint.sh /entrypoint.sh
+EXPOSE 22
+HEALTHCHECK --interval=2s --timeout=2s --start-period=2s --retries=15 CMD ["nc", "-z", "127.0.0.1", "22"]
+ENTRYPOINT ["/entrypoint.sh"]

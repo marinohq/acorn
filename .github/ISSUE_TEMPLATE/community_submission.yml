@@ -1,0 +1,40 @@
+name: Community look or extension
+description: Propose or report an issue with a community look or extension.
+labels: ["type: community", "area: community", "status: needs-triage"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: [Look (theme / appearance), Extension (command panel), Both / gallery tooling]
+    validations:
+      required: true
+  - type: input
+    id: item_name
+    attributes:
+      label: Name or ID
+      placeholder: e.g. nord-night, docker-status
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Describe the look or extension you are proposing, or what needs fixing.
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: Commands or permissions (extensions only)
+      description: List any commands the extension runs on the remote host. No secrets or destructive defaults.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: Licensed under MIT OR Apache-2.0 (or compatible permissive license / CC0)
+          required: true
+        - label: Contains no secrets, telemetry, or external tracking assets
+          required: true

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Fast checks on commit. CI is the real gate.
+set -eu
+./dev fmt-check
+if command -v pnpm >/dev/null 2>&1 && [ -d apps/desktop/node_modules ]; then
+  staged_web=$(git diff --cached --name-only -- 'apps/desktop/src/**' || true)
+  if [ -n "$staged_web" ]; then
+    (cd apps/desktop && pnpm run lint)
+  fi
+fi
+./dev secrets --staged

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2/capability",
+  "identifier": "main-window",
+  "description": "Minimal permissions for the main window. No filesystem, shell, or remote network permissions.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:window:allow-set-title",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging"
+  ]
+}

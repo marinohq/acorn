@@ -1,0 +1,35 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+  categories:
+    - title: Breaking Changes
+      labels:
+        - breaking
+    - title: Security
+      labels:
+        - security
+    - title: Features
+      labels:
+        - "type: feature"
+    - title: Bug Fixes
+      labels:
+        - "type: bug"
+    - title: Community Looks & Extensions
+      labels:
+        - "type: community"
+        - "area: community"
+    - title: Documentation
+      labels:
+        - "type: docs"
+        - "area: docs"
+    - title: CI & Tooling
+      labels:
+        - "area: ci"
+        - "type: chore"
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Other Changes
+      labels:
+        - "*"

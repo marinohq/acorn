@@ -1,0 +1,79 @@
+[workspace]
+
+[package]
+name = "desktop"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/marinohq/acorn"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+core-domain = { path = "../../../crates/core-domain" }
+core-platform = { path = "../../../crates/core-platform" }
+core-mosh = { path = "../../../crates/core-mosh" }
+core-sftp = { path = "../../../crates/core-sftp" }
+core-ssh = { path = "../../../crates/core-ssh" }
+core-sshconfig = { path = "../../../crates/core-sshconfig" }
+core-store = { path = "../../../crates/core-store" }
+core-sync = { path = "../../../crates/core-sync" }
+core-term = { path = "../../../crates/core-term" }
+core-theme = { path = "../../../crates/core-theme" }
+core-vault = { path = "../../../crates/core-vault" }
+# The installed fonts, on every system. Only names are read; drawing stays with the webview.
+fontdb = { version = "0.24", default-features = false, features = [
+  "std",
+  "fs",
+  "memmap",
+  "fontconfig",
+] }
+# Shared looks, over HTTPS. Tauri already depends on reqwest.
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+secrecy = "0.10.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "sync",
+  "macros",
+  "time",
+] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v7"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already used by Tauri itself. Needed to switch off WebKitGTK's pinch zoom.
+gtk = "0.19"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "net", "test-util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+# Unoptimized crypto and IPC make `tauri dev` feel broken (unlock took over 4 s).
+# Our own app crate still compiles without optimizations.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# WebKitGTK keeps its caches until a page holds 1 GB. See vendor/wry/README.md.
+[patch.crates-io]
+wry = { path = "vendor/wry" }

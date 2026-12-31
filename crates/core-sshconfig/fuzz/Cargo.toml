@@ -1,0 +1,22 @@
+[package]
+name = "core-sshconfig-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+core-sshconfig = { path = ".." }
+
+[[bin]]
+name = "parse_sshconfig"
+path = "fuzz_targets/parse_sshconfig.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

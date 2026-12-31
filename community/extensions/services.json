@@ -1,0 +1,67 @@
+{
+  "format": "acorn-extension/1",
+  "id": "services",
+  "name": "Services",
+  "author": "Acorn",
+  "description": "Find failed systemd services, read their logs and restart them.",
+  "views": [
+    {
+      "title": "Failed",
+      "command": "systemctl list-units --state=failed --plain --no-legend --no-pager | awk '{print $1 \"\\t\" $4}'",
+      "columns": [
+        "unit",
+        "state"
+      ],
+      "actions": [
+        {
+          "title": "Follow logs",
+          "command": "journalctl -n 100 -f -u {{unit}}",
+          "run": "terminal"
+        },
+        {
+          "title": "Status",
+          "command": "systemctl status --no-pager {{unit}}",
+          "run": "terminal"
+        },
+        {
+          "title": "Restart",
+          "command": "sudo systemctl restart {{unit}}",
+          "run": "terminal",
+          "confirm": true
+        }
+      ],
+      "status": {
+        "column": "state",
+        "bad": [
+          "failed"
+        ]
+      }
+    },
+    {
+      "title": "Running",
+      "command": "systemctl list-units --type=service --state=running --plain --no-legend --no-pager | awk '{u=$1; $1=$2=$3=$4=\"\"; sub(/^ +/,\"\"); print u \"\\t\" $0}'",
+      "columns": [
+        "unit",
+        "description"
+      ],
+      "actions": [
+        {
+          "title": "Follow logs",
+          "command": "journalctl -n 100 -f -u {{unit}}",
+          "run": "terminal"
+        },
+        {
+          "title": "Status",
+          "command": "systemctl status --no-pager {{unit}}",
+          "run": "terminal"
+        },
+        {
+          "title": "Restart",
+          "command": "sudo systemctl restart {{unit}}",
+          "run": "terminal",
+          "confirm": true
+        }
+      ]
+    }
+  ]
+}

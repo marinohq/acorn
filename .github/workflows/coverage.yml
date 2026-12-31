@@ -1,0 +1,52 @@
+name: coverage
+
+# Which lines of the vault and SSH crates no test reaches, and which mistakes no test notices.
+on:
+  schedule:
+    - cron: "41 4 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DEV_ENGINE: docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./dev coverage
+
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-mutants
+        run: |
+          if ! command -v cargo-binstall >/dev/null 2>&1; then
+            cargo install --locked cargo-binstall@1.28.0
+          fi
+          cargo binstall --no-confirm --locked cargo-mutants@27.1.0
+      - name: Change the code in small ways; a test has to fail each time
+        run: |
+          cargo mutants --no-shuffle -j 2 \
+            -f crates/core-vault/src/crypto.rs -f crates/core-vault/src/kdf.rs \
+            -f crates/core-ssh/src/known_hosts.rs -f crates/core-ssh/src/hostkey.rs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants
+          path: mutants.out
+          if-no-files-found: ignore
+          retention-days: 14
