@@ -10,7 +10,7 @@ publish.workspace = true
 [dependencies]
 base64 = "0.22"
 core-domain = { workspace = true }
-hmac = "0.12"
+hmac = "0.13"
 # Same version russh uses, for its key generator.
 rand = "0.10"
 russh = "0.67.1"

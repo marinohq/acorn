@@ -14,7 +14,7 @@ core-domain = { workspace = true }
 core-store = { path = "../core-store" }
 core-vault = { workspace = true }
 hkdf = "0.12"
-hmac = "0.12"
+hmac = "0.13"
 rand = "0.8"
 secrecy = { workspace = true }
 serde = { workspace = true }
