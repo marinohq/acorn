@@ -1,11 +1,16 @@
-# Weekly, grouped dependency updates. Every update still has to pass ./dev ci and cargo deny.
+# Monthly, grouped dependency updates. Known holes don't wait for them: the audit in security.yml looks
+# for those in every pull request and every Monday.
+# Each run of the checks takes about 100 of the 2,000 minutes a private repository has per month, so
+# open updates aren't rebased (and checked) again after every merge. Write `rebase` to the bot instead.
+# Every update still has to pass ./dev ci and cargo deny.
 # Minor and patch updates come together. Major ones come alone, except for crates that only work together.
 version: 2
 updates:
   - package-ecosystem: cargo
     directories: [/, /apps/desktop/src-tauri]
     schedule:
-      interval: weekly
+      interval: monthly
+    rebase-strategy: disabled
     open-pull-requests-limit: 5
     groups:
       rust-crypto:
@@ -15,7 +20,8 @@ updates:
   - package-ecosystem: npm # also handles pnpm-lock.yaml
     directory: /apps/desktop
     schedule:
-      interval: weekly
+      interval: monthly
+    rebase-strategy: disabled
     open-pull-requests-limit: 5
     groups:
       frontend-minor-patch:
@@ -23,14 +29,16 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    rebase-strategy: disabled
     groups:
       actions:
         patterns: ["*"]
   - package-ecosystem: docker
     directories: [/tools/container, /tools/harness]
     schedule:
-      interval: weekly
+      interval: monthly
+    rebase-strategy: disabled
     groups:
       images:
         patterns: ["*"]
