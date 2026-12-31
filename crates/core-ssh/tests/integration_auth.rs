@@ -13,7 +13,7 @@ use core_ssh::{
     AuthMethod, AuthPromptKind, AuthPromptRequest, AuthPrompter, ConnectError, ConnectTarget,
     JumpHop, PromptFuture, SshConfig, TrustSnapshot, connect, connect_interactive,
 };
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use secrecy::SecretString;
 use sha1::Sha1;
 

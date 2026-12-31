@@ -12,7 +12,6 @@ use base64::Engine;
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
-use rand::RngCore;
 use secrecy::{ExposeSecret, SecretBox};
 use sha2::Sha256;
 
@@ -26,11 +25,13 @@ pub struct PairingSession {
 
 impl PairingSession {
     /// Generate a fresh random 256-bit LAN pairing session.
-    #[must_use]
-    pub fn generate() -> Self {
+    ///
+    /// # Errors
+    /// Returns [`SyncError::Crypto`] if the system has no random bytes to give.
+    pub fn generate() -> Result<Self, SyncError> {
         let mut raw = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut raw);
-        Self::from_secret(raw)
+        getrandom::fill(&mut raw).map_err(|_| SyncError::Crypto)?;
+        Ok(Self::from_secret(raw))
     }
 
     /// Reconstruct a pairing session from a scanned QR URI (`acorn-pair://v1/<host:port>/<b64>`).
@@ -88,9 +89,9 @@ impl PairingSession {
         let key = self.derive_aead_key();
         let cipher = XChaCha20Poly1305::new((&key).into());
         let mut nonce = [0u8; 24];
-        rand::rngs::OsRng.fill_bytes(&mut nonce);
+        getrandom::fill(&mut nonce).map_err(|_| SyncError::Crypto)?;
         let ct = cipher
-            .encrypt(XNonce::from_slice(&nonce), plaintext)
+            .encrypt(&XNonce::from(nonce), plaintext)
             .map_err(|_| SyncError::Crypto)?;
         let mut frame = Vec::with_capacity(24 + ct.len());
         frame.extend_from_slice(&nonce);
@@ -108,9 +109,9 @@ impl PairingSession {
         }
         let key = self.derive_aead_key();
         let cipher = XChaCha20Poly1305::new((&key).into());
-        let (nonce, ct) = frame.split_at(24);
+        let (nonce, ct) = frame.split_first_chunk::<24>().ok_or(SyncError::Crypto)?;
         cipher
-            .decrypt(XNonce::from_slice(nonce), ct)
+            .decrypt(&XNonce::from(*nonce), ct)
             .map_err(|_| SyncError::Crypto)
     }
 
@@ -229,9 +230,28 @@ pub fn p2p_exchange_with_qr(
 mod tests {
     use super::*;
 
+    /// The expected values come from Python (RFC 5869): both devices have to derive the same.
+    #[test]
+    fn derived_values_never_change() {
+        let session = PairingSession::from_secret([7; 32]);
+        assert_eq!(session.sas_code(), "455214");
+        let key = session.derive_aead_key().map(|b| format!("{b:02x}"));
+        assert_eq!(
+            key.concat(),
+            "b9654dc9bd5d430f32cc35b83dce8103158d22b69d33fd9f815dbe2f602123cb"
+        );
+        // Sealed with chacha20poly1305 0.10.
+        let frame = "0fcb2d8873e38386dcef319a538a439390c500e1377dd2be8d9e2ba1810cc7ef109a7339ffdc931ee54f412d7d";
+        let bytes: Vec<u8> = (0..frame.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&frame[i..i + 2], 16).unwrap())
+            .collect();
+        assert_eq!(session.open_frame(&bytes).unwrap(), b"hello");
+    }
+
     #[test]
     fn qr_pairing_round_trip_and_sas_match() {
-        let desktop = PairingSession::generate();
+        let desktop = PairingSession::generate().unwrap();
         let uri = desktop.to_qr_uri("192.168.1.42:49201");
 
         let (addr, mobile) = PairingSession::from_qr_uri(&uri).unwrap();
@@ -249,7 +269,7 @@ mod tests {
 
     #[test]
     fn loopback_tcp_p2p_exchange_authenticates_both_directions() {
-        let desktop = PairingSession::generate();
+        let desktop = PairingSession::generate().unwrap();
         let listener = P2pSyncListener::bind("127.0.0.1:0").expect("bind p2p");
         let qr = desktop.to_qr_uri(&listener.local_addr().to_string());
         let expected_sas = desktop.sas_code().to_owned();

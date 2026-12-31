@@ -28,6 +28,8 @@ pub enum FfiError {
     Vault(String),
     #[error("store error: {0}")]
     Store(String),
+    #[error("sync error: {0}")]
+    Sync(String),
     #[error("validation error: {0}")]
     Validation(String),
 }
@@ -286,13 +288,15 @@ pub fn audit_preset(preset: &ThemePreset) -> ContrastAudit {
 }
 
 /// Generate a fresh LAN P2P pairing QR URI and 6-digit SAS code.
-#[must_use]
-pub fn generate_lan_pairing(listen_addr: &str) -> (String, String) {
-    let session = PairingSession::generate();
-    (
+///
+/// # Errors
+/// Returns [`FfiError::Sync`] if the system has no random bytes to give.
+pub fn generate_lan_pairing(listen_addr: &str) -> Result<(String, String), FfiError> {
+    let session = PairingSession::generate().map_err(|e| FfiError::Sync(e.to_string()))?;
+    Ok((
         session.to_qr_uri(listen_addr),
         session.sas_code().to_owned(),
-    )
+    ))
 }
 
 #[cfg(test)]

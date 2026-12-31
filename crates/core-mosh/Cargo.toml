@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 aes = { version = "0.9", features = ["zeroize"] }
-base64 = "0.22"
+base64 = "0.23"
 core-ssh = { path = "../core-ssh" }
 flate2 = "1"
 # Mosh's encryption, from RustCrypto. Its nonce and tag sizes are the defaults.

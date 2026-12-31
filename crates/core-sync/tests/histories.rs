@@ -10,8 +10,8 @@ use core_store::VaultStore;
 use core_sync::{SyncError, sync_vault};
 use core_vault::{KdfParams, UnlockedVault, create_vault};
 use rand::rngs::StdRng;
-use rand::seq::SliceRandom;
-use rand::{Rng, SeedableRng};
+use rand::seq::IndexedRandom;
+use rand::{RngExt, SeedableRng};
 use secrecy::SecretString;
 
 const DEVICES: usize = 3;
@@ -59,7 +59,7 @@ fn copy_some(from: &Path, to: &Path, chance: f64, rng: &mut StdRng) {
         let target = to.join(path.file_name().unwrap());
         if path.is_dir() {
             copy_some(&path, &target, chance, rng);
-        } else if rng.gen_bool(chance) {
+        } else if rng.random_bool(chance) {
             std::fs::copy(path, target).unwrap();
         }
     }
@@ -78,19 +78,19 @@ fn run(seed: u64, info: &VaultInfo, header: &core_vault::VaultHeader, vault: &Un
         })
         .collect();
     // One folder for all, or one each.
-    let shared = rng.gen_bool(0.3);
+    let shared = rng.random_bool(0.3);
     let own = |n: usize| if shared { folder(0) } else { folder(n) };
     let old = root.path().join("old");
 
     let mut written = BTreeSet::new();
     // What a user replaced or deleted while looking at it.
     let mut dropped = BTreeSet::new();
-    let steps = rng.gen_range(10..60);
+    let steps = rng.random_range(10..60);
     for step in 0..steps {
-        let n = rng.gen_range(0..DEVICES);
+        let n = rng.random_range(0..DEVICES);
         let store = &stores[n];
         let all: Vec<_> = items(store, vault).into_values().collect();
-        match rng.gen_range(0..11) {
+        match rng.random_range(0..11) {
             0 => {
                 let label = format!("s{step}");
                 let meta = ItemMeta::new(info.id, ItemKind::Host);
@@ -102,7 +102,7 @@ fn run(seed: u64, info: &VaultInfo, header: &core_vault::VaultHeader, vault: &Un
                     let label = format!("s{step}");
                     let mut meta = meta.bumped();
                     // Clocks are wrong now and then.
-                    meta.updated_at = Timestamp(meta.updated_at.0 + rng.gen_range(-50..50));
+                    meta.updated_at = Timestamp(meta.updated_at.0 + rng.random_range(-50..50));
                     store.put_item(vault, &meta, &host(&label)).unwrap();
                     written.insert(label);
                     dropped.insert(plain(was));
@@ -123,7 +123,7 @@ fn run(seed: u64, info: &VaultInfo, header: &core_vault::VaultHeader, vault: &Un
                 let _lost = core_sync::merge_folder(store, vault, contents, true).unwrap();
             }
             8 => {
-                let to = rng.gen_range(0..DEVICES);
+                let to = rng.random_range(0..DEVICES);
                 let chance = *[0.5, 1.0].choose(&mut rng).unwrap();
                 if to != n {
                     copy_some(&folder(n), &folder(to), chance, &mut rng);
@@ -131,7 +131,7 @@ fn run(seed: u64, info: &VaultInfo, header: &core_vault::VaultHeader, vault: &Un
             }
             9 => {
                 // Both changed their folder, and each gets the other's files.
-                let to = rng.gen_range(0..DEVICES);
+                let to = rng.random_range(0..DEVICES);
                 if to != n {
                     sync(store, vault, &folder(n));
                     sync(&stores[to], vault, &folder(to));
@@ -143,7 +143,7 @@ fn run(seed: u64, info: &VaultInfo, header: &core_vault::VaultHeader, vault: &Un
                 }
             }
             _ => {
-                if old.exists() && rng.gen_bool(0.5) {
+                if old.exists() && rng.random_bool(0.5) {
                     copy_some(&old, &own(n), 1.0, &mut rng);
                 } else {
                     copy_some(&own(n), &old, 1.0, &mut rng);
