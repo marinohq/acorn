@@ -175,7 +175,7 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
         | Command::NewRecoveryKey
         | Command::CheckExtension { .. } => Ok(()),
         Command::ExportConfig => {
-            let hosts: Vec<_> = index.hosts().cloned().collect();
+            let hosts = index.complete_hosts();
             let tunnels: Vec<_> = index.tunnels().cloned().collect();
             print!("{}", export_ssh_config(&hosts, &tunnels));
             Ok(())

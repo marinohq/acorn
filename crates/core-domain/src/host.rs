@@ -262,11 +262,8 @@ impl TryFrom<HostRaw> for Host {
 
 /// The proxy for the first connection on the way to `host`: the one of its first jump host,
 /// or its own.
-pub fn first_proxy<'a>(
-    host: &'a Host,
-    find: impl Fn(ItemId) -> Option<&'a Host>,
-) -> Option<&'a Proxy> {
-    let mut first = host;
+pub fn first_proxy(host: &Host, find: impl Fn(ItemId) -> Option<Host>) -> Option<Proxy> {
+    let mut first = host.clone();
     // Hosts can point at each other in a circle. Connecting reports that; this only must end.
     for _ in 0..MAX_JUMP_HOSTS {
         match first.jump_hosts.first().and_then(|id| find(*id)) {
@@ -274,7 +271,7 @@ pub fn first_proxy<'a>(
             None => break,
         }
     }
-    first.proxy.as_ref().or(host.proxy.as_ref())
+    first.proxy.or_else(|| host.proxy.clone())
 }
 
 /// A folder for hosts. Groups nest via `parent`.
@@ -283,6 +280,27 @@ pub struct Group {
     pub label: Label,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ItemId>,
+    /// For hosts in it that have no username of their own. The same goes for the next two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<Username>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<ItemId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub jump_hosts: Vec<ItemId>,
+}
+
+impl Group {
+    /// A group that only sorts, until it is given something for its hosts.
+    #[must_use]
+    pub fn new(label: Label) -> Self {
+        Self {
+            label,
+            parent: None,
+            username: None,
+            credential: None,
+            jump_hosts: Vec::new(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -323,7 +341,7 @@ mod tests {
         jump.jump_hosts = vec![b];
         target.proxy = Some("http://near:1".parse().unwrap());
         let of = |t: &Host, j: &Host, o: &Host| {
-            first_proxy(t, |id| Some(if id == a { j } else { o })).map(ToString::to_string)
+            first_proxy(t, |id| Some(if id == a { j } else { o }.clone())).map(|p| p.to_string())
         };
         assert_eq!(of(&target, &jump, &outer).unwrap(), "http://near:1");
         outer.proxy = Some("socks5://far:2".parse().unwrap());

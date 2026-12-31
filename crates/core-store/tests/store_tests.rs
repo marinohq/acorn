@@ -52,10 +52,7 @@ fn crud_tombstones_header_update_and_index_search() {
 
     // Put host, credential, group, known_host
     let g_meta = ItemMeta::new(vault_id, ItemKind::Group);
-    let group = Group {
-        label: Label::new("Production").unwrap(),
-        parent: None,
-    };
+    let group = Group::new(Label::new("Production").unwrap());
     store
         .put_item(&unlocked, &g_meta, &ItemPayload::Group(group))
         .unwrap();
@@ -244,10 +241,7 @@ fn rejects_wrong_vault_id() {
         .put_item(
             &u1,
             &wrong_meta,
-            &ItemPayload::Group(Group {
-                label: Label::new("G").unwrap(),
-                parent: None,
-            }),
+            &ItemPayload::Group(Group::new(Label::new("G").unwrap())),
         )
         .unwrap_err();
     assert!(matches!(err, StoreError::VaultMismatch));

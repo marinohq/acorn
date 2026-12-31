@@ -248,17 +248,17 @@ fn resolve_target(
 ) -> Result<(ConnectTarget, SshConfig), String> {
     // 1. Try UUID lookup
     if let Ok(id) = target_str.parse::<ItemId>()
-        && let Some((_, host)) = index.host(id)
+        && index.host(id).is_some()
     {
-        return build_host_target(index, id, host);
+        return build_host_target(index, id);
     }
 
     // 2. Try exact label lookup
-    if let Some((meta, host)) = index
+    if let Some((meta, _)) = index
         .hosts()
         .find(|(_, h)| h.label.as_str().eq_ignore_ascii_case(target_str))
     {
-        return build_host_target(index, meta.id, host);
+        return build_host_target(index, meta.id);
     }
 
     // 3. Fallback to QuickConnect (`user@host[:port]`)
@@ -281,10 +281,12 @@ fn resolve_target(
 fn build_host_target(
     index: &VaultIndex,
     host_id: ItemId,
-    host: &Host,
 ) -> Result<(ConnectTarget, SshConfig), String> {
-    let username = resolve_username(index, host)
-        .ok_or_else(|| "host has no username configured".to_owned())?;
+    let host = &index
+        .complete_host(host_id)
+        .ok_or_else(|| "host not found".to_owned())?;
+    let username =
+        resolve_username(host).ok_or_else(|| "host has no username configured".to_owned())?;
     let auth = resolve_auth(index, host);
 
     let mut visited = BTreeSet::new();
@@ -302,7 +304,7 @@ fn build_host_target(
         jump_chain,
     };
     let config = SshConfig {
-        proxy: first_proxy(host, |id| index.host(id).map(|(_, h)| h)).cloned(),
+        proxy: first_proxy(host, |id| index.complete_host(id)),
         env: host.env.clone(),
         ..SshConfig::default()
     };
@@ -318,19 +320,19 @@ fn collect_jumps(
     if !visited.insert(jump_id) {
         return Err("ProxyJump cycle detected in host configuration".into());
     }
-    let Some((_, hop)) = index.host(jump_id) else {
+    let Some(hop) = index.complete_host(jump_id) else {
         return Err(format!("ProxyJump target {jump_id} not found in vault"));
     };
     for nested in &hop.jump_hosts {
         collect_jumps(index, *nested, visited, out)?;
     }
-    let username = resolve_username(index, hop)
+    let username = resolve_username(&hop)
         .ok_or_else(|| format!("jump host '{}' has no username", hop.label.as_str()))?;
     out.push(JumpHop {
         host: hop.hostname.clone(),
         port: hop.port,
         username,
-        auth: resolve_auth(index, hop),
+        auth: resolve_auth(index, &hop),
     });
     Ok(())
 }
@@ -344,14 +346,9 @@ fn resolve_auth(index: &VaultIndex, host: &Host) -> Vec<AuthMethod> {
     vec![AuthMethod::agent()]
 }
 
-/// The credential's username wins, then the host's, then the local user. Same order as
-/// the desktop app.
-fn resolve_username(index: &VaultIndex, host: &Host) -> Option<Username> {
-    host.credential
-        .and_then(|id| index.credential(id))
-        .and_then(|(_, c)| c.username.clone())
-        .or_else(|| host.username.clone())
-        .or_else(default_username)
+/// `host` is a completed one: its username is the one to log in with, if it has any.
+fn resolve_username(host: &Host) -> Option<Username> {
+    host.username.clone().or_else(default_username)
 }
 
 fn default_username() -> Option<Username> {
@@ -364,7 +361,7 @@ fn default_username() -> Option<Username> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use core_domain::{Credential, CredentialSecret, Hostname, Label, Port, VaultId};
+    use core_domain::{Credential, CredentialSecret, Group, Hostname, Label, Port, VaultId};
     use core_ssh::{AuthPromptField, AuthPromptKind};
 
     use super::*;
@@ -395,6 +392,34 @@ mod tests {
 
         let (target, _) = resolve_target(&index, "web").unwrap();
         assert_eq!(target.username.as_str(), "deploy");
+    }
+
+    #[test]
+    fn a_group_gives_its_hosts_a_username_and_a_way_in() {
+        let vault = VaultId::new();
+        let mut index = VaultIndex::default();
+        let host = |name: &str| Host::new(Label::new(name).unwrap(), Hostname::new(name).unwrap());
+        let bastion = ItemMeta::new(vault, ItemKind::Host);
+        let mut group = Group::new(Label::new("prod").unwrap());
+        group.username = Some(Username::new("deploy").unwrap());
+        group.jump_hosts = vec![bastion.id];
+        let g = ItemMeta::new(vault, ItemKind::Group);
+        index.insert(g, ItemPayload::Group(group));
+        let (mut jump, mut web) = (host("bastion"), host("web"));
+        jump.group = Some(g.id);
+        jump.proxy = Some("socks5://near:1080".parse().unwrap());
+        web.group = Some(g.id);
+        index.insert(bastion, ItemPayload::Host(jump));
+        index.insert(ItemMeta::new(vault, ItemKind::Host), ItemPayload::Host(web));
+
+        let (target, config) = resolve_target(&index, "web").unwrap();
+        assert_eq!(target.username.as_str(), "deploy");
+        assert_eq!(target.jump_chain.len(), 1);
+        assert_eq!(target.jump_chain[0].username.as_str(), "deploy");
+        assert_eq!(config.proxy.unwrap().to_string(), "socks5://near:1080");
+        // The jump host itself is reached directly.
+        let (target, _) = resolve_target(&index, "bastion").unwrap();
+        assert!(target.jump_chain.is_empty());
     }
 
     #[test]

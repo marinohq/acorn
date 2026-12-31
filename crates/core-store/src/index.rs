@@ -78,6 +78,12 @@ impl VaultIndex {
         self.credentials.get(&id)
     }
 
+    /// Get a group by ID.
+    #[must_use]
+    pub fn group(&self, id: ItemId) -> Option<&(ItemMeta, Group)> {
+        self.groups.get(&id)
+    }
+
     /// All hosts in deterministic ID order.
     pub fn hosts(&self) -> impl Iterator<Item = &(ItemMeta, Host)> {
         self.hosts.values()
@@ -123,7 +129,7 @@ impl VaultIndex {
     /// Run a Watchtower-style security health audit on the unlocked vault.
     #[must_use]
     pub fn health_report(&self) -> HealthReport {
-        audit_vault_health(self.hosts.values(), self.credentials.values())
+        audit_vault_health(&self.complete_hosts(), self.credentials.values())
     }
 
     /// Case-insensitive substring search across host label, hostname, username, tags, and notes.
