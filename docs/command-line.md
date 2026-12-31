@@ -117,6 +117,12 @@ export ACORN_VAULT_DB=/media/usb/work.db
 
 If the file doesn't exist, most commands create a new vault there.
 
+A [separate vault](vault-and-recovery.md#separate-vaults) of the desktop app has a folder with its name:
+
+```sh
+acorn-tui --vault ~/.local/share/acorn-ssh/vaults/Work/vault.db connect web1
+```
+
 ## Extensions
 
 ```sh

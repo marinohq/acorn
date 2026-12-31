@@ -6,9 +6,11 @@
 
 mod links;
 mod programs;
+mod vaults;
 
 pub use links::{is_web_link, open_in_text_editor, open_web_link};
 pub use programs::{find_program, helper_program};
+pub use vaults::{named_vaults, start_with_vault, vault_folder, vault_in, vault_name, vaults_dir};
 
 use std::ffi::OsString;
 use std::io;

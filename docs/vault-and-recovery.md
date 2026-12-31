@@ -37,6 +37,20 @@ When you create a vault, a random 256-bit **recovery key** is generated and show
 - Saved secrets stay in the part of Acorn written in Rust. They are not handed to the part that draws the window, and not written to logs.
 - **What this can't do:** once the vault is open, malware that runs as your user can read memory or record your keys. Keep your system updated, encrypt your disk, and lock the vault when you step away.
 
+## Separate vaults
+
+Keep work and home apart, each with its own password. Work can stay locked while home is open.
+
+1. Open **Vault & sync → Separate vaults → Other vaults**, or choose **Other vaults** on the lock screen.
+2. Type a name under **New vault**, for example `Work`, and choose **Create in a new window**.
+3. Choose a master password there. Save its recovery key too: every vault has its own.
+
+- Next time, open it from the same place, or with `acorn --vault work`.
+- Hosts, keys, snippets, trusted servers, workspaces and settings are separate. A host can't use a jump host or a key of another vault. On macOS, workspaces and settings are separate from macOS 14 on.
+- Every open vault is an Acorn of its own and needs its own memory.
+- Turn on [sync](sync-and-mosh.md) in each vault, with a different folder for each.
+- To delete a vault, close its window and delete its folder: `~/.local/share/acorn-ssh/vaults/Work` on Linux and macOS, `%APPDATA%\acorn-ssh\vaults\Work` on Windows. This can't be undone.
+
 ## Keychain
 
 **Keychain** holds what you sign in with, and the servers you trust. There are three kinds of credentials:

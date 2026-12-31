@@ -1,0 +1,156 @@
+//! More vaults beside the usual one, each in a folder of its own: `vaults/work/vault.db`.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use crate::{DB_FILE, Platform, data_dir};
+
+const MAX_NAME: usize = 40;
+/// Windows opens devices under these names, whatever the folder.
+const RESERVED: &[&str] = &["con", "prn", "aux", "nul"];
+
+/// The name of a vault as a folder can have it everywhere, or why it can't.
+///
+/// # Errors
+/// What is wrong with it, as a sentence for the user.
+pub fn vault_name(typed: &str) -> Result<String, String> {
+    let name = typed.trim();
+    let fits = |c: char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_');
+    if name.is_empty() {
+        return Err("Give the vault a name.".to_owned());
+    }
+    if name.chars().count() > MAX_NAME {
+        return Err(format!("A name can have {MAX_NAME} characters at most."));
+    }
+    let small = name.to_lowercase();
+    let device = RESERVED.contains(&small.as_str())
+        || ["com", "lpt"].iter().any(|d| {
+            small
+                .strip_prefix(d)
+                .is_some_and(|n| n.chars().count() == 1)
+        });
+    if device || !name.starts_with(char::is_alphanumeric) || !name.chars().all(fits) {
+        return Err(
+            "Use letters, digits, spaces, - and _ in the name, and begin with a letter or digit."
+                .to_owned(),
+        );
+    }
+    Ok(name.to_owned())
+}
+
+/// The folder with all vaults that have a name.
+#[must_use]
+pub fn vaults_dir() -> Option<PathBuf> {
+    let base = data_dir(Platform::current(), |k| std::env::var_os(k))?;
+    Some(base.join(crate::DATA_DIR_NAME).join("vaults"))
+}
+
+/// Folder of the vault `name` in `vaults`. An existing one is found in any case, since `Work` and
+/// `work` are the same folder on Windows and macOS.
+///
+/// # Errors
+/// See [`vault_name`].
+pub fn vault_folder(vaults: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = vault_name(name)?;
+    let same = vault_folders(vaults)
+        .into_iter()
+        .find(|n| n.to_lowercase() == name.to_lowercase());
+    Ok(vaults.join(same.unwrap_or(name)))
+}
+
+/// The database in a vault's folder.
+#[must_use]
+pub fn vault_in(folder: &Path) -> PathBuf {
+    folder.join(DB_FILE)
+}
+
+/// Names of the vaults in `vaults` that exist, sorted.
+#[must_use]
+pub fn named_vaults(vaults: &Path) -> Vec<String> {
+    let mut names = vault_folders(vaults);
+    names.retain(|n| vault_in(&vaults.join(n)).is_file());
+    names
+}
+
+/// Also the folders where no vault was made yet.
+fn vault_folders(vaults: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(vaults)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| vault_name(n).as_ref() == Ok(n))
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names
+}
+
+/// Start this program once more, by itself, for the vault `name`, or for the usual one.
+///
+/// # Errors
+/// If the program can't be found or started.
+pub fn start_with_vault(name: Option<&str>) -> io::Result<()> {
+    let own = std::env::current_exe()?;
+    // An AppImage unpacks into a folder that is gone when the first Acorn ends.
+    let program = std::env::var_os("APPDIR")
+        .filter(|dir| own.starts_with(dir))
+        .and_then(|_| std::env::var_os("APPIMAGE"))
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or(own);
+    let mut command = std::process::Command::new(program);
+    if let Some(name) = name {
+        command.args(["--vault", name]);
+    }
+    let mut child = command
+        .env_remove("ACORN_VAULT_DB")
+        .stdin(std::process::Stdio::null())
+        .spawn()?;
+    // Nobody else waits for it.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_a_folder_on_every_system_and_never_a_path() {
+        for good in [
+            "work",
+            " Work 2 ",
+            "home-lab_1",
+            "\u{639}\u{645}\u{644}",
+            "console",
+        ] {
+            assert_eq!(vault_name(good).unwrap(), good.trim());
+        }
+        for bad in [
+            "", "  ", ".", "..", "../x", "a/b", "a\\b", "c:", "-x", "--help", "a.db", "CON",
+            "com1", "a\nb", "a\0b",
+        ] {
+            assert!(vault_name(bad).is_err(), "{bad:?}");
+        }
+        assert!(vault_name(&"a".repeat(41)).is_err());
+    }
+
+    #[test]
+    fn finds_the_vaults_that_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(named_vaults(dir.path()).is_empty());
+        for name in ["zoo", "Work", "empty", "not.one"] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        for name in ["zoo", "Work", "not.one"] {
+            std::fs::write(vault_in(&dir.path().join(name)), "").unwrap();
+        }
+        assert_eq!(named_vaults(dir.path()), ["Work", "zoo"]);
+        let folder = |n| vault_folder(dir.path(), n).unwrap();
+        assert_eq!(folder("work"), dir.path().join("Work"));
+        assert_eq!(folder("new"), dir.path().join("new"));
+        assert!(vault_folder(dir.path(), "../new").is_err());
+    }
+}

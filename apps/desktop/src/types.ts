@@ -124,6 +124,12 @@ export interface FoundServer {
   known: string | null;
 }
 
+/** The vaults on this computer. `null` is the usual one. */
+export interface VaultChoice {
+  current: string | null;
+  names: string[];
+}
+
 export interface TakenServer {
   index: number;
   label: string;
