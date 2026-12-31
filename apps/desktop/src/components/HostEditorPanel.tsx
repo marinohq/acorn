@@ -1,4 +1,4 @@
-import { KeyRound, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { CopyPlus, KeyRound, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { customEnvironments, isProtected } from "../lib/environment";
 import { parseAddress } from "../lib/findHost";
@@ -25,6 +25,8 @@ import { WayEditor } from "./WayEditor";
 
 interface Props {
   host: HostSummary | null;
+  /** For a new host: the one it starts as a copy of. */
+  copyOf?: HostSummary;
   /** Typed before the form opened: a new host starts with it. */
   address?: string;
   allHosts?: HostSummary[];
@@ -41,14 +43,24 @@ interface Props {
   onAddIcon?: (icon: CustomIcon) => boolean;
   onDeleteIcon?: (id: string) => void;
   onDelete?: (id: string) => Promise<void>;
+  onDuplicate?: (host: HostSummary) => void;
   /** Opens the form again with the version the vault has by now. */
   onLoadNewer?: (host: HostSummary) => void;
   onCreateCredential: (input: NewCredentialInput) => Promise<CredentialSummary>;
   onClose: () => void;
 }
 
+/** "web copy", or "web copy 2" if there is one already. */
+export function copyName(label: string, taken: readonly string[]): string {
+  const base = `${label.replace(/ copy( \d+)?$/, "")} copy`;
+  let name = base;
+  for (let n = 2; taken.includes(name); n++) name = `${base} ${n}`;
+  return name;
+}
+
 export function HostEditorPanel({
   host,
+  copyOf,
   address,
   allHosts = [],
   groups = [],
@@ -56,6 +68,7 @@ export function HostEditorPanel({
   detectTerminals,
   onSave,
   onDelete,
+  onDuplicate,
   onLoadNewer,
   onCreateCredential,
   color: initialColor = null,
@@ -68,26 +81,35 @@ export function HostEditorPanel({
   onClose,
 }: Props) {
   const [color, setColor] = useState<HostColor | null>(initialColor);
-  const [typed] = useState(() => (host || !address ? null : parseAddress(address)));
-  const [label, setLabel] = useState(host?.label ?? "");
-  const [hostname, setHostname] = useState(host?.hostname ?? typed?.hostname ?? "");
-  const [port, setPort] = useState(String(host?.port ?? typed?.port ?? 22));
-  const [username, setUsername] = useState(host?.username ?? typed?.username ?? "");
-  const [environment, setEnvironment] = useState<Environment>(host?.environment ?? "none");
-  const [groupId, setGroupId] = useState(host?.groupId ?? "");
-  const [tagsText, setTagsText] = useState(host?.tags.join(", ") ?? "");
-  const [credentialId, setCredentialId] = useState(host?.credentialId ?? "");
-  const [notes, setNotes] = useState(host?.notes ?? "");
-  const [jumpHosts, setJumpHosts] = useState<string[]>(host?.jumpHosts ?? []);
-  const [osc52Clipboard, setOsc52Clipboard] = useState(host?.osc52Clipboard ?? false);
+  // What the fields start with. A copy is a new host, so it has no id and no revision.
+  const from = host ?? copyOf;
+  const [typed] = useState(() => (from || !address ? null : parseAddress(address)));
+  const [label, setLabel] = useState(() =>
+    copyOf
+      ? copyName(
+          copyOf.label,
+          allHosts.map((h) => h.label),
+        )
+      : (host?.label ?? ""),
+  );
+  const [hostname, setHostname] = useState(from?.hostname ?? typed?.hostname ?? "");
+  const [port, setPort] = useState(String(from?.port ?? typed?.port ?? 22));
+  const [username, setUsername] = useState(from?.username ?? typed?.username ?? "");
+  const [environment, setEnvironment] = useState<Environment>(from?.environment ?? "none");
+  const [groupId, setGroupId] = useState(from?.groupId ?? "");
+  const [tagsText, setTagsText] = useState(from?.tags.join(", ") ?? "");
+  const [credentialId, setCredentialId] = useState(from?.credentialId ?? "");
+  const [notes, setNotes] = useState(from?.notes ?? "");
+  const [jumpHosts, setJumpHosts] = useState<string[]>(from?.jumpHosts ?? []);
+  const [osc52Clipboard, setOsc52Clipboard] = useState(from?.osc52Clipboard ?? false);
   const [confirmPaste, setConfirmPaste] = useState<boolean>(
-    host?.confirmMultilinePaste ?? isProtected(host?.environment),
+    from?.confirmMultilinePaste ?? isProtected(from?.environment),
   );
   const [confirmPasteTouched, setConfirmPasteTouched] = useState(
-    host?.confirmMultilinePaste != null,
+    from?.confirmMultilinePaste != null,
   );
-  const [preferMosh, setPreferMosh] = useState(host?.preferMosh ?? false);
-  const [preferredTerminal, setPreferredTerminal] = useState(host?.preferredTerminal ?? "");
+  const [preferMosh, setPreferMosh] = useState(from?.preferMosh ?? false);
+  const [preferredTerminal, setPreferredTerminal] = useState(from?.preferredTerminal ?? "");
   const [terminals, setTerminals] = useState<DetectedBackend[]>([]);
   useEffect(() => {
     detectTerminals?.()
@@ -109,17 +131,17 @@ export function HostEditorPanel({
         ]
       : []),
   ];
-  const [tmux, setTmux] = useState(host?.tmuxAutoAttach ?? "");
-  const [startup, setStartup] = useState(host?.startupCommand ?? "");
-  const [proxy, setProxy] = useState(host?.proxy ?? "");
+  const [tmux, setTmux] = useState(from?.tmuxAutoAttach ?? "");
+  const [startup, setStartup] = useState(from?.startupCommand ?? "");
+  const [proxy, setProxy] = useState(from?.proxy ?? "");
   const [envText, setEnvText] = useState(() =>
-    Object.entries(host?.env ?? {})
+    Object.entries(from?.env ?? {})
       .map(([k, v]) => `${k}=${v}`)
       .join("\n"),
   );
   const [icon, setIcon] = useState<string | null>(
     // One of the user's images, which only this computer knows, or one of the app's.
-    icons.some((i) => i.id === initialIcon) ? initialIcon : (host?.icon ?? null),
+    icons.some((i) => i.id === initialIcon) ? initialIcon : (from?.icon ?? null),
   );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -137,7 +159,7 @@ export function HostEditorPanel({
     hostname,
     username,
     tags,
-    os: host?.os,
+    os: from?.os,
   };
 
   async function handleSubmit(e: FormEvent) {
@@ -187,12 +209,13 @@ export function HostEditorPanel({
         preferMosh,
         preferredTerminal: preferredTerminal || null,
         // An own image stays on this computer. The others go on showing the icon they had.
-        icon: ownIcon ? (host?.icon ?? null) : icon,
+        icon: ownIcon ? (from?.icon ?? null) : icon,
       });
       const savedId = saved?.id || host?.id;
-      if (savedId && onColorChange && color !== initialColor) onColorChange(savedId, color);
+      if (savedId && onColorChange && color !== (host ? initialColor : null))
+        onColorChange(savedId, color);
       const own = ownIcon?.id ?? null;
-      if (savedId && own !== initialIcon) onIconChange?.(savedId, own);
+      if (savedId && own !== (host ? initialIcon : null)) onIconChange?.(savedId, own);
       onClose();
     } catch (err) {
       setError(errorText(err));
@@ -225,7 +248,11 @@ export function HostEditorPanel({
         </span>
       }
       subtitle={
-        host ? "Changes are encrypted into your vault on save." : "Add a server to your vault."
+        host
+          ? "Changes are encrypted into your vault on save."
+          : copyOf
+            ? `A copy of ${copyOf.label}. Change what is different.`
+            : "Add a server to your vault."
       }
       onClose={onClose}
       footer={
@@ -238,6 +265,11 @@ export function HostEditorPanel({
               onClick={() => setConfirmDelete(true)}
             >
               <Trash2 size={15} aria-hidden="true" /> Delete host
+            </button>
+          )}
+          {host && onDuplicate && (
+            <button type="button" className="btn btn-ghost" onClick={() => onDuplicate(host)}>
+              <CopyPlus size={15} aria-hidden="true" /> Duplicate
             </button>
           )}
           <span className="spacer" />
@@ -271,6 +303,8 @@ export function HostEditorPanel({
                 required
                 // biome-ignore lint/a11y/noAutofocus: first field of an explicitly opened editor
                 autoFocus={!host}
+                // In a copy the address is what differs.
+                onFocus={copyOf && ((e) => e.target.value === copyOf.hostname && e.target.select())}
               />
             </label>
             <label className="field">

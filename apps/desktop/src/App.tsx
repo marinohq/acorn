@@ -326,6 +326,8 @@ function AppShell({ client }: { client: BackendClient }) {
   const [unsentCopies, setUnsentCopies] = useState<UnsentCopy[] | null>(null);
   /** What a new host starts with, typed on the empty Hosts page. */
   const [newAddress, setNewAddress] = useState<string>();
+  /** The host that a new one starts as a copy of. */
+  const [copiedHost, setCopiedHost] = useState<HostSummary>();
   const [editingHost, setEditingHost] = useState<HostSummary | null | undefined>(undefined);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [toolsView, setToolsView] = useState<string | null>(null);
@@ -612,6 +614,7 @@ function AppShell({ client }: { client: BackendClient }) {
     setSnippetRun(null);
     setEditingHost(undefined);
     setNewAddress(undefined);
+    setCopiedHost(undefined);
     setKeyQuestions([]);
     setAuthPrompts([]);
     setImportReport(null);
@@ -1675,6 +1678,11 @@ function AppShell({ client }: { client: BackendClient }) {
   ]);
 
   // ---------- host CRUD ----------
+  const duplicateHost = useCallback((host: HostSummary) => {
+    setCopiedHost(host);
+    setEditingHost(null);
+  }, []);
+
   const handleSaveHost = useCallback(
     async (input: HostInput) => {
       const saved = await client.saveHost(input).catch(async (err) => {
@@ -2639,6 +2647,7 @@ function AppShell({ client }: { client: BackendClient }) {
                           onLayoutChange={(l) => updatePrefs((p) => ({ ...p, hostsLayout: l }))}
                           onConnect={(h) => void connectHost(h)}
                           onEdit={(h) => setEditingHost(h)}
+                          onDuplicate={duplicateHost}
                           onAdd={(address) => {
                             setNewAddress(address);
                             setEditingHost(null);
@@ -2796,9 +2805,11 @@ function AppShell({ client }: { client: BackendClient }) {
 
           {editingHost !== undefined && (
             <HostEditorPanel
-              key={`${editingHost?.id}:${editingHost?.revision}`}
+              key={`${editingHost?.id}:${editingHost?.revision}:${copiedHost?.id}`}
               onLoadNewer={setEditingHost}
               host={editingHost}
+              copyOf={copiedHost}
+              onDuplicate={duplicateHost}
               address={newAddress}
               allHosts={hosts}
               groups={groups}
@@ -2807,7 +2818,7 @@ function AppShell({ client }: { client: BackendClient }) {
               onSave={handleSaveHost}
               onDelete={editingHost ? handleDeleteHost : undefined}
               onCreateCredential={handleCreateCredential}
-              color={editingHost ? (prefs.hostColors[editingHost.id] ?? null) : null}
+              color={prefs.hostColors[(editingHost ?? copiedHost)?.id ?? ""] ?? null}
               onColorChange={(id, color) =>
                 updatePrefs((p) => {
                   const hostColors = { ...p.hostColors };
@@ -2817,7 +2828,7 @@ function AppShell({ client }: { client: BackendClient }) {
                 })
               }
               icons={prefs.icons}
-              icon={editingHost ? (prefs.hostIcons[editingHost.id] ?? null) : null}
+              icon={prefs.hostIcons[(editingHost ?? copiedHost)?.id ?? ""] ?? null}
               onIconChange={(id, icon) =>
                 updatePrefs((p) => {
                   const hostIcons = { ...p.hostIcons };
@@ -2844,6 +2855,7 @@ function AppShell({ client }: { client: BackendClient }) {
               onClose={() => {
                 setEditingHost(undefined);
                 setNewAddress(undefined);
+                setCopiedHost(undefined);
               }}
             />
           )}

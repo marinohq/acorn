@@ -59,6 +59,7 @@ interface Props {
   onLayoutChange: (l: "grid" | "list") => void;
   onConnect: (h: HostSummary) => void;
   onEdit: (h: HostSummary) => void;
+  onDuplicate?: (h: HostSummary) => void;
   /** With an address to start from, if there is one. */
   onAdd: (address?: string) => void;
   /** Sessions, tunnels and snippets, for the details. */
@@ -88,6 +89,7 @@ export function HostsView({
   onLayoutChange,
   onConnect,
   onEdit,
+  onDuplicate,
   onAdd,
   links,
   onImport,
@@ -598,6 +600,11 @@ export function HostsView({
               <button type="button" className="btn" onClick={() => onEdit(shown)}>
                 Edit
               </button>
+              {onDuplicate && (
+                <button type="button" className="btn" onClick={() => onDuplicate(shown)}>
+                  Duplicate
+                </button>
+              )}
             </>
           }
         >
