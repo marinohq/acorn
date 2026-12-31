@@ -2,7 +2,7 @@
 
 ## How your vault is encrypted
 
-Every vault is encrypted locally using modern, vetted cryptographic primitives:
+Every vault is encrypted locally using modern, vetted cryptographic primitives. [How Acorn encrypts](encryption.md) has the whole picture, connections included.
 
 - **Key derivation:** Your master password is stretched with **Argon2id** using a random salt for each vault. The desktop app uses 64 MiB of memory and 3 rounds. Vaults below 19 MiB and 2 rounds are refused.
 - **Key hierarchy:** The derived key is separated via **HKDF-SHA256** into a Key Encryption Key (KEK) that wraps a random 256-bit **Vault Key (VK)** using **XChaCha20-Poly1305**.
