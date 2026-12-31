@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "core-domain"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "secrecy",
  "serde",
@@ -668,7 +668,7 @@ dependencies = [
 
 [[package]]
 name = "core-mosh"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -683,11 +683,11 @@ dependencies = [
 
 [[package]]
 name = "core-platform"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "core-sftp"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "core-ssh",
  "russh-sftp",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "core-ssh"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "core-domain",
@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "core-sshconfig"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "core-domain",
  "thiserror 2.0.25",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "core-store"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "core-domain",
  "core-vault",
@@ -736,7 +736,7 @@ dependencies = [
 
 [[package]]
 name = "core-sync"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "chacha20poly1305",
@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "core-sync-ssh"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "core-domain",
  "core-sftp",
@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "core-term"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "core-platform",
  "serde",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "core-theme"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -784,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "core-vault"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "age",
  "argon2",
@@ -1091,7 +1091,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "core-domain",
  "core-mosh",

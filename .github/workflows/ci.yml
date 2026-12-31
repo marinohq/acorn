@@ -71,13 +71,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A private repository has 2,000 free minutes a month, and macOS costs ten times as many. Until
-        # Acorn is public, all three run only when started by hand: `gh workflow run ci.yml --ref <branch> -f system=windows`.
-        # Do that before a release, and after merging changes to code that depends on the system.
         include: >-
-          ${{ fromJSON(github.event.repository.private && github.event_name != 'workflow_dispatch'
-          && '[{"name":"linux","os":"ubuntu-latest"}]'
-          || inputs.system == 'windows' && '[{"name":"windows","os":"windows-latest"}]'
+          ${{ fromJSON(inputs.system == 'windows' && '[{"name":"windows","os":"windows-latest"}]'
           || inputs.system == 'macos' && '[{"name":"macos","os":"macos-latest"}]'
           || '[{"name":"linux","os":"ubuntu-latest"},{"name":"macos","os":"macos-latest"},{"name":"windows","os":"windows-latest"}]') }}
     runs-on: ${{ matrix.os }}
@@ -150,8 +145,7 @@ jobs:
   # Smoke-build real installers on push to main and manual dispatches (PRs stay fast).
   package-verify:
     name: package verify (${{ matrix.name }})
-    # By hand only while private, for the same reason as above.
-    if: inputs.installers || (github.event_name == 'push' && !github.event.repository.private)
+    if: inputs.installers || github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:

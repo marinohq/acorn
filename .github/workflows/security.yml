@@ -20,8 +20,6 @@ concurrency:
 jobs:
   codeql:
     name: CodeQL (${{ matrix.language }})
-    # Code scanning is free for public repositories only, so this starts by itself once Acorn is public.
-    if: ${{ !github.event.repository.private }}
     permissions:
       contents: read
       actions: read
@@ -63,7 +61,7 @@ jobs:
 
   scorecard:
     name: OpenSSF Scorecard
-    if: github.event_name != 'pull_request' && !github.event.repository.private
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       security-events: write

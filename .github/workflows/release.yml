@@ -31,7 +31,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    name: tag is the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/version.sh "$TAG"
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
   desktop:
+    needs: version
     name: desktop (${{ matrix.name }})
     permissions:
       contents: write # create the draft release and upload assets
@@ -124,6 +137,7 @@ jobs:
 
   # Optional standalone TUI/CLI tarball for Linux ONLY (Windows and macOS ship one installer).
   linux-tui:
+    needs: version
     name: acorn-tui (linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -247,7 +261,7 @@ jobs:
           )
 
       - name: Generate SLSA build provenance attestations
-        if: github.ref_type == 'tag' && !github.event.repository.private
+        if: github.ref_type == 'tag'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist-assets/*
