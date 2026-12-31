@@ -44,7 +44,7 @@
     "@testing-library/user-event": "^14.6.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "@vitejs/plugin-react": "^5.1.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "ajv": "^8.20.0",
     "axe-core": "^4.11.0",
     "jsdom": "^27.0.0",
