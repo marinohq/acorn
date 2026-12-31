@@ -821,3 +821,34 @@ fn nobody_else_on_the_computer_can_read_the_folder() {
         0o600
     );
 }
+
+/// Someone cleaned up on one computer, and the other one emptied itself without a word.
+#[test]
+fn deletions_that_would_empty_a_vault_are_asked_about() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::first(dir.path());
+    let ids: Vec<_> = (0..8).map(|n| a.add(&format!("h{n}")).id).collect();
+    a.sync(dir.path());
+    let b = Device::join(dir.path());
+
+    // Everyday tidying goes through.
+    a.delete(ids[0]);
+    a.delete(ids[1]);
+    a.sync(dir.path());
+    assert_eq!(b.sync(dir.path()).received, 2);
+
+    for id in &ids[2..7] {
+        a.delete(*id);
+    }
+    a.sync(dir.path());
+    b.add("new here");
+    let asked = sync_vault(&b.store, &b.vault, dir.path(), false).unwrap_err();
+    assert!(matches!(
+        asked,
+        SyncError::ManyDeletions { deleted: 5, of: 7 }
+    ));
+    assert_eq!(b.labels().len(), 7);
+
+    sync_vault(&b.store, &b.vault, dir.path(), true).unwrap();
+    assert_eq!(b.labels(), ["h7", "new here"]);
+}

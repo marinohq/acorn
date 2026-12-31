@@ -48,6 +48,10 @@ const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// The same for many planted files.
 const MAX_FOLDER_BYTES: u64 = 256 * 1024 * 1024;
 
+/// From this many on, and if it is at least half of the vault, deletions from another computer need
+/// a yes. Fewer are everyday tidying.
+const MANY_DELETIONS: usize = 5;
+
 type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Serialize, Deserialize)]
@@ -272,6 +276,99 @@ struct Bad {
     unread_devices: BTreeSet<Tag>,
 }
 
+impl FolderContents {
+    fn empty(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            vault: None,
+            devices: Vec::new(),
+            items: Vec::new(),
+            bad: Bad::default(),
+            ignored_files: 0,
+        }
+    }
+
+    /// Sort one file in. `bytes` is `None` if it is there but wasn't handed out.
+    fn add(&mut self, kind: Kind, stem: Option<&str>, bytes: Option<&[u8]>) {
+        match kind {
+            Kind::Device => match stem.and_then(|s| from_hex(s).ok()) {
+                Some(id) => match bytes.map(parse) {
+                    None => _ = self.bad.unread_devices.insert(id),
+                    Some(Ok(file)) => self.devices.push((id, file)),
+                    Some(Err(_)) => _ = self.bad.devices.insert(id),
+                },
+                None => self.ignored_files += 1,
+            },
+            Kind::Item => match stem.and_then(|s| s.parse().ok()) {
+                Some(id) => match bytes.map(parse) {
+                    None => _ = self.bad.unread_items.insert(id),
+                    Some(Ok(envelope)) => self.items.push((id, envelope)),
+                    Some(Err(_)) => _ = self.bad.items.insert(id),
+                },
+                None => self.ignored_files += 1,
+            },
+        }
+    }
+
+    /// The same as [`read_folder`], for a folder that isn't on this computer. `files` are the
+    /// names inside the vault's folder, such as `items/<id>.json`, with what is in them, or `None`
+    /// for one that is there but couldn't be read.
+    ///
+    /// Leave no file out: a missing one counts as never written, and is written again.
+    ///
+    /// # Errors
+    /// [`SyncError::UnsupportedFormat`] or [`SyncError::TooBig`].
+    pub fn from_files<'a>(
+        files: impl IntoIterator<Item = (&'a str, Option<&'a [u8]>)>,
+    ) -> Result<Self, SyncError> {
+        let mut found = Self::empty(PathBuf::new());
+        let mut size = 0u64;
+        for (name, bytes) in files {
+            size = size.saturating_add(bytes.map_or(0, |b| b.len() as u64));
+            if size > MAX_FOLDER_BYTES {
+                return Err(SyncError::TooBig);
+            }
+            let bytes = bytes.map(|b| {
+                if b.len() as u64 > MAX_FILE_BYTES {
+                    &[]
+                } else {
+                    b
+                }
+            });
+            let path = Path::new(name);
+            if name == "vault.json" {
+                let bytes = bytes.ok_or_else(|| std::io::Error::other("vault.json wasn't read"))?;
+                found.vault = parse_vault_file(bytes)?;
+            } else if name == "manifest.json" {
+                let FormatOnly { format_version } = parse(bytes.unwrap_or_default())?;
+                return Err(SyncError::UnsupportedFormat(format_version));
+            } else if path.extension().is_some_and(|e| e == "json") {
+                match name.split_once('/') {
+                    Some(("devices", _)) => found.add(Kind::Device, stem(path), bytes),
+                    Some(("items", _)) => found.add(Kind::Item, stem(path), bytes),
+                    _ => found.ignored_files += 1,
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// The vault these files belong to, as far as they say. Nothing is checked yet.
+    #[must_use]
+    pub fn vault_info(&self) -> Option<&VaultInfo> {
+        self.vault
+            .as_ref()
+            .filter(|f| f.info.id == f.header.vault_id)
+            .map(|f| &f.info)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Device,
+    Item,
+}
+
 /// Read what `folder` holds for a vault. Only touches the disk.
 ///
 /// # Errors
@@ -279,14 +376,7 @@ struct Bad {
 /// Acorn, or [`SyncError::TooBig`]. Single files that can't be used are no error.
 pub fn read_folder(folder: &Path, vault_id: VaultId) -> Result<FolderContents, SyncError> {
     let dir = std::fs::canonicalize(folder)?.join(vault_id.to_string());
-    let mut found = FolderContents {
-        vault: None,
-        devices: Vec::new(),
-        items: Vec::new(),
-        bad: Bad::default(),
-        ignored_files: 0,
-        dir,
-    };
+    let mut found = FolderContents::empty(dir);
     if !is_folder(&found.dir)? {
         return Ok(found);
     }
@@ -299,28 +389,10 @@ pub fn read_folder(folder: &Path, vault_id: VaultId) -> Result<FolderContents, S
     found.vault = read_vault_file(&found.dir)?;
 
     let mut size = 0;
-    for path in json_files(&found.dir.join("devices"))? {
-        match stem(&path).and_then(|s| from_hex(s).ok()) {
-            Some(id) => match read_counted(&path, &mut size)? {
-                None => _ = found.bad.unread_devices.insert(id),
-                Some(bytes) => match parse(&bytes) {
-                    Ok(file) => found.devices.push((id, file)),
-                    Err(_) => _ = found.bad.devices.insert(id),
-                },
-            },
-            None => found.ignored_files += 1,
-        }
-    }
-    for path in json_files(&found.dir.join("items"))? {
-        match stem(&path).and_then(|s| s.parse().ok()) {
-            Some(id) => match read_counted(&path, &mut size)? {
-                None => _ = found.bad.unread_items.insert(id),
-                Some(bytes) => match parse(&bytes) {
-                    Ok(envelope) => found.items.push((id, envelope)),
-                    Err(_) => _ = found.bad.items.insert(id),
-                },
-            },
-            None => found.ignored_files += 1,
+    for (kind, name) in [(Kind::Device, "devices"), (Kind::Item, "items")] {
+        for path in json_files(&found.dir.join(name))? {
+            let bytes = read_counted(&path, &mut size)?;
+            found.add(kind, stem(&path), bytes.as_deref());
         }
     }
     Ok(found)
@@ -336,12 +408,16 @@ fn read_vault_file(dir: &Path) -> Result<Option<VaultFile>, SyncError> {
         Err(SyncError::CorruptEnvelope) => return Ok(None),
         other => other?,
     };
-    if let Ok(FormatOnly { format_version }) = parse(&bytes)
+    parse_vault_file(&bytes)
+}
+
+fn parse_vault_file(bytes: &[u8]) -> Result<Option<VaultFile>, SyncError> {
+    if let Ok(FormatOnly { format_version }) = parse(bytes)
         && format_version != FORMAT_VERSION
     {
         return Err(SyncError::UnsupportedFormat(format_version));
     }
-    Ok(parse(&bytes).ok())
+    Ok(parse(bytes).ok())
 }
 
 /// [`FolderContents`] that someone who can open the vault has written.
@@ -408,6 +484,15 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
+    /// What [`Outgoing::write`] would write, for a folder that isn't on this computer. Write them
+    /// in this order: the last one says that the others are there.
+    pub fn files(&self) -> impl Iterator<Item = (String, &[u8])> {
+        self.files.iter().map(|(name, bytes)| {
+            let name = name.to_string_lossy().replace('\\', "/");
+            (name, bytes.as_slice())
+        })
+    }
+
     /// Write the files. Only touches the disk.
     ///
     /// # Errors
@@ -454,6 +539,13 @@ impl Outgoing {
         }
     }
 
+    /// [`Outgoing::finish`] after joining: the vault is here now, whether the folder could be
+    /// written or not. [`SyncReport::not_written`] says which.
+    #[must_use]
+    pub fn finish_join(self, store: &VaultStore, written: Result<(), SyncError>) -> SyncReport {
+        self.remember(store, written).0
+    }
+
     fn remember(
         mut self,
         store: &VaultStore,
@@ -478,33 +570,35 @@ pub fn merge_folder(
     store: &VaultStore,
     vault: &UnlockedVault,
     folder: FolderContents,
-    accept_older: bool,
+    accept: bool,
 ) -> Result<Outgoing, SyncError> {
     let key = vault.sync_mac_key()?;
     let signer = Signer { key: &key };
     let folder = folder.check(vault.vault_id(), &signer)?;
     store.sync_transaction(vault.vault_id(), |here| {
-        merge(vault, &signer, here, folder, accept_older)
+        merge(vault, &signer, here, folder, accept)
     })
 }
 
 /// Sync `vault` with `folder`, in both directions.
 ///
-/// Reload anything read from `store` afterwards. With `accept_older`, a folder that went back to
-/// an earlier state is used anyway: newer items on this device are then sent again.
+/// Reload anything read from `store` afterwards. With `accept`, the user has said yes to what
+/// [`SyncError::RollbackDetected`] or [`SyncError::ManyDeletions`] told: a folder that went back to
+/// an earlier state is used anyway, and newer items on this device are sent again.
 ///
 /// # Errors
-/// [`SyncError::RollbackDetected`] if the folder is older than last time, or a storage error.
+/// [`SyncError::RollbackDetected`] if the folder is older than last time,
+/// [`SyncError::ManyDeletions`] if much of the vault would go, or a storage error.
 /// Nothing is changed then. Files that weren't written by someone who can open this vault are
 /// never used; the report names them.
 pub fn sync_vault(
     store: &VaultStore,
     vault: &UnlockedVault,
     folder: &Path,
-    accept_older: bool,
+    accept: bool,
 ) -> Result<SyncReport, SyncError> {
     let contents = read_folder(folder, vault.vault_id())?;
-    let outgoing = merge_folder(store, vault, contents, accept_older)?;
+    let outgoing = merge_folder(store, vault, contents, accept)?;
     let written = outgoing.write();
     outgoing.finish(store, written)
 }
@@ -514,7 +608,7 @@ fn merge(
     signer: &Signer<'_>,
     here: SyncSnapshot,
     folder: Checked,
-    accept_older: bool,
+    accept: bool,
 ) -> Result<(SyncChanges, Outgoing), SyncError> {
     let vault_id = vault.vault_id();
     // Each file has one writer, so its number never goes back unless the file does. If another
@@ -531,7 +625,7 @@ fn merge(
         .any(|(id, found)| seen(id).is_none_or(|seen| *found > seen));
     if let Some((expected_min, found)) = went_back
         && !went_on
-        && !accept_older
+        && !accept
     {
         return Err(SyncError::RollbackDetected {
             expected_min,
@@ -570,6 +664,14 @@ fn merge(
                 merge.push(copy);
             }
         }
+    }
+
+    let live = local.values().filter(|v| !v.meta.deleted).count();
+    let goes =
+        |meta: &ItemMeta| meta.deleted && local.get(&meta.id).is_some_and(|v| !v.meta.deleted);
+    let deleted = merge.changes.items.iter().filter(|(m, _)| goes(m)).count();
+    if deleted >= MANY_DELETIONS && deleted * 2 >= live && !accept {
+        return Err(SyncError::ManyDeletions { deleted, of: live });
     }
 
     let mut files = Vec::new();
@@ -862,6 +964,24 @@ fn join(
     write: impl FnOnce(&Outgoing) -> Result<(), SyncError>,
 ) -> Result<(VaultInfo, UnlockedVault, SyncReport), SyncError> {
     let contents = read_folder(folder, vault_id)?;
+    let (info, unlocked, outgoing) = join_contents(store, contents, vault_id, password)?;
+    // From here on the vault is here, and an error would say it isn't.
+    let written = write(&outgoing);
+    let report = outgoing.finish_join(store, written);
+    Ok((info, unlocked, report))
+}
+
+/// [`join_vault`] for a folder that isn't on this computer. After this the vault is stored here;
+/// write the files and call [`Outgoing::finish_join`].
+///
+/// # Errors
+/// As [`join_vault`].
+pub fn join_contents(
+    store: &VaultStore,
+    contents: FolderContents,
+    vault_id: VaultId,
+    password: &SecretString,
+) -> Result<(VaultInfo, UnlockedVault, Outgoing), SyncError> {
     let file = contents.vault.as_ref().ok_or(SyncError::CorruptEnvelope)?;
     if file.info.id != vault_id || file.header.vault_id != vault_id {
         return Err(SyncError::VaultMismatch);
@@ -879,10 +999,7 @@ fn join(
     let outgoing = store.join_transaction(&info, &header, |here| {
         merge(&unlocked, &signer, here, contents, false)
     })?;
-    // From here on the vault is here, and an error would say it isn't.
-    let written = write(&outgoing);
-    let (report, _) = outgoing.remember(store, written);
-    Ok((info, unlocked, report))
+    Ok((info, unlocked, outgoing))
 }
 
 /// Whether `path` is a real folder. A link could lead anywhere, and whoever can write to the
@@ -1030,6 +1147,42 @@ mod tests {
         assert_eq!(finish(mac.clone()), hex);
         assert!(verify(mac.clone(), hex).is_ok());
         assert!(verify(mac, &hex.replace("af02", "af03")).is_err());
+    }
+
+    /// A folder on a server gives the same result as one on the disk.
+    #[test]
+    fn files_from_elsewhere_are_read_like_a_folder() {
+        let password = SecretString::from("correct horse battery");
+        let id = VaultId::new();
+        let (header, vault, _) = create_vault(id, &password, KdfParams::owasp_floor()).unwrap();
+        let info = VaultInfo {
+            id,
+            name: Label::new("Personal").unwrap(),
+            created_at: Timestamp::now(),
+        };
+        let first = VaultStore::open_in_memory().unwrap();
+        first.create_vault(&info, &header).unwrap();
+        let none = FolderContents::from_files([]).unwrap();
+        let out = merge_folder(&first, &vault, none, false).unwrap();
+        let mut files: Vec<_> = out.files().map(|(n, b)| (n, b.to_vec())).collect();
+        assert!(files.last().unwrap().0.starts_with("devices/"));
+        out.finish(&first, Ok(())).unwrap();
+
+        files.push(("items/copy (conflict).json".into(), b"{}".to_vec()));
+        let given = || files.iter().map(|(n, b)| (n.as_str(), Some(b.as_slice())));
+        let contents = FolderContents::from_files(given()).unwrap();
+        assert_eq!(contents.vault_info().unwrap().id, id);
+        let second = VaultStore::open_in_memory().unwrap();
+        let (joined, _, out) = join_contents(&second, contents, id, &password).unwrap();
+        assert_eq!(joined.id, id);
+        let report = out.finish_join(&second, Ok(()));
+        assert_eq!((report.ignored_files, report.not_written), (1, None));
+
+        // A vault file that couldn't be read must not pass for a new, empty folder.
+        assert!(FolderContents::from_files([("vault.json", None)]).is_err());
+        let old =
+            FolderContents::from_files([("manifest.json", Some(&b"{\"format_version\":2}"[..]))]);
+        assert!(matches!(old, Err(SyncError::UnsupportedFormat(2))));
     }
 
     /// Review R18: a folder that can't be written blocked every later try.

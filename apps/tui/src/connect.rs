@@ -8,11 +8,13 @@ use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 
 use core_domain::{
-    Host, ItemId, ItemKind, ItemMeta, ItemPayload, QuickConnect, Timestamp, Username, first_proxy,
+    Host, ItemId, ItemKind, ItemMeta, ItemPayload, KnownHost, QuickConnect, Timestamp, Username,
+    first_proxy,
 };
 use core_ssh::{
     AuthMethod, AuthPromptRequest, AuthPrompter, ConnectError, ConnectTarget, HostKeyDecision,
-    JumpHop, PromptFuture, PtyRequest, ShellEvent, SshConfig, TrustSnapshot, connect_interactive,
+    HostKeyRejection, JumpHop, PromptFuture, PtyRequest, Session, ShellEvent, SshConfig,
+    TrustSnapshot, connect_interactive,
 };
 use core_store::{VaultIndex, VaultStore};
 use core_vault::UnlockedVault;
@@ -78,6 +80,102 @@ fn prompt_text(request: &AuthPromptRequest, label: &str) -> String {
     )
 }
 
+/// Sign in to a server of the vault, or to `user@host[:port]`. A key seen for the first time is
+/// asked about and kept in the vault.
+///
+/// # Errors
+/// Returns a human-readable error message on connection, auth, or host-key failure.
+pub async fn sign_in(
+    store: &VaultStore,
+    unlocked: &UnlockedVault,
+    index: &mut VaultIndex,
+    target_str: &str,
+) -> Result<Session, String> {
+    let (target, config) = resolve_target(index, target_str)?;
+    loop {
+        let trust =
+            TrustSnapshot::from_vault(index.known_hosts().map(|(_, k)| k.clone()).collect());
+        match connect_interactive(&target, &trust, &config, &TtyPrompter).await {
+            Ok(session) => return Ok(session),
+            Err(ConnectError::HostKeyRejected(rej)) => {
+                let meta = ItemMeta::new(unlocked.vault_id(), ItemKind::KnownHost);
+                let payload = ItemPayload::KnownHost(ask_about_key(&rej, "save to vault")?);
+                store
+                    .put_item(unlocked, &meta, &payload)
+                    .map_err(|e| format!("failed to save known host: {e}"))?;
+                index.insert(meta, payload);
+            }
+            Err(e) => return Err(format!("SSH connection failed: {e}")),
+        }
+    }
+}
+
+/// Sign in to `user@host[:port]` on a computer that has no vault yet.
+///
+/// # Errors
+/// As [`sign_in`].
+pub async fn sign_in_without_vault(target_str: &str) -> Result<Session, String> {
+    let (target, config) = resolve_target(&VaultIndex::default(), target_str)?;
+    let mut trusted = Vec::new();
+    loop {
+        let trust = TrustSnapshot::from_vault(trusted.clone());
+        match connect_interactive(&target, &trust, &config, &TtyPrompter).await {
+            Ok(session) => return Ok(session),
+            Err(ConnectError::HostKeyRejected(rej)) => {
+                trusted.push(ask_about_key(&rej, "go on")?);
+            }
+            Err(e) => return Err(format!("SSH connection failed: {e}")),
+        }
+    }
+}
+
+/// Only a key of an unknown server can be accepted here. One that changed never is.
+fn ask_about_key(rej: &HostKeyRejection, then: &str) -> Result<KnownHost, String> {
+    match &rej.decision {
+        HostKeyDecision::Unknown {
+            algorithm,
+            fingerprint,
+        } => {
+            eprintln!(
+                "\nHost key verification required for {}:{}",
+                rej.host,
+                rej.port.get()
+            );
+            eprintln!("  Algorithm:   {algorithm}");
+            eprintln!("  Fingerprint: {fingerprint}");
+            eprint!("Trust this host key and {then}? [yes/no]: ");
+            let _ = io::stderr().flush();
+            let mut answer = String::new();
+            io::stdin()
+                .lock()
+                .read_line(&mut answer)
+                .map_err(|e| format!("failed to read confirmation: {e}"))?;
+            if !answer.trim().eq_ignore_ascii_case("yes") {
+                return Err("connection aborted: host key was not trusted".into());
+            }
+            rej.into_trusted_known_host(Timestamp::now())
+                .map_err(|e| format!("invalid known host: {e}"))?
+                .ok_or_else(|| "connection aborted: host key was not trusted".into())
+        }
+        HostKeyDecision::Mismatch {
+            known_fingerprints,
+            presented_fingerprint,
+            ..
+        } => Err(format!(
+            "SECURITY BLOCK: HOST KEY MISMATCH for {}:{}!\n  Expected:  {}\n  Presented: {presented_fingerprint}\nConnection refused. Remove the old key from your vault explicitly if rotation was intentional.",
+            rej.host,
+            rej.port.get(),
+            known_fingerprints.join(", ")
+        )),
+        HostKeyDecision::Revoked { fingerprint } => Err(format!(
+            "SECURITY BLOCK: Host key for {}:{} ({fingerprint}) is REVOKED. Connection refused.",
+            rej.host,
+            rej.port.get()
+        )),
+        HostKeyDecision::Trusted => Err("unexpected host key decision".into()),
+    }
+}
+
 /// Resolve a target string (UUID, label, or `user@host[:port]`) and connect with raw TTY.
 ///
 /// # Errors
@@ -88,73 +186,7 @@ pub async fn run_connect(
     index: &mut VaultIndex,
     target_str: &str,
 ) -> Result<i32, String> {
-    let (connect_target, config) = resolve_target(index, target_str)?;
-
-    let session = loop {
-        let trust =
-            TrustSnapshot::from_vault(index.known_hosts().map(|(_, k)| k.clone()).collect());
-        match connect_interactive(&connect_target, &trust, &config, &TtyPrompter).await {
-            Ok(s) => break s,
-            Err(ConnectError::HostKeyRejected(rej)) => match &rej.decision {
-                HostKeyDecision::Unknown {
-                    algorithm,
-                    fingerprint,
-                } => {
-                    eprintln!(
-                        "\nHost key verification required for {}:{}",
-                        rej.host,
-                        rej.port.get()
-                    );
-                    eprintln!("  Algorithm:   {algorithm}");
-                    eprintln!("  Fingerprint: {fingerprint}");
-                    eprint!("Trust this host key and save to vault? [yes/no]: ");
-                    let _ = io::stderr().flush();
-                    let mut answer = String::new();
-                    io::stdin()
-                        .lock()
-                        .read_line(&mut answer)
-                        .map_err(|e| format!("failed to read confirmation: {e}"))?;
-                    if answer.trim().eq_ignore_ascii_case("yes")
-                        && let Some(kh) = rej
-                            .into_trusted_known_host(Timestamp::now())
-                            .map_err(|e| format!("invalid known host: {e}"))?
-                    {
-                        let meta = ItemMeta::new(unlocked.vault_id(), ItemKind::KnownHost);
-                        let payload = ItemPayload::KnownHost(kh);
-                        store
-                            .put_item(unlocked, &meta, &payload)
-                            .map_err(|e| format!("failed to save known host: {e}"))?;
-                        index.insert(meta, payload);
-                        continue;
-                    }
-                    return Err("connection aborted: host key was not trusted".into());
-                }
-                HostKeyDecision::Mismatch {
-                    known_fingerprints,
-                    presented_fingerprint,
-                    ..
-                } => {
-                    return Err(format!(
-                        "SECURITY BLOCK: HOST KEY MISMATCH for {}:{}!\n  Expected:  {}\n  Presented: {presented_fingerprint}\nConnection refused. Remove the old key from your vault explicitly if rotation was intentional.",
-                        rej.host,
-                        rej.port.get(),
-                        known_fingerprints.join(", ")
-                    ));
-                }
-                HostKeyDecision::Revoked { fingerprint } => {
-                    return Err(format!(
-                        "SECURITY BLOCK: Host key for {}:{} ({fingerprint}) is REVOKED. Connection refused.",
-                        rej.host,
-                        rej.port.get()
-                    ));
-                }
-                HostKeyDecision::Trusted => {
-                    return Err("unexpected host key decision".into());
-                }
-            },
-            Err(e) => return Err(format!("SSH connection failed: {e}")),
-        }
-    };
+    let session = sign_in(store, unlocked, index, target_str).await?;
 
     let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
     #[cfg(not(unix))]

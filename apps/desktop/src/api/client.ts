@@ -26,6 +26,8 @@ import type {
   OtherApp,
   RemoteEntry,
   Restore,
+  ServerLook,
+  ServerSignIn,
   SnippetInput,
   SnippetSummary,
   SyncResult,
@@ -204,6 +206,10 @@ export interface BackendClient {
   syncFolderVaults?(folderPath: string): Promise<FolderVault[]>;
   /** Open a vault from a sync folder on a computer that has none. */
   syncJoin?(folderPath: string, vaultId: string, masterPassword: string): Promise<VaultStatus>;
+  /** The same through a folder on one of the user's servers. */
+  syncServerNow?(hostId: string, folder: string, acceptOlder: boolean): Promise<SyncResult>;
+  syncServerVaults?(at: ServerSignIn): Promise<ServerLook>;
+  syncServerJoin?(at: ServerSignIn, vaultId: string, masterPassword: string): Promise<VaultStatus>;
   openOldVault?(): Promise<VaultStatus>;
   /** The backend checks the master password: a backup holds every key. */
   exportBackup?(masterPassword: string, passphrase: string, outputPath: string): Promise<number>;
@@ -613,6 +619,27 @@ class TauriBackendClient implements BackendClient {
 
   syncJoin(folderPath: string, vaultId: string, masterPassword: string): Promise<VaultStatus> {
     return invoke("sync_join", { folderPath, vaultId, masterPassword });
+  }
+
+  syncServerNow(hostId: string, folder: string, acceptOlder: boolean): Promise<SyncResult> {
+    return invoke("sync_server_now", { hostId, folder, acceptOlder });
+  }
+
+  syncServerVaults(at: ServerSignIn): Promise<ServerLook> {
+    const { address, password, folder, trusted } = at;
+    return invoke("sync_server_vaults", { address, password, folder, trusted });
+  }
+
+  syncServerJoin(at: ServerSignIn, vaultId: string, masterPassword: string): Promise<VaultStatus> {
+    const { address, password, folder, trusted } = at;
+    return invoke("sync_server_join", {
+      address,
+      password,
+      folder,
+      trusted,
+      vaultId,
+      masterPassword,
+    });
   }
 
   changeMasterPassword(current: string, newPassword: string): Promise<void> {

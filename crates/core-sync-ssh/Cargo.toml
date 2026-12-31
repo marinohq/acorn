@@ -1,0 +1,26 @@
+[package]
+name = "core-sync-ssh"
+description = "Vault sync through a folder on the user's own server, over SFTP. Nothing is installed there."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-domain = { workspace = true }
+core-sftp = { path = "../core-sftp" }
+core-sync = { path = "../core-sync" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+core-ssh = { path = "../core-ssh" }
+core-store = { path = "../core-store" }
+core-vault = { workspace = true }
+secrecy = { workspace = true }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

@@ -16,14 +16,18 @@ use core_domain::CredentialSecret;
 use core_domain::{
     HealthSeverity, ItemKind, ItemMeta, ItemPayload, Label, Timestamp, VaultId, VaultInfo,
 };
+use core_sftp::SftpClient;
 #[cfg(unix)]
-use core_ssh::{AgentKeyRing, SshAgentServer};
+use core_ssh::{AgentKeyRing, Session, SshAgentServer};
 use core_sshconfig::{
     ParseOptions, StdConfigFs, default_config_path, export_ssh_config, load as load_ssh_config,
     plan_import,
 };
 use core_store::{VaultIndex, VaultStore};
-use core_sync::{SyncError, SyncReport, join_vault, sync_vault, vaults_in_folder};
+use core_sync::{
+    SyncError, SyncReport, join_contents, join_vault, merge_folder, sync_vault, vaults_in_folder,
+};
+use core_sync_ssh::RemoteFolder;
 use core_term::{LaunchSpec, Terminal as ExternalTerminal, detect_terminals, launch};
 use core_vault::{
     KdfParams, MIN_PASSWORD_CHARS, RecoveryKey, UnlockedVault, VaultHeader, check_new_password,
@@ -39,7 +43,7 @@ use ratatui::backend::{Backend, CrosstermBackend};
 use secrecy::{ExposeSecret, SecretString};
 
 use crate::app::{ActiveTab, TuiAction, TuiApp};
-use crate::cli::{Command, HELP_TEXT, parse_args};
+use crate::cli::{Command, HELP_TEXT, Place, parse_args};
 use crate::keys::{Action, Key};
 use crate::overlay::Overlay;
 use crate::prefs::Prefs;
@@ -157,8 +161,11 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
     }
     let store =
         VaultStore::open(vault_path).map_err(|e| format!("failed to open vault DB: {e}"))?;
-    if let Command::Join { folder } = &cmd {
-        return run_join(&store, folder);
+    if let Command::Join { place } = &cmd {
+        return match place {
+            Place::Folder(folder) => run_join(&store, folder),
+            Place::Server { target, folder } => run_join_server(&store, target, folder).await,
+        };
     }
     if cmd == Command::ChangePassword {
         return run_change_password(&store);
@@ -205,9 +212,23 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
         }
         Command::Agent { socket } => run_agent(&index, socket).await,
         Command::Sync {
-            folder,
+            place,
             accept_older,
-        } => run_sync(&store, &unlocked, &folder, accept_older),
+        } => {
+            let report = match place {
+                Place::Folder(folder) => sync_vault(&store, &unlocked, &folder, accept_older)
+                    .map_err(|e| sync_failed(&e))?,
+                Place::Server { target, folder } => {
+                    let session = connect::sign_in(&store, &unlocked, &mut index, &target).await?;
+                    let done =
+                        sync_server(&store, &unlocked, &session, &folder, accept_older).await;
+                    let _ = session.disconnect().await;
+                    done?
+                }
+            };
+            say_synced(&report);
+            Ok(())
+        }
         Command::KnownHosts { remove } => run_known_hosts(&store, &unlocked, &mut index, remove),
         Command::ImportConfig { path } => run_import_config(&store, &unlocked, &mut index, path),
         Command::Tui => run_tui(vault_path, &store, &unlocked, &mut index).await,
@@ -415,23 +436,68 @@ async fn run_agent(_index: &VaultIndex, _socket: Option<PathBuf>) -> Result<(), 
     Err("the built-in SSH agent isn't available on Windows yet".into())
 }
 
-fn run_sync(
-    store: &VaultStore,
-    unlocked: &UnlockedVault,
-    folder: &Path,
-    accept_older: bool,
-) -> Result<(), String> {
-    let r = sync_vault(store, unlocked, folder, accept_older).map_err(|e| match e {
+fn sync_failed(e: &SyncError) -> String {
+    match e {
         SyncError::RollbackDetected { .. } => format!(
             "{e}.\nSomeone may have put back an older copy. Nothing was changed. \
              To use the folder anyway, add --accept-older; newer items here are kept and sent again."
         ),
+        SyncError::ManyDeletions { .. } => format!(
+            "{e}, because another computer deleted them. Nothing was changed. \
+             If that is right, add --accept-deletions."
+        ),
         e => format!("sync failed: {e}"),
-    })?;
+    }
+}
+
+fn say_synced(r: &SyncReport) {
     println!("Synced: sent {}, received {}.", r.sent, r.received);
-    for line in remarks(&r) {
+    for line in remarks(r) {
         println!("{line}");
     }
+}
+
+async fn sync_server(
+    store: &VaultStore,
+    unlocked: &UnlockedVault,
+    session: &Session,
+    folder: &str,
+    accept_older: bool,
+) -> Result<SyncReport, String> {
+    let id = unlocked.vault_id();
+    let mut there = RemoteFolder::new(folder).map_err(|e| e.to_string())?;
+    let sftp = SftpClient::open(session).await.map_err(|e| e.to_string())?;
+    let contents = there.read(&sftp, id).await.map_err(|e| e.to_string())?;
+    let outgoing =
+        merge_folder(store, unlocked, contents, accept_older).map_err(|e| sync_failed(&e))?;
+    let written = there.write(&sftp, &outgoing, id).await.map_err(not_sent);
+    outgoing.finish(store, written).map_err(|e| sync_failed(&e))
+}
+
+fn not_sent(e: core_sync_ssh::RemoteError) -> SyncError {
+    std::io::Error::other(e.to_string()).into()
+}
+
+async fn run_join_server(store: &VaultStore, target: &str, folder: &str) -> Result<(), String> {
+    no_vault_yet(store)?;
+    let mut there = RemoteFolder::new(folder).map_err(|e| e.to_string())?;
+    let session = connect::sign_in_without_vault(target).await?;
+    let sftp = SftpClient::open(&session)
+        .await
+        .map_err(|e| e.to_string())?;
+    let found = there.vaults(&sftp).await.map_err(|e| e.to_string())?;
+    let vault = choose_vault(&found)?;
+    let password = ask_for_vault(vault)?;
+    let contents = there
+        .read(&sftp, vault.id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let (_, _, outgoing) = join_contents(store, contents, vault.id, &password)
+        .map_err(|e| format!("not opened: {e}"))?;
+    let written = there.write(&sftp, &outgoing, vault.id).await;
+    let report = outgoing.finish_join(store, written.map_err(not_sent));
+    let _ = session.disconnect().await;
+    say_joined(&report);
     Ok(())
 }
 
@@ -492,17 +558,32 @@ fn printable(text: &str) -> String {
         .collect()
 }
 
-fn run_join(store: &VaultStore, folder: &Path) -> Result<(), String> {
-    if !store.list_vaults().map_err(|e| e.to_string())?.is_empty() {
-        return Err("this computer already has a vault".into());
+fn no_vault_yet(store: &VaultStore) -> Result<(), String> {
+    if store.list_vaults().map_err(|e| e.to_string())?.is_empty() {
+        Ok(())
+    } else {
+        Err("this computer already has a vault".into())
     }
+}
+
+fn run_join(store: &VaultStore, folder: &Path) -> Result<(), String> {
+    no_vault_yet(store)?;
     let found = vaults_in_folder(folder).map_err(|e| format!("can't read the folder: {e}"))?;
-    let vault = match found.as_slice() {
-        [] => return Err("there is no synced vault in that folder".into()),
-        [only] => only,
+    let vault = choose_vault(&found)?;
+    let password = ask_for_vault(vault)?;
+    let (_, _, r) =
+        join_vault(store, folder, vault.id, &password).map_err(|e| format!("not opened: {e}"))?;
+    say_joined(&r);
+    Ok(())
+}
+
+fn choose_vault(found: &[VaultInfo]) -> Result<&VaultInfo, String> {
+    match found {
+        [] => Err("there is no synced vault in that folder".into()),
+        [only] => Ok(only),
         several => {
             for (n, v) in several.iter().enumerate() {
-                eprintln!("  {}. {}", n + 1, v.name.as_str());
+                eprintln!("  {}. {}", n + 1, printable(v.name.as_str()));
             }
             eprint!("Which vault? [1-{}]: ", several.len());
             let _ = io::stderr().flush();
@@ -513,20 +594,23 @@ fn run_join(store: &VaultStore, folder: &Path) -> Result<(), String> {
             let n: usize = answer.trim().parse().map_err(|_| "not a number")?;
             n.checked_sub(1)
                 .and_then(|n| several.get(n))
-                .ok_or("no such vault")?
+                .ok_or_else(|| "no such vault".into())
         }
-    };
-    let password = prompt_secret(&format!(
+    }
+}
+
+fn ask_for_vault(vault: &VaultInfo) -> Result<SecretString, String> {
+    prompt_secret(&format!(
         "Master password of vault '{}': ",
-        vault.name.as_str()
-    ))?;
-    let (_, _, r) =
-        join_vault(store, folder, vault.id, &password).map_err(|e| format!("not opened: {e}"))?;
+        printable(vault.name.as_str())
+    ))
+}
+
+fn say_joined(r: &SyncReport) {
     println!("Vault opened with {} item(s).", r.received);
-    for line in remarks(&r) {
+    for line in remarks(r) {
         println!("{line}");
     }
-    Ok(())
 }
 
 async fn run_tui(

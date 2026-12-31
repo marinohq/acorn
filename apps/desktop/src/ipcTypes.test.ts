@@ -238,6 +238,7 @@ it("each kind of answer, event and issue has the same fields on both sides", () 
     "EditEvent",
     "HostKeyIssue",
     "NewCredentialInput",
+    "ServerLook",
     "TerminalEvent",
   ]);
 });

@@ -2,7 +2,7 @@
 # Tasks that run INSIDE the dev container. Call via ./dev, not directly.
 set -eu
 
-SHELL_FILES="dev tools/tasks.sh tools/windows-check.sh tools/harness/entrypoint.sh .githooks/pre-commit .githooks/commit-msg .githooks/pre-push"
+SHELL_FILES="dev tools/tasks.sh tools/windows-check.sh tools/harness/entrypoint.sh selfhost/entrypoint.sh .githooks/pre-commit .githooks/commit-msg .githooks/pre-push"
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 

@@ -754,6 +754,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-sync-ssh"
+version = "0.0.0"
+dependencies = [
+ "core-domain",
+ "core-sftp",
+ "core-sync",
+ "futures-util",
+ "thiserror 2.0.25",
+]
+
+[[package]]
 name = "core-term"
 version = "0.0.0"
 dependencies = [
@@ -1090,6 +1101,7 @@ dependencies = [
  "core-sshconfig",
  "core-store",
  "core-sync",
+ "core-sync-ssh",
  "core-term",
  "core-theme",
  "core-vault",

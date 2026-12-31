@@ -7,6 +7,7 @@ Acorn has no account, no usage data, no crash reports and no check for updates. 
 | When | Where |
 |---|---|
 | You connect to a host | That host, its jump hosts, and the proxy you set for it |
+| You sync through your own server | That server, at unlock, after a change and every minute while Acorn is open, if you turned on **Sync by itself** |
 | You add a shared look by its address | That address, over HTTPS, under the plain name `acorn` |
 
 That is all. Folder sync writes to a folder; a program such as Syncthing or Nextcloud may then copy it elsewhere, encrypted. **Find devices** asks the Tailscale or NetBird program on your computer.

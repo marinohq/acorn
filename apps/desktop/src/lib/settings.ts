@@ -161,6 +161,12 @@ export function saveSettings(
   }
 }
 
+/** A folder on one of the user's servers. An empty one means the usual folder there. */
+export interface SyncServer {
+  hostId: string;
+  folder: string;
+}
+
 export interface UiPrefs {
   hostsLayout: "grid" | "list";
   recentHostIds: string[];
@@ -185,7 +191,9 @@ export interface UiPrefs {
   looks: Look[];
   /** The folder this computer syncs with, so it needn't be typed again. */
   syncFolder: string;
-  /** Sync with that folder by itself, at unlock and after changes. */
+  /** The user's own server to sync through instead. It counts before `syncFolder`. */
+  syncServer: SyncServer | null;
+  /** Sync with that folder or server by itself, at unlock and after changes. */
   autoSync: boolean;
   /** Minutes without use until the vault locks. */
   lockMinutes: number;
@@ -257,6 +265,7 @@ const DEFAULT_UI_PREFS: UiPrefs = {
   workspaces: [],
   looks: [],
   syncFolder: "",
+  syncServer: null,
   autoSync: false,
   lockMinutes: 15,
   lockWithScreen: true,
@@ -272,6 +281,12 @@ function recordOf<T>(v: unknown, ok: (x: unknown) => x is T, max = 2000): Record
 const isTimestamp = (x: unknown): x is number =>
   typeof x === "number" && Number.isFinite(x) && x > 0;
 
+function readSyncServer(raw: unknown): SyncServer | null {
+  const { hostId, folder } = (raw ?? {}) as Partial<SyncServer>;
+  if (typeof hostId !== "string" || !hostId || typeof folder !== "string") return null;
+  return { hostId: hostId.slice(0, 100), folder: folder.slice(0, 4096) };
+}
+
 export function loadUiPrefs(storage: Storage | undefined = safeStorage()): UiPrefs {
   if (!storage) return { ...DEFAULT_UI_PREFS };
   try {
@@ -283,6 +298,7 @@ export function loadUiPrefs(storage: Storage | undefined = safeStorage()): UiPre
     return {
       hostsLayout: raw?.hostsLayout === "grid" ? "grid" : "list",
       syncFolder: typeof raw?.syncFolder === "string" ? raw.syncFolder.slice(0, 4096) : "",
+      syncServer: readSyncServer(raw?.syncServer),
       autoSync: raw?.autoSync === true,
       lockMinutes: LOCK_MINUTES.find((m) => m === raw?.lockMinutes) ?? 15,
       lockWithScreen: raw?.lockWithScreen !== false,

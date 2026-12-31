@@ -9,8 +9,8 @@ pub mod p2p;
 use thiserror::Error;
 
 pub use folder::{
-    FolderContents, Outgoing, SyncReport, join_vault, merge_folder, read_folder, sync_vault,
-    vaults_in_folder,
+    FolderContents, Outgoing, SyncReport, join_contents, join_vault, merge_folder, read_folder,
+    sync_vault, vaults_in_folder,
 };
 pub use p2p::{
     P2pSyncListener, PairingSession, p2p_exchange_with_qr, p2p_recv_frame, p2p_send_frame,
@@ -37,6 +37,8 @@ pub enum SyncError {
     UnsupportedFormat(u16),
     #[error("the sync folder is older than last time (step {found}, expected {expected_min})")]
     RollbackDetected { expected_min: u64, found: u64 },
+    #[error("this sync would delete {deleted} of the {of} items here")]
+    ManyDeletions { deleted: usize, of: usize },
     #[error("vault error: {0}")]
     Vault(#[from] core_vault::VaultError),
     #[error("storage error: {0}")]

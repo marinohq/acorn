@@ -41,7 +41,7 @@ Acorn aims for that same polish with a different foundation:
 | <img src="docs/assets/sftp.webp" alt="Files on this computer and on a server side by side, with a list of transfers"> | <img src="docs/assets/snippets.webp" alt="Snippets with highlighted {{placeholders}}"> |
 | **Files (SFTP).** This computer and the server side by side. Drag whole folders across, and follow each copy in the transfer list. | **Snippets.** `{{placeholder}}` commands open a fill-in form, then go to the focused session. |
 | <img src="docs/assets/themes.webp" alt="Appearance page with ready-made looks, light and dark"> | <img src="docs/assets/vault.webp" alt="Vault & sync view: health audit, built-in SSH agent, ssh_config export, folder sync"> |
-| **Appearance.** 27 ready-made looks, two of them in high contrast and two of glass. Catppuccin, Tokyo Night, Dracula, Nord, Gruvbox and more, with a WCAG contrast guard on imported themes. Fonts, cursor, scrollback and custom CSS. | **Vault & sync.** Health audit, a built-in SSH agent (Unix), `ssh_config` export and sync through a folder you already have. |
+| **Appearance.** 27 ready-made looks, two of them in high contrast and two of glass. Catppuccin, Tokyo Night, Dracula, Nord, Gruvbox and more, with a WCAG contrast guard on imported themes. Fonts, cursor, scrollback and custom CSS. | **Vault & sync.** Health audit, a built-in SSH agent (Unix), `ssh_config` export and sync through [your own server](docs/self-hosting.md) or a folder you already have. |
 
 Card layout, light mode, glass, the host editor and the lock screen:
 
@@ -144,7 +144,7 @@ Android and iOS apps are planned but **not built yet**. Web-view terminals handl
 | License | Proprietary subscription | MIT | MIT OR Apache-2.0 |
 | Where the vault lives | Their cloud | Local (optional encryption) | Local, always encrypted |
 | Tunnels, SFTP | Free | Free | Free |
-| Sync between computers | Subscription, through their cloud | Plugins | Free, through a folder you choose |
+| Sync between computers | Subscription, through their cloud | Plugins | Free, through your own server or a folder |
 | Engine | Electron | Electron + Angular | Rust core + Tauri (system web view) |
 | Hand off to Kitty / Ghostty / WezTerm / tmux | No | No | Yes |
 | Mobile | Yes | No | Planned (native) |
@@ -153,7 +153,7 @@ This draws on public reviews and issue trackers ([G2](https://www.g2.com/product
 
 ## Documentation
 
-User guides live in [`docs/`](docs/README.md): getting started, vault and recovery, host-key verification, tunnels and ProxyJump, SFTP and snippets, themes and external terminals, the TUI and SSH agent, and sync and Mosh.
+User guides live in [`docs/`](docs/README.md): getting started, vault and recovery, host-key verification, tunnels and ProxyJump, SFTP and snippets, themes and external terminals, the TUI and SSH agent, sync and Mosh, [self-hosting](docs/self-hosting.md) and [how Acorn encrypts](docs/encryption.md).
 
 ## Security
 

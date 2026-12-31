@@ -1,12 +1,14 @@
-# Folder sync and Mosh
+# Sync and Mosh
 
 ## Folder sync
 
 Acorn can keep several computers in step through a folder that something else already syncs: Syncthing, iCloud Drive, a Git repository or a network drive. There is no Acorn account or server.
 
-**On the first computer:** open **Vault & sync**, enter the folder and choose **Sync now**.
+If you have a server you reach over SSH, you don't need another program: see [Self-hosting your sync](self-hosting.md). The rest of this page is true for both.
 
-**On another computer:** start Acorn, choose **I already use Acorn on another computer**, enter the same folder and your master password. In the terminal: `acorn-tui join /path/to/folder`.
+**On the first computer:** open **Vault & sync**, choose **A folder**, enter it and choose **Sync now**.
+
+**On another computer:** start Acorn, choose **I already use Acorn on another computer**, then **A folder**, and enter the same folder and your master password. In the terminal: `acorn-tui join /path/to/folder`.
 
 After that, choose **Sync now** on either side, or turn on **Sync by itself** on each computer. Acorn then syncs at unlock, a few seconds after a change, and every minute while it is open and unlocked.
 
@@ -24,6 +26,7 @@ Hosts, groups, snippets, tunnels, trusted host keys, and **your keys and passwor
 
 - **Changed on both computers:** the later version keeps the item, and the other is put next to it as "… (other device)". It doesn't matter in which order the computers sync.
 - **Deleted on one, changed on the other:** the change stays, unless whoever deleted it had already seen it.
+- **Much deleted on another computer:** if at least five items and half of the vault would go, Acorn stops and asks first.
 - **New master password or recovery key:** the other computers take it over with their next sync, and the old one stops opening the vault there. An old copy of the folder can still be opened with the old password.
 - **The folder went back in time**, for example after restoring a backup: nothing is synced, automatic sync stops, and Acorn waits until you choose **Sync anyway** (`acorn-tui sync --accept-older`). Nothing on this computer is lost by that.
 

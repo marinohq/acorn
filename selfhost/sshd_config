@@ -1,0 +1,19 @@
+Port 2222
+HostKey /keys/ssh_host_ed25519_key
+PidFile none
+
+# Only keys, only this user, only files.
+AllowUsers acorn
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthorizedKeysFile /etc/acorn/authorized_keys
+MaxAuthTries 6
+LoginGraceTime 20
+
+Subsystem sftp internal-sftp
+ForceCommand internal-sftp -d /files
+ChrootDirectory /data
+DisableForwarding yes
+PermitTTY no
+PermitUserEnvironment no

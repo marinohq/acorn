@@ -6,23 +6,29 @@ import {
   Info,
   Lock,
   RefreshCw,
+  Server,
   TriangleAlert,
 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import type { BackendClient } from "../api/client";
 import { notWritten, secretsChanged } from "../lib/autoSync";
-import { LOCK_MINUTES } from "../lib/settings";
-import type { AgentStatus, HealthFinding, SyncResult } from "../types";
+import { LOCK_MINUTES, type SyncServer } from "../lib/settings";
+import { DEFAULT_SERVER_FOLDER } from "../lib/syncServer";
+import type { AgentStatus, HealthFinding, HostSummary, SyncResult } from "../types";
 import { Form } from "./Form";
 import { Route } from "./Route";
 import { Select } from "./Select";
 import type { Notify } from "./Toasts";
-import { errorText, Spinner, ViewHeader } from "./ui";
+import { errorText, Segmented, Spinner, ViewHeader } from "./ui";
 import { VaultPassword } from "./VaultPassword";
 
 interface Props {
   client: BackendClient;
   notify: Notify;
+  hosts?: HostSummary[];
+  /** The user's own server to sync through. It counts before the folder. */
+  syncServer?: SyncServer | null;
+  onSyncServer?: (server: SyncServer) => void;
   syncFolder: string;
   onSyncFolder: (path: string) => void;
   autoSync: boolean;
@@ -44,6 +50,9 @@ const hasScreenLock = () => /linux/i.test(navigator.userAgent);
 export function VaultView({
   client,
   notify,
+  hosts = [],
+  syncServer: savedServer = null,
+  onSyncServer,
   syncFolder: savedFolder,
   onSyncFolder,
   autoSync,
@@ -61,6 +70,16 @@ export function VaultView({
   const [agent, setAgent] = useState<AgentStatus | "unknown" | null>(null);
   const [config, setConfig] = useState<string | null>(null);
   const [syncFolder, setSyncFolder] = useState(savedFolder);
+  const canServer = Boolean(client.syncServerNow && onSyncServer);
+  const [through, setThrough] = useState<"server" | "folder">(
+    canServer && (savedServer || !savedFolder) ? "server" : "folder",
+  );
+  const [serverId, setServerId] = useState(savedServer?.hostId ?? "");
+  const [serverFolder, setServerFolder] = useState(savedServer?.folder ?? "");
+  const server = hosts.find((h) => h.id === serverId);
+  const ready = through === "server" ? Boolean(server) : Boolean(syncFolder.trim());
+  // What syncs by itself is what was synced last, not what is being typed.
+  const saved = through === "server" ? Boolean(savedServer) : Boolean(savedFolder) && !savedServer;
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [syncFailed, setSyncFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -97,22 +116,33 @@ export function VaultView({
   }
 
   async function sync(acceptOlder: boolean) {
-    const folder = syncFolder.trim();
-    if (!folder) return;
+    if (!ready) return;
+    const folder = (through === "server" ? serverFolder : syncFolder).trim();
     const r = await act(
       "sync",
-      () => client.syncFolderNow?.(folder, acceptOlder) ?? Promise.resolve(null),
+      () =>
+        (through === "server"
+          ? client.syncServerNow?.(serverId, folder, acceptOlder)
+          : client.syncFolderNow?.(folder, acceptOlder)) ?? Promise.resolve(null),
     );
-    setSyncFailed(!r);
-    if (!r) return;
+    setSyncFailed(!r || Boolean(r.refused));
+    if (r?.refused) notify(`Couldn't sync: ${r.refused}`, "error");
+    if (!r || r.refused) return;
     setSyncResult(r);
     const note = secretsChanged(r);
     if (note) notify(note, "keep");
-    if (r.older) return;
-    onSyncFolder(folder);
+    if (r.older || r.wouldDelete) return;
+    if (through === "server") onSyncServer?.({ hostId: serverId, folder });
+    else onSyncFolder(folder);
     onVaultChanged();
     if (r.notWritten) notify(notWritten(r.notWritten), "error");
     else notify("Sync finished", "success");
+  }
+
+  function changed() {
+    // What is drawn was true for the place before.
+    setSyncResult(null);
+    setSyncFailed(false);
   }
 
   // The same drawing as for a server. It ends at the folder: how that reaches the other
@@ -120,11 +150,11 @@ export function VaultView({
   const way =
     busy === "sync"
       ? "live"
-      : syncFailed || syncResult?.older || syncResult?.notWritten
+      : syncFailed || syncResult?.older || syncResult?.wouldDelete || syncResult?.notWritten
         ? "failed"
         : syncResult
           ? "open"
-          : syncFolder.trim()
+          : ready
             ? "ready"
             : "idle";
 
@@ -194,26 +224,48 @@ export function VaultView({
             </section>
           )}
 
-          {client.syncFolderNow && (
+          {(canServer || client.syncFolderNow) && (
             <section className="panel" aria-labelledby="sync-title">
               <h2 id="sync-title" className="panel-title">
-                Folder sync
+                Sync
               </h2>
+              {canServer && (
+                <Segmented
+                  label="Sync through"
+                  value={through}
+                  onChange={(v) => {
+                    setThrough(v);
+                    changed();
+                  }}
+                  options={[
+                    { value: "server", label: "My own server" },
+                    { value: "folder", label: "A folder" },
+                  ]}
+                />
+              )}
               <Route
                 stops={[
-                  {
-                    label:
-                      syncFolder.trim().split(/[\\/]/).filter(Boolean).at(-1) ?? "No folder yet",
-                    icon: <Folder size={18} aria-hidden="true" />,
-                  },
+                  through === "server"
+                    ? {
+                        label: server?.label ?? "No server yet",
+                        icon: <Server size={18} aria-hidden="true" />,
+                      }
+                    : {
+                        label:
+                          syncFolder.trim().split(/[\\/]/).filter(Boolean).at(-1) ??
+                          "No folder yet",
+                        icon: <Folder size={18} aria-hidden="true" />,
+                      },
                 ]}
                 state={way}
               />
               <p className="muted small">
-                Point at a folder that Syncthing, iCloud Drive or Git already syncs. Hosts,
-                snippets, keys and passwords are written there encrypted; only the vault's name is
-                readable. On another computer, choose “I already use Acorn on another computer” at
-                first start.
+                {through === "server"
+                  ? "Any server you can reach over SSH will do: a NAS, a Raspberry Pi, a rented one. Nothing is installed there. "
+                  : "Point at a folder that Syncthing, iCloud Drive or Git already syncs. "}
+                Hosts, snippets, keys and passwords are written there encrypted; only the vault's
+                name is readable. On another computer, choose “I already use Acorn on another
+                computer” at first start.
               </p>
               <Form
                 className="row"
@@ -222,42 +274,82 @@ export function VaultView({
                   void sync(false);
                 }}
               >
-                <input
-                  aria-label="Sync folder path"
-                  placeholder="/home/you/Sync/vault"
-                  value={syncFolder}
-                  onChange={(e) => {
-                    setSyncFolder(e.target.value);
-                    // What is drawn was true for the folder before.
-                    setSyncResult(null);
-                    setSyncFailed(false);
-                  }}
-                />
-                <button
-                  type="submit"
-                  className="btn"
-                  disabled={busy === "sync" || !syncFolder.trim()}
-                >
+                {through === "server" ? (
+                  <>
+                    <Select
+                      label="Server"
+                      labelHidden
+                      value={serverId}
+                      placeholder={hosts.length ? "Choose a server" : "Save a server first"}
+                      disabled={hosts.length === 0}
+                      onChange={(id) => {
+                        setServerId(id);
+                        changed();
+                      }}
+                      options={hosts.map((h) => ({
+                        value: h.id,
+                        label: h.label,
+                        note: h.hostname,
+                      }))}
+                    />
+                    <input
+                      aria-label="Folder on the server"
+                      placeholder={DEFAULT_SERVER_FOLDER}
+                      spellCheck={false}
+                      value={serverFolder}
+                      onChange={(e) => {
+                        setServerFolder(e.target.value);
+                        changed();
+                      }}
+                    />
+                  </>
+                ) : (
+                  <input
+                    aria-label="Sync folder path"
+                    placeholder="/home/you/Sync/vault"
+                    value={syncFolder}
+                    onChange={(e) => {
+                      setSyncFolder(e.target.value);
+                      changed();
+                    }}
+                  />
+                )}
+                <button type="submit" className="btn" disabled={busy === "sync" || !ready}>
                   {busy === "sync" ? <Spinner /> : null} Sync now
                 </button>
               </Form>
               <label className="check">
                 <input
                   type="checkbox"
-                  checked={autoSync && Boolean(savedFolder)}
-                  disabled={!savedFolder}
+                  checked={autoSync && saved}
+                  disabled={!saved}
                   onChange={(e) => onAutoSync(e.target.checked)}
                 />
                 <span>
                   Sync by itself{" "}
                   <span className="muted">
-                    {savedFolder
+                    {saved
                       ? "(at unlock, after a change, and every minute while Acorn is open)"
                       : "(sync once first)"}
                   </span>
                 </span>
               </label>
-              {syncResult?.older ? (
+              {syncResult?.wouldDelete ? (
+                <div className="alert alert-warn" role="alert">
+                  <span>
+                    Another computer deleted {syncResult.wouldDelete} items that are still here.
+                    Nothing was synced. If you didn't do that, make a backup first.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busy === "sync"}
+                    onClick={() => void sync(true)}
+                  >
+                    Delete them here too
+                  </button>
+                </div>
+              ) : syncResult?.older ? (
                 <div className="alert alert-warn" role="alert">
                   <span>
                     This folder went back to an earlier state, maybe from a restored backup. Someone
@@ -366,12 +458,15 @@ export function VaultView({
             <VaultPassword
               client={client}
               notify={notify}
-              synced={Boolean(savedFolder)}
+              synced={Boolean(savedFolder || savedServer)}
               onChanged={() => {
                 if (savedFolder)
                   void act(
                     "sync",
-                    () => client.syncFolderNow?.(savedFolder, false) ?? Promise.resolve(null),
+                    () =>
+                      (savedServer
+                        ? client.syncServerNow?.(savedServer.hostId, savedServer.folder, false)
+                        : client.syncFolderNow?.(savedFolder, false)) ?? Promise.resolve(null),
                   ).then((r) => {
                     setSyncFailed(!r);
                     if (r) setSyncResult(r);

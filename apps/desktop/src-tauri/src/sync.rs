@@ -3,10 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use core_domain::{ItemMeta, VaultId};
+use core_domain::{ItemMeta, VaultId, VaultInfo};
 use core_store::{StoreError, VaultIndex, VaultStore};
 use core_sync::{
-    Outgoing, SyncError, SyncReport, join_vault, merge_folder, read_folder, vaults_in_folder,
+    FolderContents, Outgoing, SyncError, SyncReport, join_vault, merge_folder, read_folder,
+    vaults_in_folder,
 };
 use secrecy::SecretString;
 use serde::Serialize;
@@ -19,6 +20,10 @@ use crate::{ActiveVault, AppState, VaultStatusDto, current_status, open_vault, u
 pub(crate) struct SyncResultDto {
     /// The folder went back to an earlier state. Nothing was synced; the user has to decide.
     older: bool,
+    /// So many items here would have been deleted that nothing was synced either.
+    would_delete: Option<usize>,
+    /// Why the server can't be signed in to until the user does something.
+    refused: Option<String>,
     sent: usize,
     received: usize,
     conflicts: usize,
@@ -34,9 +39,38 @@ pub(crate) struct SyncResultDto {
 }
 
 impl SyncResultDto {
-    fn from_report(r: SyncReport) -> Self {
+    /// The folder went back in time.
+    fn older() -> Self {
+        Self {
+            older: true,
+            ..Self::from_report(SyncReport::default())
+        }
+    }
+
+    /// The same if the user has to decide about something first.
+    pub(crate) fn question(e: SyncError) -> Result<Self, SyncError> {
+        match e {
+            SyncError::RollbackDetected { .. } => Ok(Self::older()),
+            SyncError::ManyDeletions { deleted, .. } => Ok(Self {
+                would_delete: Some(deleted),
+                ..Self::from_report(SyncReport::default())
+            }),
+            e => Err(e),
+        }
+    }
+
+    pub(crate) fn refused(why: String) -> Self {
+        Self {
+            refused: Some(why),
+            ..Self::from_report(SyncReport::default())
+        }
+    }
+
+    pub(crate) fn from_report(r: SyncReport) -> Self {
         Self {
             older: false,
+            would_delete: None,
+            refused: None,
             sent: r.sent,
             received: r.received,
             conflicts: r.conflicts,
@@ -129,12 +163,46 @@ pub(crate) fn sync_folder_now(
     };
     match sync(&state, &folder, accept_older, Outgoing::write) {
         Ok(report) => Ok(SyncResultDto::from_report(report)),
-        Err(SyncError::RollbackDetected { .. }) => Ok(SyncResultDto {
-            older: true,
-            ..SyncResultDto::from_report(SyncReport::default())
-        }),
-        Err(e) => Err(e.to_string()),
+        Err(e) => SyncResultDto::question(e).map_err(|e| e.to_string()),
     }
+}
+
+fn other(e: impl Into<String>) -> SyncError {
+    SyncError::Io(std::io::Error::other(e.into()))
+}
+
+pub(crate) fn not_open() -> String {
+    "vault is locked".to_owned()
+}
+
+pub(crate) fn open_vault_id(state: &AppState) -> Result<VaultId, String> {
+    let guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    Ok(guard.as_ref().ok_or_else(not_open)?.info.id)
+}
+
+/// Settle what was read with the open vault, and read the vault's items again. The second result
+/// says whether that worked: the items have changed here in any case.
+pub(crate) fn settle(
+    state: &AppState,
+    vault_id: VaultId,
+    contents: FolderContents,
+    accept_older: bool,
+) -> Result<(Outgoing, Result<(), SyncError>), SyncError> {
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| other("state lock poisoned"))?;
+    let active = guard
+        .as_mut()
+        .filter(|a| a.info.id == vault_id)
+        .ok_or_else(|| other(not_open()))?;
+    let store = state.open_store().map_err(other)?;
+    let outgoing = merge_folder(&store, &active.unlocked, contents, accept_older)?;
+    let reloaded = reload(&store, active).map_err(other);
+    Ok((outgoing, reloaded))
 }
 
 /// The folder may be on a slow or broken drive, so it is read and written without holding the
@@ -145,36 +213,11 @@ fn sync(
     accept_older: bool,
     write: impl FnOnce(&Outgoing) -> Result<(), SyncError>,
 ) -> Result<SyncReport, SyncError> {
-    let other = |e: &str| SyncError::Io(std::io::Error::other(e.to_owned()));
-    let vault_id = {
-        let guard = state
-            .active
-            .lock()
-            .map_err(|_| other("state lock poisoned"))?;
-        guard
-            .as_ref()
-            .ok_or_else(|| other("vault is locked"))?
-            .info
-            .id
-    };
+    let vault_id = open_vault_id(state).map_err(other)?;
     let contents = read_folder(folder, vault_id)?;
-    let (outgoing, reloaded) = {
-        let mut guard = state
-            .active
-            .lock()
-            .map_err(|_| other("state lock poisoned"))?;
-        let active = guard
-            .as_mut()
-            .filter(|a| a.info.id == vault_id)
-            .ok_or_else(|| other("vault is locked"))?;
-        let store = state.open_store().map_err(|e| other(&e))?;
-        let outgoing = merge_folder(&store, &active.unlocked, contents, accept_older)?;
-        // The items have changed here, whether the folder can be written or not.
-        let reloaded = reload(&store, active).map_err(|e| other(&e));
-        (outgoing, reloaded)
-    };
+    let (outgoing, reloaded) = settle(state, vault_id, contents, accept_older)?;
     let written = reloaded.and_then(|()| write(&outgoing));
-    let store = state.open_store().map_err(|e| other(&e))?;
+    let store = state.open_store().map_err(other)?;
     outgoing.finish(&store, written)
 }
 
@@ -184,18 +227,21 @@ pub(crate) struct FolderVaultDto {
     name: String,
 }
 
+impl From<&VaultInfo> for FolderVaultDto {
+    fn from(v: &VaultInfo) -> Self {
+        Self {
+            id: v.id.to_string(),
+            name: v.name.to_string(),
+        }
+    }
+}
+
 /// Vaults another computer put in a sync folder.
 #[tauri::command(async)]
 pub(crate) fn sync_folder_vaults(folder_path: String) -> Result<Vec<FolderVaultDto>, String> {
     let folder = self::folder_path(&folder_path)?;
     let found = vaults_in_folder(&folder).map_err(|e| e.to_string())?;
-    Ok(found
-        .into_iter()
-        .map(|v| FolderVaultDto {
-            id: v.id.to_string(),
-            name: v.name.to_string(),
-        })
-        .collect())
+    Ok(found.iter().map(FolderVaultDto::from).collect())
 }
 
 /// Open one of them here. Only on a computer without a vault.

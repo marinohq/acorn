@@ -394,6 +394,67 @@ impl SftpClient {
         Ok(sent)
     }
 
+    /// Whether `path` is a real folder. `false` only if nothing is there.
+    ///
+    /// # Errors
+    /// [`SftpError::Protocol`] if something else has the name, a link included, or if the server
+    /// doesn't say.
+    pub async fn is_folder(&self, path: &str) -> Result<bool, SftpError> {
+        match self.inner.symlink_metadata(path).await {
+            Ok(meta) if meta.is_dir() => Ok(true),
+            Ok(_) => Err(SftpError::Protocol(format!("{path} is not a folder"))),
+            Err(ClientError::Status(s)) if s.status_code == StatusCode::NoSuchFile => Ok(false),
+            Err(e) => Err(protocol(e)),
+        }
+    }
+
+    /// Make a folder that only this user can open. The folder above it has to be there.
+    ///
+    /// # Errors
+    /// [`SftpError::Protocol`] if the server refuses.
+    pub async fn make_private_folder(&self, path: &str) -> Result<(), SftpError> {
+        self.mkdir(path).await?;
+        self.chmod(path, 0o700).await
+    }
+
+    /// Everything in a small file.
+    ///
+    /// # Errors
+    /// [`SftpError::TooLarge`] for more than `max` bytes, whatever size the server names.
+    pub async fn read_small(&self, path: &str, max: u64) -> Result<Vec<u8>, SftpError> {
+        let file = self.inner.open(path).await.map_err(protocol)?;
+        let mut bytes = Vec::new();
+        file.take(max.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .await?;
+        if bytes.len() as u64 > max {
+            return Err(SftpError::TooLarge);
+        }
+        Ok(bytes)
+    }
+
+    /// Put `bytes` at `folder/name`, at once: nobody ever sees half of it. Only this user can
+    /// read the file.
+    ///
+    /// # Errors
+    /// As [`SftpClient::put_new`] and [`SftpClient::upload_file`].
+    pub async fn replace_small(
+        &self,
+        folder: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<(), SftpError> {
+        let part = format!("{name}.{}.tmp", uuid::Uuid::now_v7().simple());
+        let part = self.put_new(folder, &part, bytes).await?;
+        let path = format!("{}/{name}", folder.trim_end_matches('/'));
+        let done = self.put_in_place(&part, &path, bytes.len() as u64).await;
+        if done.is_err() {
+            // Unlike a user's file, this one can be made again at any time.
+            let _ = self.remove_file(&part).await;
+        }
+        done
+    }
+
     /// Put `bytes` into a new file in `folder` that only this user can read, and return its path.
     /// Nothing is ever replaced: a taken name gets a number, as in `notes (2).txt`.
     ///

@@ -164,7 +164,7 @@ secrets() {
 lint_extra() {
   echo "==> hadolint"
   $ENGINE run --rm -v "$ROOT:/repo:ro,z" -w /repo "$HADOLINT_IMG" \
-    hadolint tools/container/Containerfile tools/harness/Containerfile
+    hadolint tools/container/Containerfile tools/harness/Containerfile selfhost/Containerfile
   echo "==> actionlint"
   $ENGINE run --rm -v "$ROOT:/repo:ro,z" -w /repo "$ACTIONLINT_IMG" -color
   echo "==> markdownlint"

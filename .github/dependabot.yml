@@ -35,7 +35,7 @@ updates:
       actions:
         patterns: ["*"]
   - package-ecosystem: docker
-    directories: [/tools/container, /tools/harness]
+    directories: [/tools/container, /tools/harness, /selfhost]
     schedule:
       interval: monthly
     rebase-strategy: disabled
