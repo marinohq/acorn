@@ -619,6 +619,52 @@ class Journeys:
         finally:
             other.terminate()
 
+    def a_picture_is_pasted_as_a_path(self):
+        """Its bytes land in /tmp on the server, private, and only the path is typed."""
+        a = self.app
+        if not shutil.which("xclip") or "DISPLAY" not in a.env:
+            print("SKIP pasting a picture: needs xclip")
+            return
+        picture = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        )
+        a.terminal_has_keyboard()
+        a.keys("ls -l ")
+        copy = ["xclip", "-quiet", "-selection", "clipboard", "-t", "image/png"]
+        other = subprocess.Popen(copy, env=a.env, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            other.stdin.write(picture)
+            other.stdin.close()
+            time.sleep(0.5)
+            a.chord(CTRL, SHIFT, "v")
+            path = wait_for("the picture", lambda: self.pw.sh("ls /tmp/pasted-*.png 2>/dev/null"))
+            time.sleep(0.5)
+            a.keys("> /tmp/listed" + ENTER)
+            got = wait_for("the typed path", lambda: self.pw.sh("cat /tmp/listed 2>/dev/null"))
+            assert got.startswith("-rw-------") and got.endswith(path), got
+            # The very bytes that were copied.
+            assert base64.b64decode(self.pw.sh(f"base64 {path}")) == picture
+        finally:
+            other.terminate()
+
+    def a_dropped_file_lands_where_the_shell_is(self):
+        """The drop itself is made up: a real one needs a second program to drag from."""
+        a = self.app
+        self.pw.sh("mkdir -p '/tmp/drop here' && chmod 777 '/tmp/drop here'")
+        a.terminal_has_keyboard()
+        a.keys("cd '/tmp/drop here'; printf '\\033]7;file://box/tmp/drop%%20here\\a'" + ENTER)
+        time.sleep(0.5)
+        a.keys("cat ")
+        a.js("""const d = new DataTransfer();
+            d.items.add(new File(["from here"], "note.txt"));
+            document.querySelector(".terminal-host").dispatchEvent(
+              new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: d }));""")
+        wait_for("the file", lambda: self.pw.sh("cat '/tmp/drop here/note.txt' 2>/dev/null"))
+        time.sleep(0.5)
+        a.keys("> /tmp/dropped; cd" + ENTER)
+        got = wait_for("the typed path", lambda: self.pw.sh("cat /tmp/dropped 2>/dev/null"))
+        assert got == "from here", got
+
     def quick_connect_with_two_factor(self):
         a = self.app
         a.nav("Hosts")
@@ -1375,6 +1421,8 @@ class Journeys:
         a_reconnected_session_can_end_again,
         typing_never_reaches_a_hidden_session,
         text_from_another_program_is_pasted,
+        a_picture_is_pasted_as_a_path,
+        a_dropped_file_lands_where_the_shell_is,
         quick_connect_with_two_factor,
         typing_shows_at_once_on_a_slow_connection,
         imported_proxy_jump_and_key_file,

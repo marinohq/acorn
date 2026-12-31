@@ -4,8 +4,10 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use core_sftp::{SftpError, TransferDirection, TransferJob, TransferQueue};
+use core_ssh::shell_quote;
 use serde::Serialize;
 use tauri::State;
+use tauri::ipc::{InvokeBody, Request};
 use uuid::Uuid;
 
 use crate::m2_m5::open_sftp_for_session;
@@ -116,6 +118,68 @@ pub(crate) async fn sftp_transfer(
     finish(&queue, id, result)
 }
 
+/// As much as the page may hand over at once. It passes through memory several times.
+const MAX_PUT_BYTES: usize = 32 * 1024 * 1024;
+
+/// Put a file that was pasted or dropped into a terminal on its server, under a name that is free
+/// there. The content is the body of the request; session, folder and name are in its headers.
+/// Returns the path as a shell reads it.
+#[tauri::command]
+pub(crate) async fn files_put(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<String, String> {
+    let header = |name: &str| {
+        let value = request.headers().get(name)?.to_str().ok()?;
+        percent_decode(value)
+    };
+    let missing = || "the page sent an incomplete request".to_owned();
+    let session = header("session").ok_or_else(missing)?;
+    let folder = header("folder").ok_or_else(missing)?;
+    let name = header("name").ok_or_else(missing)?;
+    let bytes = match request.body() {
+        InvokeBody::Raw(bytes) => bytes.clone(),
+        // Tauri's fallback transport can only carry JSON.
+        InvokeBody::Json(v) => serde_json::from_value(v.clone()).map_err(|e| e.to_string())?,
+    };
+    if bytes.len() > MAX_PUT_BYTES {
+        return Err("That file is too large to drop here. Copy it on the Files page.".to_owned());
+    }
+    let sftp = open_sftp_for_session(&state, &session).await?;
+    let put = sftp.put_new(&folder, &name, &bytes).await;
+    let _ = sftp.close().await;
+    as_word(&put.map_err(|e| e.to_string())?)
+}
+
+/// Headers carry ASCII only, so the page encodes what goes into them.
+fn percent_decode(text: &str) -> Option<String> {
+    let mut bytes = text.bytes();
+    let mut out = Vec::with_capacity(text.len());
+    while let Some(b) = bytes.next() {
+        if b != b'%' {
+            out.push(b);
+            continue;
+        }
+        let digit = |b: Option<u8>| char::from(b?).to_digit(16);
+        out.push(u8::try_from(digit(bytes.next())? * 16 + digit(bytes.next())?).ok()?);
+    }
+    String::from_utf8(out).ok()
+}
+
+/// A path as one word for the shell, in quotes only if it needs them. The server names the folder,
+/// and the word is typed into a terminal, where a control character is a key.
+fn as_word(path: &str) -> Result<String, String> {
+    if path.chars().any(char::is_control) {
+        return Err("The file is on the server, in a folder whose name can't be typed.".to_owned());
+    }
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"/._-+=:,@".contains(&b);
+    Ok(if path.bytes().all(plain) {
+        path.to_owned()
+    } else {
+        shell_quote(path)
+    })
+}
+
 /// Copy a file or folder from one connected server to another.
 #[tauri::command]
 pub(crate) async fn sftp_copy_between(
@@ -186,6 +250,26 @@ pub(crate) async fn sftp_cancel(state: State<'_, AppState>, id: String) -> Resul
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_path_is_one_word_for_the_shell() {
+        let word = |path| as_word(path).unwrap();
+        assert_eq!(word("/tmp/pasted-1.png"), "/tmp/pasted-1.png");
+        assert_eq!(word("/srv/my app"), "'/srv/my app'");
+        assert_eq!(word("/srv/$(reboot)"), "'/srv/$(reboot)'");
+        assert_eq!(word("/srv/~x;ls"), "'/srv/~x;ls'");
+        for bad in ["/srv/a\nreboot\n", "/srv/\u{3}", "/srv/\u{1b}[201~"] {
+            assert!(as_word(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn what_the_page_encoded_is_read_back() {
+        assert_eq!(percent_decode("a%20b%C3%A9.png").unwrap(), "a b\u{e9}.png");
+        for bad in ["%", "%2", "%zz", "%ff"] {
+            assert_eq!(percent_decode(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn local_listing_has_folders_sizes_and_a_way_up() {
