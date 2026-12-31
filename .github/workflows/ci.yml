@@ -5,6 +5,16 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      system:
+        description: "Run everything, or only the unit tests of one system"
+        type: choice
+        options: [all, windows, macos]
+        default: all
+      installers:
+        description: "Also build the installers"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,6 +25,7 @@ concurrency:
 
 jobs:
   ci:
+    if: inputs.system != 'windows' && inputs.system != 'macos'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -28,6 +39,7 @@ jobs:
 
   # The dev container has no Node toolchain, so the desktop frontend gets its own job.
   desktop-frontend:
+    if: inputs.system != 'windows' && inputs.system != 'macos'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -59,11 +71,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A private repository has few free minutes, and macOS costs ten times as many. So Dependabot's pull
-        # requests run on Linux only until Acorn is public; main always runs on all three.
+        # A private repository has 2,000 free minutes a month, and macOS costs ten times as many. Until
+        # Acorn is public, all three run only when started by hand: `gh workflow run ci.yml --ref <branch> -f system=windows`.
+        # Do that before a release, and after merging changes to code that depends on the system.
         include: >-
-          ${{ fromJSON(github.event.repository.private && github.event.pull_request.user.login == 'dependabot[bot]'
+          ${{ fromJSON(github.event.repository.private && github.event_name != 'workflow_dispatch'
           && '[{"name":"linux","os":"ubuntu-latest"}]'
+          || inputs.system == 'windows' && '[{"name":"windows","os":"windows-latest"}]'
+          || inputs.system == 'macos' && '[{"name":"macos","os":"macos-latest"}]'
           || '[{"name":"linux","os":"ubuntu-latest"},{"name":"macos","os":"macos-latest"},{"name":"windows","os":"windows-latest"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -105,6 +120,7 @@ jobs:
 
   # The real app, driven through WebKitWebDriver against real OpenSSH containers.
   desktop-e2e:
+    if: inputs.system != 'windows' && inputs.system != 'macos'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -134,7 +150,8 @@ jobs:
   # Smoke-build real installers on push to main and manual dispatches (PRs stay fast).
   package-verify:
     name: package verify (${{ matrix.name }})
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # By hand only while private, for the same reason as above.
+    if: inputs.installers || (github.event_name == 'push' && !github.event.repository.private)
     strategy:
       fail-fast: false
       matrix:

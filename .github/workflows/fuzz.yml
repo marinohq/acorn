@@ -20,6 +20,8 @@ concurrency:
 
 jobs:
   fuzz:
+    # A private repository has few free minutes. Until Acorn is public, start this by hand.
+    if: github.event_name != 'schedule' || !github.event.repository.private
     name: fuzz (${{ matrix.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 30

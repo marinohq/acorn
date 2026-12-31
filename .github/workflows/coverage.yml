@@ -15,6 +15,8 @@ concurrency:
 
 jobs:
   lines:
+    # A private repository has few free minutes. Until Acorn is public, start this by hand.
+    if: github.event_name != 'schedule' || !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -26,6 +28,8 @@ jobs:
       - run: ./dev coverage
 
   mutants:
+    # A private repository has few free minutes. Until Acorn is public, start this by hand.
+    if: github.event_name != 'schedule' || !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
