@@ -4049,6 +4049,10 @@ svg {
   pointer-events: none;
   transition: opacity var(--dur) var(--ease);
 }
+.terminal-host.is-drop-target {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .file-pane.is-drop-target {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);

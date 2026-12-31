@@ -1462,6 +1462,7 @@ function AppShell({ client }: { client: BackendClient }) {
 
   const handleRecord = useMemo(() => client.startRecording?.bind(client), [client]);
   const readClipboard = useMemo(() => client.clipboardText?.bind(client), [client]);
+  const readPicture = useMemo(() => client.clipboardPicture?.bind(client), [client]);
 
   const handleAck = useCallback(
     (sessionId: string, bytes: number) => {
@@ -1508,6 +1509,14 @@ function AppShell({ client }: { client: BackendClient }) {
   const handleCommandDone = useCallback(
     (id: string, done: CommandDone) => commandDoneRef.current(id, done),
     [],
+  );
+
+  const putFile = useCallback(
+    async (tab: SessionTabState, folder: string, name: string, bytes: Uint8Array) => {
+      if (!client.putFile) throw new Error("This can't be sent.");
+      return client.putFile(tab.sessionId, folder, name, bytes);
+    },
+    [client],
   );
 
   /** Titles the shells sent and the page doesn't show yet. */
@@ -2551,12 +2560,14 @@ function AppShell({ client }: { client: BackendClient }) {
                               onStopReconnect={stopReconnect}
                               onRecord={handleRecord}
                               readClipboard={readClipboard}
+                              readPicture={readPicture}
                               onClose={closeTab}
                               onFocus={handleFocusPane}
                               onBell={handleBell}
                               onTitle={handleTitle}
                               onCommandDone={handleCommandDone}
                               onFolder={handleFolder}
+                              onPutFile={client.putFile ? putFile : undefined}
                               onNotify={notify}
                               onToggleTools={
                                 client.runExtension

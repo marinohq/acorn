@@ -61,6 +61,7 @@ import { QuickEcho } from "../lib/quickEcho";
 import { quietStyles } from "../lib/quietStyles";
 import { type ReconnectState, reconnectReset } from "../lib/reconnect";
 import { Recorder, type RecordingFile } from "../lib/recorder";
+import { type PutFile, pictureName, sendFiles, sendPicture } from "../lib/sendFiles";
 import { ShellFolder } from "../lib/shellFolder";
 import { ShellMarks } from "../lib/shellMarks";
 import { isMac, matchShortcut, shortcutLabel } from "../lib/shortcuts";
@@ -145,6 +146,8 @@ interface Props {
   /** Creates the file for a recording. Without it there is no record button. */
   /** What was copied, also by other programs. Null: ask the browser. */
   readClipboard?: () => Promise<string | null>;
+  /** The copied picture as PNG, where a paste doesn't bring it along. */
+  readPicture?: () => Promise<Uint8Array<ArrayBuffer> | null>;
   onRecord?: (title: string) => Promise<RecordingFile>;
   onClose: (tab: SessionTabState) => void;
   onFocus: (tabId: string) => void;
@@ -153,6 +156,8 @@ interface Props {
   onCommandDone?: (tabId: string, done: CommandDone) => void;
   /** The shell went to another folder. */
   onFolder?: (tabId: string, path: string) => void;
+  /** Puts a file on the server of this session. Without it, only text can be pasted. */
+  onPutFile?: (tab: SessionTabState, ...file: Parameters<PutFile>) => Promise<string>;
   onOpenSftp?: (tab: SessionTabState) => void;
   onToggleTools?: (tab: SessionTabState) => void;
   toolsOpen?: boolean;
@@ -414,12 +419,14 @@ export function TerminalTab({
   onStopReconnect,
   onRecord,
   readClipboard,
+  readPicture,
   onClose,
   onFocus,
   onBell,
   onCommandDone,
   onTitle,
   onFolder,
+  onPutFile,
   onOpenSftp,
   onToggleTools,
   toolsOpen,
@@ -469,6 +476,9 @@ export function TerminalTab({
     onCommandDone,
     onTitle,
     onFolder,
+    onPutFile,
+    readPicture,
+    onNotify,
     onFocus,
   };
   const live = useRef(props);
@@ -481,6 +491,7 @@ export function TerminalTab({
   const suggestRef = useRef<Suggestions | null>(null);
   const quickRef = useRef<QuickEcho | null>(null);
   const [hasMarks, setHasMarks] = useState(false);
+  const pasteCopiedRef = useRef<(() => Promise<void>) | null>(null);
   /** Where the link under the pointer really goes. */
   const [link, setLink] = useState<{ text: string; does: string } | null>(null);
   const endedAt = useRef(0);
@@ -720,9 +731,11 @@ export function TerminalTab({
       recorderRef.current?.resize(cols, rows);
     });
     const bellSub = term.onBell(() => live.current.onBell(live.current.tab.id));
-    const folder = new ShellFolder(term, (path) =>
-      live.current.onFolder?.(live.current.tab.id, path),
-    );
+    let shellAt = ".";
+    const folder = new ShellFolder(term, (path) => {
+      shellAt = path;
+      live.current.onFolder?.(live.current.tab.id, path);
+    });
     const titleSub = term.onTitleChange((t) => live.current.onTitle(live.current.tab.id, t));
 
     // Before the terminal opens, or it is drawn without the chip first. That way measures one
@@ -774,11 +787,66 @@ export function TerminalTab({
       recorderRef.current?.output(bytes);
     });
 
+    /** Send files, and type where they are now. Enter is left to the user. */
+    const typePaths = async (send: (put: PutFile) => Promise<string>) => {
+      const { tab, onPutFile, onNotify } = live.current;
+      if (!onPutFile || tab.disconnectedReason) return;
+      onNotify?.("Sending to the server");
+      try {
+        const paths = await send((...file) => onPutFile(tab, ...file));
+        // Closed or connected anew meanwhile.
+        if (termRef.current === term && live.current.tab.sessionId === tab.sessionId)
+          term.paste(`${paths} `);
+      } catch (err) {
+        onNotify?.(errorText(err), "error");
+      }
+    };
+    /** Where a paste says nothing about a picture, the backend looks. */
+    const pasteCopied = async () => {
+      if (!live.current.onPutFile) return;
+      const png = await live.current.readPicture?.().catch(() => null);
+      if (!png) return;
+      const picture = new File([png], "", { type: "image/png" });
+      await typePaths((put) => sendPicture(picture, put));
+    };
+    pasteCopiedRef.current = pasteCopied;
+    let middleAt = Number.NEGATIVE_INFINITY;
+    const hasFiles = (e: DragEvent) =>
+      !!live.current.onPutFile && !!e.dataTransfer?.types.includes("Files");
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      el.classList.add("is-drop-target");
+    };
+    const onDragLeave = () => el.classList.remove("is-drop-target");
+    const onDrop = (e: DragEvent) => {
+      onDragLeave();
+      if (!hasFiles(e)) return;
+      // Otherwise the web view opens the file in place of the app.
+      e.preventDefault();
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (files.length) void typePaths((put) => sendFiles(files, shellAt, put));
+      term.focus();
+    };
+    el.addEventListener("dragover", onDragOver);
+    el.addEventListener("dragleave", onDragLeave);
+    el.addEventListener("drop", onDrop);
+
     // Paste guard on the DOM paste event, so Ctrl+Shift+V / ⌘V / middle-click are covered too.
     const onPaste = (e: Event) => {
       const ce = e as ClipboardEvent;
       const text = ce.clipboardData?.getData("text/plain") ?? "";
-      if (!text) return;
+      if (!text) {
+        // Office programs copy a picture of the text as well. Then the text is meant.
+        const picture = [...(ce.clipboardData?.files ?? [])].find((f) => pictureName(f.type));
+        // The middle button pastes what is selected, not what was copied.
+        if (performance.now() - middleAt < 1000) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (picture) void typePaths((put) => sendPicture(picture, put));
+        else void pasteCopied();
+        return;
+      }
       // Never left to xterm.js, which sends everything as it is.
       e.preventDefault();
       e.stopPropagation();
@@ -799,7 +867,8 @@ export function TerminalTab({
       wheel = 0;
     };
     el.addEventListener("wheel", onWheel, { capture: true, passive: false });
-    const onPointerDown = () => {
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button === 1) middleAt = performance.now();
       live.current.onFocus(live.current.tab.id);
       // While matches are marked, new output selects the current one again, and would take away
       // what is being selected by hand. The next Enter in the find bar marks them again.
@@ -844,6 +913,9 @@ export function TerminalTab({
       ro?.disconnect();
       window.removeEventListener("resize", refit);
       el.removeEventListener("paste", onPaste, true);
+      el.removeEventListener("dragover", onDragOver);
+      el.removeEventListener("dragleave", onDragLeave);
+      el.removeEventListener("drop", onDrop);
       stopInputMethod();
       el.removeEventListener("pointerdown", onPointerDown);
       el.removeEventListener("wheel", onWheel, { capture: true });
@@ -1133,7 +1205,7 @@ export function TerminalTab({
     }
     // Enter belongs to the shell again, not to the button that was clicked.
     termRef.current?.focus();
-    if (!text) return;
+    if (!text) return void pasteCopiedRef.current?.();
     if (needsPasteConfirm(text)) setPendingPaste(cleanPaste(text));
     else sendPaste(text);
   }

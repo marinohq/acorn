@@ -134,6 +134,11 @@ export interface BackendClient {
   sftpRename?(sessionId: string, from: string, to: string): Promise<void>;
   sftpDelete?(sessionId: string, path: string, isDir: boolean): Promise<void>;
   /** Copies a file or a whole folder. A failed copy resolves with `state: "failed"`. */
+  /**
+   * Put a file under a free name into a folder of the server. The path comes back as the shell
+   * reads it, in quotes if it needs them.
+   */
+  putFile?(sessionId: string, folder: string, name: string, bytes: Uint8Array): Promise<string>;
   sftpTransfer?(
     sessionId: string,
     direction: "upload" | "download",
@@ -168,6 +173,8 @@ export interface BackendClient {
   openLink?(url: string): Promise<void>;
   /** What was copied, by any program. Null where the page can read it by itself. */
   clipboardText?(): Promise<string | null>;
+  /** The copied picture as PNG, where the page is not told about it. */
+  clipboardPicture?(): Promise<Uint8Array<ArrayBuffer> | null>;
   detectTerminals?(): Promise<DetectedBackend[]>;
   systemFonts?(): Promise<SystemFont[]>;
   /** Whether there is a graphics chip to draw with. */
@@ -454,6 +461,16 @@ class TauriBackendClient implements BackendClient {
     return invoke("sftp_delete", { sessionId, path, isDir });
   }
 
+  putFile(sessionId: string, folder: string, name: string, bytes: Uint8Array): Promise<string> {
+    // Headers carry ASCII only.
+    const headers = {
+      session: sessionId,
+      folder: encodeURIComponent(folder),
+      name: encodeURIComponent(name),
+    };
+    return invoke("files_put", bytes, { headers });
+  }
+
   sftpTransfer(
     sessionId: string,
     direction: "upload" | "download",
@@ -514,6 +531,10 @@ class TauriBackendClient implements BackendClient {
 
   clipboardText(): Promise<string | null> {
     return invoke("clipboard_text");
+  }
+  async clipboardPicture(): Promise<Uint8Array<ArrayBuffer> | null> {
+    const png = new Uint8Array(await invoke<ArrayBuffer>("clipboard_picture"));
+    return png.length ? png : null;
   }
   openLink(url: string): Promise<void> {
     return invoke("link_open", { url });

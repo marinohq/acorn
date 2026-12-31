@@ -261,6 +261,10 @@ impl Handler for Server {
         Ok(Attrs { id, attrs })
     }
 
+    async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, StatusCode> {
+        self.stat(id, path).await
+    }
+
     async fn fstat(&mut self, id: u32, handle: SftpHandle) -> Result<Attrs, StatusCode> {
         let attrs = self.look(&path_of(&handle))?;
         Ok(Attrs { id, attrs })
@@ -387,6 +391,48 @@ fn content(disk: &Mutex<Disk>) -> Vec<(String, String, u32, u32)> {
 
 fn only(text: &str, mode: u32, uid: u32) -> Vec<(String, String, u32, u32)> {
     vec![(FILE.to_owned(), text.to_owned(), mode, uid)]
+}
+
+#[tokio::test]
+async fn a_new_file_takes_a_free_name_and_is_private() {
+    let (sftp, disk) = connect(Disk {
+        room: 1_000,
+        ..Disk::default()
+    })
+    .await;
+    let put = |name: &'static str, text: &'static str| sftp.put_new("/tmp/", name, text.as_bytes());
+    assert_eq!(put("a.png", "one").await.unwrap(), "/tmp/a.png");
+    assert_eq!(put("a.png", "two").await.unwrap(), "/tmp/a (2).png");
+    assert_eq!(put("a.png", "three").await.unwrap(), "/tmp/a (3).png");
+    assert_eq!(put(".env", "x").await.unwrap(), "/tmp/.env");
+    assert_eq!(put(".env", "y").await.unwrap(), "/tmp/.env (2)");
+    let all = content(&disk);
+    let of = |path: &str| all.iter().find(|f| f.0 == path).unwrap().1.clone();
+    assert_eq!(
+        (of("/tmp/a.png"), of("/tmp/a (2).png")),
+        ("one".into(), "two".into())
+    );
+    assert!(all.iter().all(|f| f.2 == 0o600), "{all:?}");
+
+    for bad in ["", "..", "../x", "a/b", "a\u{1b}[2J", "a\nb"] {
+        let refused = sftp.put_new("/tmp", bad, b"x").await;
+        assert!(matches!(refused, Err(SftpError::BadName(_))), "{bad:?}");
+    }
+    // The disk is full: half a file is no file.
+    let big = vec![b'x'; 5_000];
+    assert!(sftp.put_new("/tmp", "big", &big).await.is_err());
+    assert_eq!(content(&disk).len(), 5);
+}
+
+#[tokio::test]
+async fn a_folder_that_takes_no_files_is_not_tried_again_and_again() {
+    let (sftp, _) = connect(Disk {
+        closed_folder: true,
+        ..Disk::default()
+    })
+    .await;
+    let refused = sftp.put_new("/etc", "a.png", b"x").await;
+    assert!(matches!(refused, Err(SftpError::Protocol(_))));
 }
 
 /// Review R6.

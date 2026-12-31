@@ -111,6 +111,25 @@ async fn sftp_roundtrip_against_openssh_harness() {
 
     sftp.remove_file(&renamed).await.expect("remove_file");
 
+    // OpenSSH answers a taken name with a bare "failure".
+    let mut put = Vec::new();
+    for text in ["one", "two"] {
+        let path = sftp.put_new(&test_dir, "note.txt", text.as_bytes()).await;
+        put.push(path.expect("put_new"));
+    }
+    assert_eq!(
+        put,
+        [
+            format!("{test_dir}/note.txt"),
+            format!("{test_dir}/note (2).txt")
+        ]
+    );
+    for entry in sftp.list_dir(&test_dir).await.expect("list_dir") {
+        assert_eq!(entry.permissions & 0o777, 0o600, "{}", entry.name);
+        sftp.remove_file(&entry.path).await.expect("remove_file");
+    }
+    assert!(sftp.put_new("/proc", "note.txt", b"x").await.is_err());
+
     // A folder goes up and comes back whole, and going up twice is not an error.
     let tree = tmp.path().join("tree");
     std::fs::create_dir_all(tree.join("a/b")).unwrap();

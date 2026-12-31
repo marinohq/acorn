@@ -522,6 +522,41 @@ pub(crate) fn current_status(state: &AppState) -> Result<VaultStatusDto, String>
     }
 }
 
+/// The copied picture as PNG, or nothing. `WebKit` tells a page neither the picture nor that there
+/// is one. Elsewhere the page gets it with the paste.
+#[tauri::command]
+async fn clipboard_picture(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<tauri::ipc::Response, String> {
+    remote::must_be_open(&state)?;
+    #[cfg(target_os = "linux")]
+    let png = {
+        let (send, png) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).request_contents(
+                &gtk::gdk::Atom::intern("image/png"),
+                move |_, content| {
+                    let _ = send.send(content.data());
+                },
+            );
+        })
+        .map_err(|e| e.to_string())?;
+        // The program that copied it may hang, and it is the one that answers.
+        tokio::time::timeout(std::time::Duration::from_secs(5), png)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or("the program that copied it doesn't answer")?
+    };
+    #[cfg(not(target_os = "linux"))]
+    let png = {
+        let _ = app;
+        Vec::new()
+    };
+    Ok(tauri::ipc::Response::new(png))
+}
+
 /// What the Paste button pastes. `WebKit` refuses the page text that another program copied, or
 /// hands over an empty one. `None` where the page can read it by itself.
 #[tauri::command]
@@ -1645,6 +1680,7 @@ pub fn run() {
             looks::looks_fetch,
             link_open,
             clipboard_text,
+            clipboard_picture,
             known_hosts_list,
             known_hosts_trust,
             known_hosts_remove,
@@ -1676,6 +1712,7 @@ pub fn run() {
             m2_m5::sftp_mkdir,
             m2_m5::sftp_rename,
             m2_m5::sftp_delete,
+            files::files_put,
             files::local_list_dir,
             files::sftp_transfer,
             files::sftp_copy_between,

@@ -394,6 +394,56 @@ impl SftpClient {
         Ok(sent)
     }
 
+    /// Put `bytes` into a new file in `folder` that only this user can read, and return its path.
+    /// Nothing is ever replaced: a taken name gets a number, as in `notes (2).txt`.
+    ///
+    /// # Errors
+    /// Returns [`SftpError::BadName`] for a name that isn't one plain file name, or
+    /// [`SftpError::Protocol`] if the server doesn't take the file.
+    pub async fn put_new(
+        &self,
+        folder: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<String, SftpError> {
+        if !is_plain_name(name) || name.chars().any(char::is_control) {
+            return Err(SftpError::BadName(name.to_owned()));
+        }
+        let folder = self.canonicalize(folder).await?;
+        let make = OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE;
+        let mut n = 1;
+        let (path, mut file) = loop {
+            let path = format!("{}/{}", folder.trim_end_matches('/'), numbered(name, n));
+            match self.open_with_mode(&path, make, Some(0o600)).await {
+                Ok(file) => break (path, file),
+                // Servers say no more than "failure" when the name is taken.
+                Err(e) if is_refusal(&e) && n < MAX_SAME_NAME => {
+                    if !self.is_there(&path).await {
+                        return Err(protocol(e));
+                    }
+                    n += 1;
+                }
+                Err(e) => return Err(protocol(e)),
+            }
+        };
+        let written = async {
+            file.write_all(bytes).await?;
+            file.flush().await?;
+            file.shutdown().await
+        }
+        .await;
+        if let Err(e) = written {
+            let _ = self.remove_file(&path).await;
+            return Err(e.into());
+        }
+        Ok(path)
+    }
+
+    /// Also true for a link that leads nowhere, which takes the name as well.
+    async fn is_there(&self, path: &str) -> bool {
+        self.inner.symlink_metadata(path).await.is_ok()
+    }
+
     async fn open_with_mode(
         &self,
         path: &str,
@@ -887,6 +937,20 @@ impl SftpClient {
             .close()
             .await
             .map_err(|e| SftpError::Protocol(e.to_string()))
+    }
+}
+
+/// More files of one name than this are a mistake.
+const MAX_SAME_NAME: u32 = 100;
+
+/// `notes.txt`, `notes (2).txt`, `notes (3).txt` and so on.
+fn numbered(name: &str, n: u32) -> String {
+    if n < 2 {
+        return name.to_owned();
+    }
+    match name.rsplit_once('.') {
+        Some((stem, end)) if !stem.is_empty() => format!("{stem} ({n}).{end}"),
+        _ => format!("{name} ({n})"),
     }
 }
 
