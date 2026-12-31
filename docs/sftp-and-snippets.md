@@ -1,14 +1,28 @@
-# SFTP Browser & Snippets
+# Files and snippets
 
 ## Files
 
-The Files page shows this computer on the left and a connected server on the right. It uses the open SSH connection, so there is no second login.
+The Files page shows this computer on the left and a connected server on the right. It uses the open SSH connection, so there is no second login. It works over SFTP, the file part of SSH.
+
+![This computer and a server side by side, with a list of transfers](assets/sftp.webp)
 
 1. Connect to a host, then open **Files**.
-2. Drag files or folders from one side to the other, or select them and click **Upload** or **Download**. Folders are copied whole; symbolic links inside them are skipped.
-3. Follow progress at the bottom of the page, or cancel a transfer there.
+2. Drag files or folders from one side to the other, or select them and click **Upload** or **Download**. A double-click on a file copies it too. Folders are copied whole; symbolic links inside them are skipped.
+3. Follow the speed and the time left at the bottom of the page, or cancel a transfer there.
 
-Acorn asks before it replaces anything. Hidden files are listed after you click **Show hidden**.
+Acorn asks before it replaces anything.
+
+### Find your way
+
+- Click a column to sort by name, size or last change.
+- Type while a row is selected to jump to a name. `Backspace` goes to the folder above.
+- **Find here** filters the folder you see.
+- Hidden files are left out. The button below the list counts them and shows them, for example **Show 4 hidden**.
+- On the server you can make a **New folder**, rename, and delete. A folder has to be empty before you can delete it.
+
+### Beside the terminal
+
+Files can stand next to the terminal instead of on their own page. **Follow the terminal** keeps them in the folder your shell is in. The shell has to report its folder: Fish does, and so does bash on Debian and Ubuntu.
 
 ### From one server to another
 
@@ -18,22 +32,50 @@ Connect to both, open **Files**, and choose the second server at the top of the 
 
 Point at a file on the server and click the pen. It opens in the text editor of this computer, and every save sends it back. If the file changed on the server meanwhile, your version is not sent and Acorn says so.
 
-Work that never reached the server, for example because the connection ended first, is kept on this computer in the folder `edits` next to your vault. The message says where. These copies are not encrypted, so delete them when you no longer need them.
-
 The copy lives in a private temporary folder and is deleted when the connection ends. Files over 10 MB have to be downloaded instead.
 
-## Snippets with `{{variable}}` Placeholders
+Work that never reached the server, for example because the connection ended first, is kept on this computer in the folder `edits` next to your vault. The message says where, and Acorn shows these files again after you unlock. They are not encrypted, so delete them when you no longer need them.
 
-Save reusable commands encrypted inside your vault:
+## Snippets
 
-- Use `{{name}}` placeholders (for example: `journalctl -u {{service}} -n {{lines}}`).
-- Select a snippet to see it with a field for each placeholder. The preview fills in as you type, and **Run in** sends it to your active terminal.
-- **Run on several** runs it on the connected servers you choose, beside their terminals. Servers with the same answer are grouped. A command has 30 seconds.
-- **Auto-execute** is OFF by default so you can inspect commands before pressing Enter.
+A snippet is a command you saved. Snippets are encrypted in your vault and sync with it.
 
-## Production Safety Guards
+![Snippets with fields for their placeholders](assets/snippets.webp)
 
-- **Prod hosts** display a red tab accent and warning icon (`⚠ PROD`).
-- **Destructive commands** such as `rm -r`, `reboot`, `systemctl stop` or `drop table` ask before Enter runs them. This catches a slip on the wrong server. It is not a lock: Acorn can't recognise every such command, and it doesn't look inside programs like `vim`. Turn it off in **Appearance > Terminal**.
-- **Multi-line paste confirmation** is enabled by default on Prod hosts so accidental multi-line clipboard pastes never execute unreviewed commands.
-- **OSC 52 remote clipboard writes** are disabled by default and must be explicitly opted into per host.
+1. Open **Snippets** and make a new one with a label and a command.
+2. Add a description and tags if you like. A snippet that shares a tag with a host is listed first in that host's details.
+3. Select it and choose **Run in** to send it to your session. You can also run it from the command palette.
+
+The command is put on the prompt, and you press `Enter` yourself. To skip that, turn on **Run immediately** for the snippet.
+
+### Placeholders
+
+Write `{{name}}` where something changes. Names can have letters, digits, `_` and `-`.
+
+**Example.** Save this as "Service log":
+
+```sh
+journalctl -u {{service}} -n {{lines}} --no-pager
+```
+
+When you select it, Acorn shows a field for `service` and one for `lines`. With `nginx` and `100`, it sends:
+
+```sh
+journalctl -u nginx -n 100 --no-pager
+```
+
+The preview fills in as you type.
+
+### Run on several servers
+
+**Run on several** runs a snippet on the connected servers you choose, beside their terminals. Servers with the same answer are grouped, so the odd one stands out.
+
+**Example.** Run `df -h /` or `uname -r` on all web servers to see which one differs.
+
+A command has 30 seconds, and up to 256 KB of output is kept for each server. It can't ask you anything, so use commands that need no input.
+
+## On production hosts
+
+Destructive commands, pastes of several lines and broadcasts ask first on production hosts, snippets included. See [Production hosts](terminal.md#production-hosts).
+
+Programs on a server can't write to your clipboard unless you allow it for that host with **Allow OSC 52 clipboard writes**.

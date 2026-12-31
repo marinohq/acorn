@@ -8,7 +8,7 @@ Acorn has no account, no usage data, no crash reports and no check for updates. 
 |---|---|
 | You connect to a host | That host, its jump hosts, and the proxy you set for it |
 | You sync through your own server | That server, at unlock, after a change and every minute while Acorn is open, if you turned on **Sync by itself** |
-| You add a shared look by its address | That address, over HTTPS, under the plain name `acorn` |
+| You add a shared look or an extension by its address | That address, over HTTPS, under the plain name `acorn` |
 
 That is all. Folder sync writes to a folder; a program such as Syncthing or Nextcloud may then copy it elsewhere, encrypted. **Find devices** asks the Tailscale or NetBird program on your computer.
 
@@ -18,6 +18,7 @@ Host names are looked up by your system, so your DNS server sees them, as with a
 
 - **The vault:** hosts, keys, passwords and snippets, encrypted. See [Vault and recovery](vault-and-recovery.md).
 - **Settings on this computer, not encrypted:** the look, the layout, when you last connected to a host, which hosts a saved workspace opens, and words you chose to colour in the terminal. Don't choose a password or another secret as such a word.
-- **Recordings and downloads:** only where you save them.
+- **Files you edited that never reached the server:** in the folder `edits` next to the vault, not encrypted, until you delete them.
+- **Recordings:** in your Downloads folder, not encrypted. **Downloads:** where you save them.
 
 What you type is used for suggestions until the vault locks. It is never saved. On a slow connection your typing is drawn before the server answers, but only where the server has already shown that it prints typing back. So passwords stay hidden.
