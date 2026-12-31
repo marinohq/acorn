@@ -167,8 +167,11 @@ export interface SyncServer {
   folder: string;
 }
 
+export const HOSTS_LAYOUTS = ["map", "list", "grid"] as const;
+export type HostsLayout = (typeof HOSTS_LAYOUTS)[number];
+
 export interface UiPrefs {
-  hostsLayout: "grid" | "list";
+  hostsLayout: HostsLayout;
   recentHostIds: string[];
   /** Extensions the user reviewed and added, as they were at that moment. */
   extensions: Extension[];
@@ -251,7 +254,7 @@ function workspacesFrom(v: unknown): Workspace[] {
 export const LOCK_MINUTES = [1, 5, 15, 30, 60, 240, 480] as const;
 
 const DEFAULT_UI_PREFS: UiPrefs = {
-  hostsLayout: "list",
+  hostsLayout: "map",
   recentHostIds: [],
   extensions: [],
   layout: DEFAULT_LAYOUT,
@@ -296,7 +299,9 @@ export function loadUiPrefs(storage: Storage | undefined = safeStorage()): UiPre
     const strings = (v: unknown) =>
       Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 50) : [];
     return {
-      hostsLayout: raw?.hostsLayout === "grid" ? "grid" : "list",
+      // Whoever was here before keeps what they had. The map is for a first start.
+      hostsLayout:
+        raw === null ? "map" : (HOSTS_LAYOUTS.find((l) => l === raw.hostsLayout) ?? "list"),
       syncFolder: typeof raw?.syncFolder === "string" ? raw.syncFolder.slice(0, 4096) : "",
       syncServer: readSyncServer(raw?.syncServer),
       autoSync: raw?.autoSync === true,

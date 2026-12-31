@@ -26,12 +26,29 @@ In the host editor, **Run after connecting** types a command into the new shell.
 
 After the first connection Acorn asks the server which system it runs, to show the right icon. It only reads `/etc/os-release` and `uname`. A tag such as `debian` overrules the answer.
 
+### The map
+
+**Hosts** has three layouts: **Map**, **List** and **Grid**. The map sorts your servers by the way that leads to them:
+
+- **A ring** is a jump host or a proxy that the connection goes through.
+- **A dot** is only a name: a group, or **Straight there**. Nothing stands in between.
+
+Click a stop to fold it. With more than 40 servers the ways start folded, except those you have a session on. The search box filters the map. Arrow up and down walk through it, arrow left and right fold and open a stop.
+
+The map shows only what Acorn already knows: open sessions, when you last connected, and the delay of a slow connection you are typing on. It never contacts your servers to find out more.
+
 ## 3. Connect safely
 
 Choose a server in the list and **Connect**, or press `Ctrl+Shift+P` (`⌘K` on macOS) to open the **Command Palette** and search by label, hostname, tag or kind of device. First letters are enough (`ppp` finds `prod-pg-primary`), and a typing mistake is forgiven. You can also type `user@host:port` directly into the palette for a quick connection.
 
 - The first time you connect to a server, you are shown its **SHA-256 host-key fingerprint** to verify out-of-band before trusting it.
 - Once trusted, a terminal tab opens. Tabs for `prod` hosts are highlighted with a distinct indicator to help prevent accidental commands.
+
+### When a connection breaks
+
+Acorn draws the way to the server and where it broke. A closed line means that the stop answered, a cross marks the stop that didn't work out, and a question mark means that Acorn can't tell.
+
+After a connection drops, the same line stands above the terminal until you are back. Where a running session was cut nobody can tell, so the line shows question marks until a new try knows more.
 
 ## 4. Useful keyboard shortcuts
 

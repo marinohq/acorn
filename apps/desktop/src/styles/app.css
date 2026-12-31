@@ -2838,6 +2838,410 @@ h3 {
   background: none;
 }
 
+/* ---------- the map (HostMap.tsx) ----------
+   Every row is --map-row high, so the lines fit without measuring anything. */
+.map {
+  container: map / inline-size;
+}
+.map-plan {
+  --map-row: 3.25rem;
+  --map-gap: calc(var(--map-row) * 0.35);
+  --map-me: 3rem;
+  --map-stop: 11.5rem;
+  --map-stop-w: 9rem;
+  --map-name: 6.5rem;
+  --map-end: 16rem;
+  position: relative;
+  max-width: 62rem;
+  margin-top: var(--space-4);
+}
+/* Only to tell neighbours apart. These three differ with weak sight for red or green too; a
+   fourth would not. */
+.map [data-line="0"] {
+  --line: var(--hc-amber);
+}
+.map [data-line="1"] {
+  --line: var(--hc-blue);
+}
+.map [data-line="2"] {
+  --line: var(--hc-teal);
+}
+.map svg path {
+  vector-effect: non-scaling-stroke;
+}
+.map-trunks,
+.map-fan {
+  position: absolute;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.map-trunks path,
+.map-fan path {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 4;
+}
+.map-fan path.is-lost {
+  stroke: var(--danger);
+  stroke-dasharray: 8 7;
+}
+.map-trunks {
+  left: var(--map-me);
+  width: calc(var(--map-stop) - var(--map-me));
+}
+.map-fan {
+  left: var(--map-stop);
+  width: calc(var(--map-end) - var(--map-stop));
+}
+.map-me,
+.map-head {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+}
+/* The ring stands on the line, and the name above it. */
+.map-me {
+  left: var(--map-me);
+}
+.map-me > span:first-child {
+  position: absolute;
+  bottom: calc(100% + 0.625rem);
+  left: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.map-ring {
+  display: block;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 3px solid var(--text-primary);
+  border-radius: 999px;
+  background: var(--bg-canvas);
+}
+.map-me > .map-ring {
+  width: 1.25rem;
+  height: 1.25rem;
+  transform: translate(-50%, -50%);
+}
+/* Only a name on the line: nothing stands there that the connection goes through. */
+.map-ring.is-name {
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 0;
+  background: var(--text-primary);
+}
+.map-ways,
+.map-servers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.map-ways {
+  display: flex;
+  flex-direction: column;
+  gap: var(--map-gap);
+}
+.map-way {
+  position: relative;
+  min-height: var(--map-row);
+  padding-left: var(--map-end);
+}
+.map-head {
+  left: var(--map-stop);
+}
+.map-stop {
+  position: absolute;
+  display: block;
+  width: var(--map-stop-w);
+  height: calc(var(--map-row) - 2px);
+  transform: translate(-50%, -50%);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.map-stop:disabled {
+  cursor: default;
+}
+.map-name {
+  position: absolute;
+  right: calc(50% - 0.5rem);
+  bottom: calc(50% + 0.5rem);
+  max-width: var(--map-name);
+  text-shadow:
+    0 0 3px var(--bg-canvas),
+    0 0 3px var(--bg-canvas),
+    0 0 3px var(--bg-canvas);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+/* The line comes from above, so the name stands below it, and on the side without servers. */
+.is-under .map-name {
+  top: calc(50% + 0.5rem);
+  bottom: auto;
+}
+.map-name > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-count {
+  color: var(--text-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.map-name > svg {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform var(--dur) var(--ease);
+}
+.map-stop[aria-expanded="true"] .map-name > svg {
+  transform: rotate(90deg);
+}
+.map-stop:hover:not(:disabled) .map-name > :first-child {
+  text-decoration: underline;
+}
+.map-rings {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+}
+.map-head > .icon-btn {
+  position: absolute;
+  left: 0.75rem;
+  top: 0.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  opacity: 0;
+}
+.map-way:hover > .map-head > .icon-btn,
+.map-head:focus-within > .icon-btn {
+  opacity: 1;
+}
+.map-servers > .host {
+  height: var(--map-row);
+  display: flex;
+  align-items: center;
+}
+.map .host-main {
+  height: calc(var(--map-row) - var(--space-2));
+  min-height: 0;
+  grid-template-columns: 1.625rem minmax(0, 1fr) auto;
+  grid-template-areas:
+    "icon name state"
+    "icon addr state";
+  align-content: center;
+  gap: 0 var(--space-3);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  background: var(--bg-surface);
+}
+.map .host-main:hover,
+.map .is-shown > .host-main {
+  background: var(--bg-elevated);
+}
+.map .is-open > .host-main {
+  border-color: var(--ok);
+}
+.map .host-main > .server-icon {
+  grid-area: icon;
+}
+.map .host-name {
+  grid-area: name;
+}
+.map .host-addr {
+  grid-area: addr;
+}
+.map .host-state {
+  grid-area: state;
+}
+/* The way says it already. */
+.map .host-route,
+.map .host-tags {
+  display: none;
+}
+.map .host-actions {
+  right: 1rem;
+}
+.map .host:hover .host-actions,
+.map .host:focus-within .host-actions {
+  background: linear-gradient(90deg, transparent, var(--bg-elevated) 12px);
+}
+.map-more {
+  display: block;
+  height: var(--map-row);
+  padding: 0 var(--space-4);
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.map-more:hover {
+  text-decoration: underline;
+}
+.map-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-6) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+/* A long way: its servers hang on one straight line. */
+.map-way.is-long > .map-servers {
+  position: relative;
+}
+.map-way.is-long > .map-servers::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--map-row) / 2);
+  bottom: calc(var(--map-row) / 2);
+  left: calc(var(--map-stop) - var(--map-end));
+  width: 4px;
+  transform: translateX(-50%);
+  background: var(--line);
+}
+.map-way.is-long .host::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--map-stop) - var(--map-end));
+  width: calc(var(--map-end) - var(--map-stop));
+  height: 4px;
+  background: var(--line);
+}
+@container map (min-width: 48rem) {
+  .map-plan {
+    --map-stop: 13.5rem;
+    --map-stop-w: 11rem;
+    --map-name: 8.25rem;
+    --map-end: 20rem;
+  }
+}
+/* Too narrow for curves: a list, with the line down its side. */
+@container map (max-width: 34rem) {
+  /* From this computer to the last stop. */
+  .map-way:not(:last-child)::after,
+  .map-way:last-child::after {
+    content: "";
+    position: absolute;
+    z-index: 0;
+    top: calc(-1 * var(--space-4));
+    bottom: 0;
+    left: calc(0.625rem - 1px);
+    width: 2px;
+    background: var(--text-faint);
+  }
+  .map-way:last-child::after {
+    bottom: auto;
+    height: var(--control-md);
+  }
+  .map-me,
+  .map-head,
+  .map-servers {
+    position: relative;
+    z-index: 1;
+  }
+  .map-plan {
+    margin-top: 0;
+  }
+  .map-trunks,
+  .map-fan {
+    display: none;
+  }
+  .map-stop,
+  .map-me > span:first-child,
+  .map-name,
+  .map-rings {
+    position: static;
+    transform: none;
+  }
+  .map-head {
+    max-width: 100%;
+  }
+  .map-head,
+  .map-me {
+    left: 0;
+    top: 0 !important; /* The place on the wide map is set on the element. */
+  }
+  .map-me,
+  .map-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--control-md);
+  }
+  .map-me > .map-ring {
+    order: -1;
+    transform: none;
+  }
+  .map-ways {
+    gap: var(--space-2);
+  }
+  .map-way {
+    min-height: 0;
+    padding-left: 0;
+  }
+  .map-stop {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: auto;
+    min-width: 0;
+    height: 100%;
+  }
+  .map-name {
+    order: 1;
+    min-width: 0;
+    max-width: none;
+  }
+  .map-rings {
+    min-width: 1.25rem;
+  }
+  .map-head > .icon-btn {
+    position: static;
+  }
+  .map-servers,
+  .map-more {
+    margin-left: var(--space-8);
+  }
+  /* The line itself, from this computer to the last server. */
+  .map-way > .map-servers::before,
+  .map-way.is-long > .map-servers::before {
+    content: "";
+    position: absolute;
+    top: calc(-1 * var(--space-2));
+    bottom: calc(var(--map-row) / 2 - 2px);
+    left: -1.5rem;
+    width: 4px;
+    background: var(--line);
+  }
+  .map-way .host::before,
+  .map-way.is-long .host::before {
+    content: "";
+    position: absolute;
+    left: -1.375rem;
+    width: 1.375rem;
+    height: 4px;
+    background: var(--line);
+  }
+}
+
 .recent-strip {
   list-style: none;
   margin: 0;
@@ -3002,6 +3406,79 @@ h3 {
 .route.is-failed .route-link {
   background: repeating-linear-gradient(90deg, var(--danger) 0 5px, transparent 5px 9px);
 }
+/* Known stop by stop: closed as far as it answered, open where it broke, dots behind that. The
+   cross and the question mark say it without the colours. */
+.route .leg-done .route-link::after {
+  transform: none;
+}
+.route .leg-done .route-packet {
+  display: none;
+}
+.route.is-failed .leg-gap .route-link {
+  background: linear-gradient(90deg, var(--danger) 0 32%, transparent 32% 68%, var(--danger) 68%);
+}
+.route.is-failed .leg-unsure .route-link {
+  background: repeating-linear-gradient(90deg, var(--warn) 0 5px, transparent 5px 9px);
+}
+.route.is-failed .leg-beyond .route-link {
+  background: repeating-linear-gradient(90deg, var(--dots) 0 3px, transparent 3px 8px);
+}
+.route-leg {
+  position: relative;
+}
+.route-break {
+  position: absolute;
+  left: calc((100% - var(--stop, var(--control-lg))) / 2);
+  width: var(--space-4);
+  height: var(--space-4);
+  display: grid;
+  place-items: center;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--route-ground, var(--bg-canvas));
+  color: var(--danger);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.leg-unsure .route-break {
+  color: var(--warn);
+}
+.connect-why .connect-where {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* The same line over a terminal whose connection broke (TripLine.tsx). */
+.trip {
+  --route-ground: var(--bg-elevated);
+  --stop: var(--control-sm);
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-6);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--hairline-strong);
+  background: var(--bg-elevated);
+  font-size: var(--text-sm);
+}
+.trip > .route {
+  flex: 1 1 18rem;
+  max-width: 34rem;
+}
+.trip > p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+.trip .route-blank,
+.trip .route-tile .server-icon {
+  width: var(--stop);
+  height: var(--stop);
+}
+.trip .route-labels {
+  margin-top: 2px;
+}
+
 .route-packet {
   position: absolute;
   inset: 0 66% 0 0;

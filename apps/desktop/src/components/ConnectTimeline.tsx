@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { connectAdvice } from "../lib/connectAdvice";
 import { modalHasFocus } from "../lib/modal";
 import { GLIDE, landTile } from "../lib/motion";
+import { type Break, whyBroken } from "../lib/trip";
 import type { HostSummary } from "../types";
 import { Route, type Stop } from "./Route";
 import { Spinner } from "./ui";
@@ -24,6 +25,10 @@ export interface ConnectAttempt {
   startedAt: number;
   state: AttemptState;
   error?: string;
+  /** So many stops of the way have answered. */
+  answered?: number;
+  /** For one that failed. */
+  broken?: Break;
 }
 
 function useElapsed(since: number, running: boolean): number {
@@ -89,6 +94,8 @@ export function ConnectTimeline({
           stops={[...attempt.via, { label: attempt.title, host: attempt.host }]}
           state={running ? "live" : failed ? "failed" : "idle"}
           tile={tile}
+          answered={attempt.answered}
+          broken={attempt.broken}
         />
 
         <div className="connect-head">
@@ -128,6 +135,11 @@ export function ConnectTimeline({
 
         {failed && attempt.error && (
           <div className="connect-why" role="alert">
+            {attempt.broken && attempt.via.length > 0 && (
+              <p className="connect-where">
+                {whyBroken([...attempt.via.map((v) => v.label), attempt.title], attempt.broken)}
+              </p>
+            )}
             <p>{connectAdvice(attempt.error)}</p>
             <code>{attempt.error}</code>
           </div>

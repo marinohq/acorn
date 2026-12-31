@@ -12,21 +12,33 @@ import {
   Plus,
   Search,
   Tag,
+  Waypoints,
   X,
 } from "lucide-react";
-import { type FormEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { envAttributes, envName, isProtected } from "../lib/environment";
 import { address as addressOf, findHosts, whyFound } from "../lib/findHost";
 import { formatAgo, type HostColor } from "../lib/hostColor";
 import { takeTile } from "../lib/motion";
-import type { Workspace } from "../lib/settings";
+import { latencyOf, onLatency } from "../lib/quickEcho";
+import type { HostsLayout, Workspace } from "../lib/settings";
 import { terminalName } from "../lib/terminals";
+import { jumpsOf, waysOf } from "../lib/ways";
 import type { CredentialSummary, Environment, GroupSummary, HostSummary } from "../types";
 import { looksLikeQuickConnect } from "./CommandPalette";
 import { EnvPill } from "./EnvironmentPicker";
 import { FirstHost } from "./FirstHost";
 import { Form } from "./Form";
+import { HostMap } from "./HostMap";
 import { HostFacts, type HostLinks, HostRoute, HostWork } from "./HostParts";
 import { LongList } from "./LongList";
 import { Menu } from "./Menu";
@@ -50,13 +62,13 @@ interface Props {
   /** Whether the details pane is open, and how to change that. */
   details?: boolean;
   onDetailsChange?: (open: boolean) => void;
-  layout: "grid" | "list";
+  layout: HostsLayout;
   recentHostIds: string[];
   hostColors?: Readonly<Record<string, HostColor>>;
   lastConnected?: Readonly<Record<string, number>>;
   connectingIds: ReadonlySet<string>;
   openSessionsByHost: ReadonlyMap<string, number>;
-  onLayoutChange: (l: "grid" | "list") => void;
+  onLayoutChange: (l: HostsLayout) => void;
   onConnect: (h: HostSummary) => void;
   onEdit: (h: HostSummary) => void;
   onEditGroup?: (g: GroupSummary) => void;
@@ -172,6 +184,21 @@ export function HostsView({
     sections.push({ id: "__all", title: "", hosts: filtered });
   }
 
+  const ways = useMemo(
+    () => (layout === "map" ? waysOf(filtered, hosts, groups) : []),
+    [layout, filtered, hosts, groups],
+  );
+  /** Groups the map has no place for, or nobody could change them there. */
+  const unseen = filtering ? [] : groups.filter((g) => !ways.some((w) => w.group?.id === g.id));
+  // By name, so that an event in a terminal doesn't draw every row again.
+  const lostKey = links.tabs
+    .filter((t) => t.hostId && t.disconnectedReason && !openSessionsByHost.has(t.hostId))
+    .map((t) => t.hostId)
+    .join();
+  const lost = useMemo(() => new Set(lostKey.split(",").filter(Boolean)), [lostKey]);
+  const useKey = links.tabs.map((t) => t.hostId ?? "").join();
+  const inUse = useMemo(() => new Set(useKey.split(",").filter(Boolean)), [useKey]);
+
   for (const s of sections) {
     const env = s.hosts[0]?.environment;
     if (
@@ -224,6 +251,7 @@ export function HostsView({
           type="button"
           className="host-main"
           aria-label={`Connect to ${h.label}`}
+          aria-describedby={`about-${h.id}`}
           aria-busy={busy}
           onClick={() => {
             if (!busy) onConnect(h);
@@ -260,12 +288,22 @@ export function HostsView({
               <>
                 <span className="led led-connected" aria-hidden="true" />
                 {open === 1 ? "Open" : `${open} open`}
+                <Slow
+                  tabs={links.tabs.flatMap((t) =>
+                    t.hostId === h.id && !t.disconnectedReason ? [t.id] : [],
+                  )}
+                />
+              </>
+            ) : lost.has(h.id) ? (
+              <>
+                <span className="led led-closed" aria-hidden="true" /> Disconnected
               </>
             ) : lastConnected[h.id] ? (
               <span
                 className="host-ago"
                 title={`Last connected ${new Date(lastConnected[h.id]).toLocaleString()}`}
               >
+                {layout === "map" && "Connected "}
                 {formatAgo(lastConnected[h.id])}
               </span>
             ) : (
@@ -273,6 +311,27 @@ export function HostsView({
             )}
           </span>
         </button>
+        <span id={`about-${h.id}`} className="sr-only">
+          {[
+            envName(h.environment),
+            h.jumpHosts?.length
+              ? `through ${jumpsOf(h, byId)
+                  .map((id) => byId.get(id)?.label ?? "a deleted host")
+                  .join(", ")}`
+              : h.proxy && "through a proxy",
+            busy
+              ? "connecting"
+              : open > 0
+                ? `${open} open`
+                : lost.has(h.id)
+                  ? "disconnected"
+                  : lastConnected[h.id]
+                    ? `last connected ${formatAgo(lastConnected[h.id])}`
+                    : "never connected",
+          ]
+            .filter(Boolean)
+            .join(", ")}
+        </span>
         <div className="host-actions">
           <IconButton
             label={
@@ -448,6 +507,11 @@ export function HostsView({
                     value={layout}
                     onChange={onLayoutChange}
                     options={[
+                      {
+                        value: "map",
+                        label: "Map",
+                        icon: <Waypoints size={14} aria-hidden="true" />,
+                      },
                       { value: "list", label: "List", icon: <List size={14} aria-hidden="true" /> },
                       {
                         value: "grid",
@@ -558,7 +622,36 @@ export function HostsView({
                   </ul>
                 </section>
               )}
-              {sections.map((s) => (
+              {layout === "map" && (
+                <section className="host-section" aria-label="Map">
+                  <HostMap
+                    ways={ways}
+                    filtering={filtering}
+                    inUse={inUse}
+                    lost={lost}
+                    onEditGroup={onEditGroup}
+                  >
+                    {row}
+                  </HostMap>
+                  {unseen.length > 0 && onEditGroup && (
+                    <p className="map-groups">
+                      <span>Groups without a line of their own</span>
+                      {unseen.map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          className="btn btn-sm"
+                          aria-label={`Edit group ${g.label}`}
+                          onClick={() => onEditGroup(g)}
+                        >
+                          <Pencil size={13} aria-hidden="true" /> {g.label}
+                        </button>
+                      ))}
+                    </p>
+                  )}
+                </section>
+              )}
+              {(layout === "map" ? [] : sections).map((s) => (
                 <section key={s.id} className="host-section" aria-label={s.title || "Hosts"}>
                   {s.title && (
                     <h2 className="group-title" {...envAttributes(s.env)}>
@@ -640,4 +733,12 @@ export function HostsView({
       )}
     </div>
   );
+}
+
+/** How long a slow connection takes to answer a key. Measured while typing; fast ones say nothing. */
+function Slow({ tabs }: { tabs: readonly string[] }) {
+  const ms = useSyncExternalStore(onLatency, () =>
+    Math.max(0, ...tabs.map((t) => latencyOf(t) ?? 0)),
+  );
+  return ms > 0 ? <span title="Time from a key to the server's answer">{ms} ms</span> : null;
 }

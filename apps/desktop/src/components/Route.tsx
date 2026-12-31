@@ -1,5 +1,6 @@
-import { Laptop, Server } from "lucide-react";
+import { Laptop, Server, X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
+import { type Break, legsOf } from "../lib/trip";
 import type { HostSummary } from "../types";
 import { ServerIcon } from "./ServerIcon";
 
@@ -22,6 +23,8 @@ export function Route({
   state = "idle",
   label,
   tile,
+  broken,
+  answered = 0,
 }: {
   stops: readonly Stop[];
   state?: "idle" | "ready" | "live" | "open" | "failed";
@@ -29,7 +32,13 @@ export function Route({
   label?: string;
   /** The server's own tile, for the one that flies here. */
   tile?: RefObject<HTMLSpanElement | null>;
+  /** Where it broke, for one that failed. Without it the whole line counts as broken. */
+  broken?: Break;
+  /** So many stops have answered while it is still connecting. */
+  answered?: number;
 }) {
+  const legs = state === "failed" && broken ? legsOf(stops.length, broken) : null;
+  const legOf = (i: number) => legs?.[i] ?? (state === "live" && i < answered ? "done" : null);
   return (
     <div className={`route is-${state}`} aria-hidden={label === undefined || undefined}>
       <ol aria-label={label}>
@@ -52,10 +61,16 @@ export function Route({
             </span>
           );
           return (
-            <li key={i} className="route-leg">
+            <li key={i} className={`route-leg${legOf(i) ? ` leg-${legOf(i)}` : ""}`}>
               <span className="route-link">
                 <span className="route-packet" />
               </span>
+              {legOf(i) === "gap" && (
+                <span className="route-break">
+                  <X size={14} strokeWidth={3} aria-hidden="true" />
+                </span>
+              )}
+              {legOf(i) === "unsure" && <span className="route-break">?</span>}
               {onOpen ? (
                 <button
                   type="button"
