@@ -13,7 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use core_domain::{KnownHost, KnownHostMarker, Port, Timestamp};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
@@ -724,6 +724,27 @@ example.com ssh-ed25519 !!!not-base64!!!
         let fp = fingerprint_sha256_base64(ED25519_KEY).unwrap();
         assert_eq!(fp, "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU");
         assert!(!fp.ends_with('='));
+    }
+
+    /// Written by `ssh-keygen -H`, for `web.example` and `[db.example]:2222`.
+    #[test]
+    fn names_hashed_by_openssh_are_recognised() {
+        let file = KnownHostsFile::parse(&format!(
+            "\
+|1|vkf5bG02BEyAnQws9gIYdBWsHeo=|SA2njSRQpeG/R2NLg3L+5NdSVkQ= ssh-ed25519 {ED25519_KEY}
+|1|hcfT5UqFm6nUFTlvnngFcRDnjA4=|qnnJ+xK4J8J1ttvZ3tzaTLd1EVk= ssh-ed25519 {ED25519_KEY}
+"
+        ));
+        let known = |host, port| file.matching(host, Port::new(port).unwrap()).len();
+        assert_eq!(
+            (known("web.example", 22), known("db.example", 2222)),
+            (1, 1)
+        );
+        assert_eq!(
+            (known("web.example", 2222), known("db.example", 22)),
+            (0, 0)
+        );
+        assert_eq!(known("web.example.org", 22), 0);
     }
 
     #[test]

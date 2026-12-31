@@ -28,8 +28,7 @@ use core_store::{
     ItemVersion, StoredItem, SyncChanges, SyncSnapshot, Tag, VaultStore, relabelled, same_content,
 };
 use core_vault::{SealedItem, UnlockedVault, VaultHeader, unlock_with_password};
-use hmac::{Hmac, Mac};
-use rand::RngCore;
+use hmac::{Hmac, KeyInit, Mac};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
@@ -616,7 +615,7 @@ fn merge(
         .and_then(|id| Some((id, *here.devices.get(&id)?)));
     let (own_device, last) = match known {
         Some((id, last)) if folder.devices.get(&id).is_none_or(|n| *n <= last) => (id, last),
-        _ => (random_tag(), 0),
+        _ => (random_tag()?, 0),
     };
     let mut devices = folder.devices;
     let mut sequence = last;
@@ -959,7 +958,7 @@ fn make_folder(dir: &Path) -> std::io::Result<()> {
 /// Replace a file at once, so that nobody ever sees half of it.
 fn write_file(path: &Path, bytes: &[u8]) -> Result<(), SyncError> {
     // A new name every time, and only if nothing is there: a planted link is never followed.
-    let part = path.with_extension(format!("{}.tmp", to_hex(&random_tag())));
+    let part = path.with_extension(format!("{}.tmp", to_hex(&random_tag()?)));
     let mut new = OpenOptions::new();
     new.write(true).create_new(true);
     #[cfg(unix)]
@@ -985,10 +984,10 @@ fn json<T: Serialize>(value: &T) -> Result<Vec<u8>, SyncError> {
     serde_json::to_vec(value).map_err(|_| SyncError::CorruptEnvelope)
 }
 
-fn random_tag() -> Tag {
+fn random_tag() -> Result<Tag, SyncError> {
     let mut tag = [0; 16];
-    rand::rngs::OsRng.fill_bytes(&mut tag);
-    tag
+    getrandom::fill(&mut tag).map_err(|_| SyncError::Crypto)?;
+    Ok(tag)
 }
 
 fn to_hex(bytes: &[u8]) -> String {
@@ -1014,6 +1013,24 @@ mod tests {
     use core_vault::{KdfParams, create_vault};
 
     use super::*;
+
+    /// The expected values come from Python's `hmac`: a folder written by one version of Acorn has to
+    /// be readable by every other one.
+    #[test]
+    fn signatures_never_change() {
+        let signer = Signer { key: &[7; 32] };
+        let tag = signer.tag(VERSION_PREFIX, &[b"a", b"bc"]).unwrap();
+        assert_eq!(to_hex(&tag), "9ad49bf3e0b71ec12578c7859e562377");
+
+        let mut mac = signer.mac(DEVICE_PREFIX).unwrap();
+        mac.update(&[0; 16]);
+        mac.update(&[1; 16]);
+        mac.update(&5u64.to_be_bytes());
+        let hex = "af024ac57bfdefcbc86e9fb915ed78deb1ee8a53c1357c1c760bc13df18c72e9";
+        assert_eq!(finish(mac.clone()), hex);
+        assert!(verify(mac.clone(), hex).is_ok());
+        assert!(verify(mac, &hex.replace("af02", "af03")).is_err());
+    }
 
     /// Review R18: a folder that can't be written blocked every later try.
     #[test]
