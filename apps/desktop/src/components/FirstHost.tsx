@@ -1,6 +1,7 @@
 import { ChevronRight, FileDown, Keyboard, Plug, Radar, Replace } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { parseAddress } from "../lib/findHost";
+import { modalHasFocus } from "../lib/modal";
 import type { HostSummary } from "../types";
 import { Form } from "./Form";
 import { Route } from "./Route";
@@ -21,6 +22,11 @@ export function FirstHost({
   onFindDevices?: () => void;
 }) {
   const [text, setText] = useState("");
+  const address = useRef<HTMLInputElement>(null);
+  // The page is a prompt to type into, but it can appear after a form in front of it was opened.
+  useLayoutEffect(() => {
+    if (!modalHasFocus()) address.current?.focus();
+  }, []);
   const typed = parseAddress(text);
   const target = text.trim();
   // The tile shows what the app makes of the name: a database, a router, a Raspberry Pi.
@@ -44,8 +50,7 @@ export function FirstHost({
           spellCheck={false}
           autoCapitalize="off"
           autoComplete="off"
-          // biome-ignore lint/a11y/noAutofocus: the page is a prompt to type into
-          autoFocus
+          ref={address}
           onChange={(e) => setText(e.target.value)}
         />
         <button type="submit" className="btn btn-primary" disabled={!typed}>

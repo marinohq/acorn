@@ -143,6 +143,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Opening the form for a new server right after unlocking could send your typing to the page behind it.
 - Windows: a server's file you saved again within a few milliseconds of its transfer, at the same length, could be deleted here without being sent.
 - Splitting a terminal and hiding the sidebar do less in one frame, which shows most on a slow computer.
 - On a computer too slow to show movement, panels and the sidebar take their place at once instead of jerking there. It looks again now and then.
