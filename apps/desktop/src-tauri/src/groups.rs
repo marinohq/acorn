@@ -197,6 +197,7 @@ mod tests {
         };
         assert!(from_input(active, empty).unwrap().1.username.is_none());
         drop(guard);
+        drop(state); // Windows deletes no file that is open.
         std::fs::remove_dir_all(&home).unwrap();
     }
 }
