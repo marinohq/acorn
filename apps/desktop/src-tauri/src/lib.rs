@@ -1133,6 +1133,7 @@ struct TerminalOptions {
 
 /// Connect, unless the vault is locked before that is done. Then the credentials are dropped at
 /// once. `locked` has to come from the moment they were read.
+#[allow(clippy::too_many_arguments)]
 async fn run_connect(
     state: &AppState,
     mut locked: watch::Receiver<u64>,

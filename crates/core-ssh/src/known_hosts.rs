@@ -613,8 +613,12 @@ mod tests {
             KnownHostsFile::try_load(&path).unwrap().entries.is_empty(),
             "missing"
         );
-        // A folder is there, but can't be read as a file.
-        assert!(KnownHostsFile::try_load(&std::env::temp_dir()).is_err());
+        // A folder is there, but can't be read as a file. (Not the temporary folder itself: on Windows
+        // its path ends in a backslash, and such a path counts as missing.)
+        std::fs::create_dir(&path).unwrap();
+        let folder = KnownHostsFile::try_load(&path);
+        std::fs::remove_dir(&path).unwrap();
+        assert!(folder.is_err());
     }
 
     const ED25519_KEY: &str =
