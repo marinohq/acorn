@@ -47,6 +47,7 @@ import type { HostLinks } from "./components/HostParts";
 import { HostsView } from "./components/HostsView";
 import { ImportFollowUp } from "./components/ImportFollowUp";
 import { InTurn, later } from "./components/later";
+import { MessageDialog } from "./components/MessageDialog";
 import { NetworkDialog } from "./components/NetworkDialog";
 import { OnboardingView } from "./components/OnboardingView";
 import { OpeningPane } from "./components/OpeningPane";
@@ -370,6 +371,7 @@ function AppShell({ client }: { client: BackendClient }) {
   const [authPrompts, setAuthPrompts] = useState<{ tabId: string; prompt: AuthPrompt }[]>([]);
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
   const [findingDevices, setFindingDevices] = useState(false);
+  const [readingMessage, setReadingMessage] = useState(false);
   const [importingOther, setImportingOther] = useState(false);
   useEffect(installTooltips, []);
   useEffect(installFieldErrors, []);
@@ -1971,6 +1973,18 @@ function AppShell({ client }: { client: BackendClient }) {
             },
           ]
         : []),
+      ...(client.messageRead
+        ? [
+            {
+              id: "from-message",
+              group: "Commands" as const,
+              label: "Add hosts from a copied message",
+              icon: <FileDown size={16} />,
+              keywords: "paste clipboard chat email password",
+              run: () => setReadingMessage(true),
+            },
+          ]
+        : []),
       ...(client.networkDevices
         ? [
             {
@@ -2177,6 +2191,7 @@ function AppShell({ client }: { client: BackendClient }) {
     prefs.workspaces,
     prefs.extensions,
     openWorkspace,
+    client.messageRead,
     client.networkDevices,
     client.otherAppRead,
     closedTabs,
@@ -2865,6 +2880,9 @@ function AppShell({ client }: { client: BackendClient }) {
                           onImportOther={
                             client.otherAppRead ? () => setImportingOther(true) : undefined
                           }
+                          onFromMessage={
+                            client.messageRead ? () => setReadingMessage(true) : undefined
+                          }
                           onFindDevices={
                             client.networkDevices ? () => setFindingDevices(true) : undefined
                           }
@@ -3149,6 +3167,18 @@ function AppShell({ client }: { client: BackendClient }) {
                 setImportingOther(false);
                 void refreshVaultData();
                 notify(`Imported ${n} ${n === 1 ? "host" : "hosts"}.`, "success");
+              }}
+            />
+          )}
+
+          {readingMessage && (
+            <MessageDialog
+              client={client}
+              onClose={() => setReadingMessage(false)}
+              onAdded={(n) => {
+                setReadingMessage(false);
+                void refreshVaultData();
+                notify(`Added ${n} ${n === 1 ? "host" : "hosts"}.`, "success");
               }}
             />
           )}

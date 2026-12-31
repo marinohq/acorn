@@ -114,6 +114,23 @@ export interface Neighbour {
   hostId: string | null;
 }
 
+/** A server in a copied message. The password itself stays in the backend. */
+export interface FoundServer {
+  hostname: string;
+  port: number;
+  username: string | null;
+  hasPassword: boolean;
+  /** Label of a host with this address. */
+  known: string | null;
+}
+
+export interface TakenServer {
+  index: number;
+  label: string;
+  username: string | null;
+  keepPassword: boolean;
+}
+
 export interface GroupSummary {
   id: string;
   revision: number;

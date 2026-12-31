@@ -69,6 +69,26 @@ Commas, semicolons and tabs work as separators. Acorn also understands other com
 
 Acorn looks for such files in Downloads, Desktop, Documents and your home folder. You can also enter a path. A file can be up to 8 MB.
 
+## A message somebody sent you
+
+Your provider or a colleague sent you the login in an email or a chat, for example:
+
+```text
+IP: 192.0.2.10
+User: root
+Password: Xk9#mQ2v
+```
+
+1. Copy the whole message.
+2. Choose **Hosts → Import hosts → From a copied message**.
+3. Check what Acorn found, give the server a **Label**, and choose **Add 1 host**.
+
+- Acorn never connects by itself. Check that you know who sent the message: a server gets the password you sign in with.
+- A password is taken only if it is clearly one: after `Password:` or a similar word, with nothing behind it. Otherwise Acorn asks when you connect. It isn't shown in the window.
+- **Clear the clipboard afterwards** empties the clipboard. Your clipboard history and the chat may still have the password. So [make a key](vault-and-recovery.md#make-a-new-key) soon, install it on the server, and change the password there.
+
+English and Arabic messages are understood, also several servers in one message.
+
 ## Tailscale and NetBird
 
 **Find devices** asks the Tailscale or NetBird program on this computer for the other computers in your network. You choose which ones to add. Phones are left out.

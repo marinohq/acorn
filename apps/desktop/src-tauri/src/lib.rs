@@ -16,6 +16,7 @@ mod import;
 mod keys;
 mod looks;
 mod m2_m5;
+mod message;
 mod mosh;
 mod network;
 mod place;
@@ -196,6 +197,7 @@ pub(crate) struct AppState {
     pub(crate) transfer_queue: AsyncMutex<TransferQueue>,
     pub(crate) auth_prompts: auth_prompt::PendingPrompts,
     pub(crate) offered_keys: guard::OfferedKeys,
+    pub(crate) message: message::Message,
     /// Counts how often the vault was locked, and wakes whoever has to stop then.
     pub(crate) locks: watch::Sender<u64>,
     lock_policy: Mutex<LockPolicy>,
@@ -217,6 +219,7 @@ impl AppState {
             transfer_queue: AsyncMutex::new(TransferQueue::new()),
             auth_prompts: auth_prompt::PendingPrompts::default(),
             offered_keys: guard::OfferedKeys::default(),
+            message: message::Message::default(),
             locks: watch::Sender::new(0),
             lock_policy: Mutex::new(LockPolicy::default()),
             sync_link: AsyncMutex::new(None),
@@ -685,6 +688,11 @@ async fn clipboard_text(
     state: State<'_, AppState>,
 ) -> Result<Option<String>, String> {
     remote::must_be_open(&state)?;
+    clipboard_now(&app).await
+}
+
+/// The copied text. `None` where only the page can read it.
+pub(crate) async fn clipboard_now(app: &tauri::AppHandle) -> Result<Option<String>, String> {
     #[cfg(target_os = "linux")]
     {
         let (send, text) = tokio::sync::oneshot::channel();
@@ -706,6 +714,19 @@ async fn clipboard_text(
         let _ = app;
         Ok(None)
     }
+}
+
+/// Empty the clipboard. The clipboard history of the desktop is out of reach.
+#[cfg_attr(not(target_os = "linux"), allow(clippy::unnecessary_wraps))]
+pub(crate) fn clear_clipboard(app: &tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    app.run_on_main_thread(|| {
+        gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text("");
+    })
+    .map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+    Ok(())
 }
 
 /// Open a link the user clicked in a terminal.
@@ -882,6 +903,7 @@ pub(crate) async fn lock_now(state: &AppState) -> Result<(), String> {
     }
     state.auth_prompts.cancel_all();
     state.offered_keys.clear();
+    state.message.clear();
     sync_server::drop_link(state);
     #[cfg(unix)]
     if let Some((server, ring)) = state.agent.lock().await.take() {
@@ -1912,6 +1934,9 @@ pub fn run() {
             looks::looks_fetch,
             link_open,
             clipboard_text,
+            message::message_read,
+            message::message_take,
+            message::message_forget,
             clipboard_picture,
             known_hosts_list,
             known_hosts_trust,
