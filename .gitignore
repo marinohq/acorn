@@ -30,3 +30,6 @@ apps/desktop/src-tauri/binaries/
 
 # Licence texts of bundled packages (apps/desktop/scripts/build-notices.mjs)
 apps/desktop/public/third-party.txt
+
+# Python
+__pycache__/
