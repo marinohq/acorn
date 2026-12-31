@@ -197,6 +197,11 @@ export type ConnectResult =
   | {
       status: "error";
       message: string;
+      /** The jump host on the way that failed, or how many there are for the server itself. All
+       * before it had answered. Missing if that isn't known. */
+      failedStop?: number;
+      /** Trying again changes nothing until the user does something. */
+      needsUser?: boolean;
     };
 
 export interface AuthPrompt {
@@ -529,6 +534,10 @@ export interface AgentStatus {
 }
 
 export interface SyncResult {
+  /** So many items here would have gone that nothing was synced until the user says yes. */
+  wouldDelete?: number | null;
+  /** Why the server can't be signed in to until the user does something. Nothing was synced. */
+  refused?: string | null;
   /** The folder went back to an earlier state. Nothing was synced; the user has to decide. */
   older: boolean;
   sent: number;
@@ -557,6 +566,21 @@ export interface Restore {
 export interface FolderVault {
   id: string;
   name: string;
+}
+
+/** What a server says to a computer that has no vault yet. */
+export type ServerLook =
+  | { kind: "unknownKey"; host: string; algorithm: string; fingerprint: string }
+  | { kind: "vaults"; vaults: FolderVault[] };
+
+/** How to sign in to a server from a computer that has no vault yet. */
+export interface ServerSignIn {
+  /** `user@address`, with `:port` if it isn't 22. */
+  address: string;
+  password: string | null;
+  folder: string;
+  /** The fingerprint the user has said yes to. */
+  trusted: string | null;
 }
 
 export function rgbToHex(c: RgbColor): string {

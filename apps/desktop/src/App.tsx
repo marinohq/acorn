@@ -102,6 +102,7 @@ import {
   whenSettled,
 } from "./lib/motion";
 import { fullName, nextNumber } from "./lib/sessions";
+import { isAddressOf } from "./lib/syncServer";
 import { terminalName } from "./lib/terminals";
 import { installTooltips } from "./lib/tooltip";
 
@@ -685,6 +686,7 @@ function AppShell({ client }: { client: BackendClient }) {
   useAutoSync({
     client,
     folder: vault?.unlocked && prefs.autoSync ? prefs.syncFolder || null : null,
+    server: vault?.unlocked && prefs.autoSync ? prefs.syncServer : null,
     restart: syncRound,
     changed: vaultItems,
     onReceived: () => void refreshVaultData(),
@@ -1299,7 +1301,9 @@ function AppShell({ client }: { client: BackendClient }) {
         setTabs((prev) =>
           prev.map((t) => (t.id === tabId ? { ...t, disconnectedReason: message } : t)),
         );
-        scheduleReconnectRef.current(tabId, attempt + 1);
+        // A refused sign-in stays refused, and repeating it can get the address blocked.
+        if (res.needsUser) setReconnect(tabId, undefined);
+        else scheduleReconnectRef.current(tabId, attempt + 1);
         return;
       }
       // The user cancelled, or the server's key needs a decision: never retry past that.
@@ -2151,6 +2155,22 @@ function AppShell({ client }: { client: BackendClient }) {
         client={client}
         oldVault={vault.oldVault}
         onSyncFolder={(syncFolder) => updatePrefs((p) => ({ ...p, syncFolder }))}
+        onSyncServer={async (at) => {
+          // The vault that just arrived may know this server. If not, the user picks it later.
+          const known = await client.listHosts().catch(() => []);
+          const host = known.find((h) => isAddressOf(h, at.address));
+          if (host)
+            updatePrefs((p) => ({
+              ...p,
+              syncServer: { hostId: host.id, folder: at.folder },
+              autoSync: true,
+            }));
+          else
+            notify(
+              "Your vault is open. To keep it in step, save this server and choose it in Vault & sync.",
+              "keep",
+            );
+        }}
         onOpened={async (st) => {
           setVault(st);
           if (st.notWritten)
@@ -2851,9 +2871,15 @@ function AppShell({ client }: { client: BackendClient }) {
                         <VaultView
                           client={client}
                           notify={notify}
+                          hosts={hosts}
+                          syncServer={prefs.syncServer}
+                          onSyncServer={(syncServer) => {
+                            updatePrefs((p) => ({ ...p, syncServer }));
+                            setSyncRound((n) => n + 1);
+                          }}
                           syncFolder={prefs.syncFolder}
                           onSyncFolder={(syncFolder) => {
-                            updatePrefs((p) => ({ ...p, syncFolder }));
+                            updatePrefs((p) => ({ ...p, syncFolder, syncServer: null }));
                             setSyncRound((n) => n + 1);
                           }}
                           lockMinutes={prefs.lockMinutes}

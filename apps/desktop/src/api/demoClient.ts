@@ -1163,6 +1163,9 @@ export class DemoBackendClient implements BackendClient {
     this.agentRunning = false;
     return this.agentStatus();
   }
+  syncServerNow(): Promise<SyncResult> {
+    return this.syncFolderNow();
+  }
   async syncFolderNow(): Promise<SyncResult> {
     return {
       older: false,

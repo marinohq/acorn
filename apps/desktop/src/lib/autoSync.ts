@@ -3,6 +3,7 @@ import type { BackendClient } from "../api/client";
 import type { Notify } from "../components/Toasts";
 import { errorText } from "../components/ui";
 import type { SyncResult } from "../types";
+import type { SyncServer } from "./settings";
 
 /** After a change, long enough for several edits in a row to go out together. */
 const AFTER_CHANGE_MS = 5_000;
@@ -12,6 +13,8 @@ interface Options {
   client: BackendClient;
   /** The folder to sync with, or null while it is off or the vault is locked. */
   folder: string | null;
+  /** The user's own server, instead of the folder. */
+  server?: SyncServer | null;
   /** A new number starts over, also after a folder that went back in time stopped it. */
   restart?: number;
   /** Anything whose identity changes when the vault does. */
@@ -34,14 +37,28 @@ export const notWritten = (why: string) =>
   `The folder could not be written: ${why}. The next sync tries again.`;
 
 /** Keeps the vault and its sync folder in step: at unlock, after a change, and every minute. */
-export function useAutoSync({ client, folder, restart, changed, onReceived, notify }: Options) {
+export function useAutoSync({
+  client,
+  folder,
+  server,
+  restart,
+  changed,
+  onReceived,
+  notify,
+}: Options) {
+  const hostId = server?.hostId ?? null;
+  const place = server ? server.folder : folder;
   const live = useRef({ onReceived, notify });
   live.current = { onReceived, notify };
   const run = useRef<(() => void) | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `restart` is a trigger
   useEffect(() => {
-    if (!folder || !client.syncFolderNow) return;
+    if (hostId ? !client.syncServerNow : !place || !client.syncFolderNow) return;
+    const once = async () =>
+      hostId
+        ? client.syncServerNow?.(hostId, place ?? "", false)
+        : client.syncFolderNow?.(place ?? "", false);
     let over = false;
     let busy = false;
     let again = false;
@@ -55,15 +72,31 @@ export function useAutoSync({ client, folder, restart, changed, onReceived, noti
       }
       busy = true;
       try {
-        const r = await client.syncFolderNow?.(folder, false);
+        const r = await once();
         if (over || !r) return;
         if (r.notWritten && !failed) live.current.notify(notWritten(r.notWritten), "error");
         failed = Boolean(r.notWritten);
+        if (r.refused) {
+          over = true;
+          live.current.notify(
+            `Couldn't sync: ${r.refused}. Syncing by itself has stopped until you sync in Vault & sync.`,
+            "error",
+          );
+          return;
+        }
         if (r.older) {
           // Only the user can say whether that was a restored backup or somebody else.
           over = true;
           live.current.notify(
             "The sync folder went back to an earlier state. Syncing has stopped: decide in Vault & sync.",
+            "error",
+          );
+          return;
+        }
+        if (r.wouldDelete) {
+          over = true;
+          live.current.notify(
+            `Another computer deleted ${r.wouldDelete} of your items. Syncing has stopped: decide in Vault & sync.`,
             "error",
           );
           return;
@@ -105,7 +138,7 @@ export function useAutoSync({ client, folder, restart, changed, onReceived, noti
       run.current = null;
       clearInterval(id);
     };
-  }, [client, folder, restart]);
+  }, [client, hostId, place, restart]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `changed` is the trigger
   useEffect(() => {

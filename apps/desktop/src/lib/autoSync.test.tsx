@@ -121,3 +121,12 @@ it("says once that the folder can't be written, and again only after it worked",
   await pass(120_000);
   expect(said()).toBe(2);
 });
+
+it("stops when the server refuses the sign-in: repeating it can get the address blocked", async () => {
+  const { sync, notify } = setup({ refused: "wrong password" });
+  await pass(0);
+  await pass(180_000);
+  expect(sync).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(notify.mock.calls[0]?.[0]).toMatch(/wrong password.*stopped/);
+});

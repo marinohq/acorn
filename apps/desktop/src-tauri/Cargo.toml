@@ -21,6 +21,7 @@ core-ssh = { path = "../../../crates/core-ssh" }
 core-sshconfig = { path = "../../../crates/core-sshconfig" }
 core-store = { path = "../../../crates/core-store" }
 core-sync = { path = "../../../crates/core-sync" }
+core-sync-ssh = { path = "../../../crates/core-sync-ssh" }
 core-term = { path = "../../../crates/core-term" }
 core-theme = { path = "../../../crates/core-theme" }
 core-vault = { path = "../../../crates/core-vault" }

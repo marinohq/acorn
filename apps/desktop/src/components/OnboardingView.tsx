@@ -17,10 +17,19 @@ interface Props {
   /** A vault that already existed is now open or ready to unlock. */
   onOpened: (status: VaultStatus) => void;
   onSyncFolder: (path: string) => void;
+  /** Called when the vault is open here. */
+  onSyncServer?: (at: { address: string; folder: string }) => void;
   onComplete: (status: VaultStatus) => void;
 }
 
-export function OnboardingView({ client, oldVault, onOpened, onSyncFolder, onComplete }: Props) {
+export function OnboardingView({
+  client,
+  oldVault,
+  onOpened,
+  onSyncFolder,
+  onSyncServer,
+  onComplete,
+}: Props) {
   const [{ step, move }, setStep] = useState<{
     step: "create" | "join" | "recovery" | "import";
     move?: "on" | "back";
@@ -92,8 +101,9 @@ export function OnboardingView({ client, oldVault, onOpened, onSyncFolder, onCom
       <JoinVault
         client={client}
         onBack={() => setStep({ step: "create", move: "back" })}
-        onJoined={(st, folder) => {
-          onSyncFolder(folder);
+        onJoined={(st, from) => {
+          if ("address" in from) onSyncServer?.(from);
+          else onSyncFolder(from.folder);
           onOpened(st);
         }}
       />
@@ -160,7 +170,7 @@ export function OnboardingView({ client, oldVault, onOpened, onSyncFolder, onCom
             {busy ? <Spinner /> : null} {busy ? "Creating vault…" : "Create vault"}
           </button>
         </Form>
-        {client.syncJoin && (
+        {(client.syncJoin || client.syncServerJoin) && (
           <button
             type="button"
             className="btn btn-ghost"

@@ -35,6 +35,7 @@ pub use reconnect::{ReconnectPolicy, reconnect_with, reconnect_with_sleeper};
 pub use session::{
     AuthMethod, ConnectTarget, JumpHop, KeyProblem, NegotiatedInfo, Session, SshConfig,
     build_preferred_algorithms, check_certificate, check_private_key, connect, connect_interactive,
+    connect_interactive_at,
 };
 pub use shell::{
     DEFAULT_SHELL_CHANNEL_CAPACITY, ExecOutput, PtyRequest, Shell, ShellEvent, ShellWriter,

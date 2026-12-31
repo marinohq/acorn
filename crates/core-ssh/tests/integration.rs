@@ -7,16 +7,27 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use core_domain::{Hostname, KnownHost, KnownHostMarker, Port, Timestamp, Username};
 use core_ssh::{
-    AuthMethod, ConnectError, ConnectTarget, HostKeyDecision, JumpHop, KnownHostsFile, PtyRequest,
-    ShellEvent, SshConfig, TrustSnapshot, connect,
+    AuthMethod, AuthPromptRequest, AuthPrompter, ConnectError, ConnectTarget, HostKeyDecision,
+    JumpHop, KnownHostsFile, PromptFuture, PtyRequest, ShellEvent, SshConfig, TrustSnapshot,
+    connect, connect_interactive_at,
 };
 use secrecy::SecretString;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
+
+/// Never answers a question.
+struct Nobody;
+
+impl AuthPrompter for Nobody {
+    fn prompt(&self, _: AuthPromptRequest) -> PromptFuture<'_> {
+        Box::pin(async { None })
+    }
+}
 
 struct HarnessEnv {
     key_path: PathBuf,
@@ -434,6 +445,19 @@ async fn two_hop_proxy_jump_verifies_both_hops_and_execs() {
         }
         other => panic!("expected HostKeyRejected(Unknown) for internal hop, got {other:?}"),
     };
+
+    // The bastion answered, so the stop that failed is the server itself. A bastion that isn't
+    // there is the first one.
+    let stop = AtomicUsize::new(9);
+    let config = SshConfig::default();
+    let failed = connect_interactive_at(&target, &partial_trust, &config, &Nobody, &stop).await;
+    assert!(failed.is_err());
+    assert_eq!(stop.load(Ordering::Relaxed), 1);
+    let mut gone = target.clone();
+    gone.jump_chain[0].port = Port::new(1).unwrap();
+    let failed = connect_interactive_at(&gone, &partial_trust, &config, &Nobody, &stop).await;
+    assert!(!failed.unwrap_err().needs_user());
+    assert_eq!(stop.load(Ordering::Relaxed), 0);
 
     // With both hops trusted, ProxyJump succeeds.
     let full_trust = TrustSnapshot::from_vault(vec![bastion_kh, internal_kh]);

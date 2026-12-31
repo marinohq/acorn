@@ -63,6 +63,7 @@ apps/tui             # Ratatui TUI + CLI (acorn-tui)
 apps/desktop/src-tauri/vendor/wry  # wry with one change, see its README
 tools/               # dev container, SSH test harness, e2e/ (desktop journeys), bench/ (memory limits, timings), tasks.sh (runs inside the container)
 .githooks/ .github/  # hooks, CI (calls ./dev ci), issue forms, PR template, dependabot
+selfhost/             # tiny SFTP-only server in a container, for sync
 community/            # shareable looks and extensions, bundled into the app (`pnpm community` checks them)
 Makefile             # passes every target to ./dev, holds no logic
 CONTRIBUTING.md CODE_OF_CONDUCT.md SUPPORT.md CHANGELOG.md SECURITY.md  # community health files

@@ -1,0 +1,29 @@
+# docker compose up -d    (or: podman compose up -d)
+services:
+  acorn-sync:
+    build:
+      context: .
+      dockerfile: Containerfile
+    restart: unless-stopped
+    ports:
+      - "2222:2222"
+    environment:
+      # The public key of each computer, one per line. In Acorn: Keychain, then Copy public key.
+      ACORN_KEYS: |
+        ssh-ed25519 AAAA... laptop
+    volumes:
+      - files:/data/files
+      - keys:/keys
+    read_only: true
+    tmpfs:
+      - /run
+      - /etc/acorn
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, SYS_CHROOT]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    pids_limit: 64
+
+volumes:
+  files:
+  keys:

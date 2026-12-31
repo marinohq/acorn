@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -704,7 +705,7 @@ pub async fn connect(
     trust: &TrustSnapshot,
     config: &SshConfig,
 ) -> Result<Session, ConnectError> {
-    connect_all(target, trust, config, None).await
+    connect_all(target, trust, config, None, &AtomicUsize::new(0)).await
 }
 
 /// Like [`connect`], but asks `prompter` when the configured methods are not enough:
@@ -721,7 +722,23 @@ pub async fn connect_interactive(
     config: &SshConfig,
     prompter: &dyn AuthPrompter,
 ) -> Result<Session, ConnectError> {
-    connect_all(target, trust, config, Some(prompter)).await
+    connect_interactive_at(target, trust, config, prompter, &AtomicUsize::new(0)).await
+}
+
+/// [`connect_interactive`], with `stop` always telling how far it got: the number of the jump host
+/// that is being connected to, or the length of the chain for the target itself. After an error,
+/// that is the stop that failed, and all before it had answered.
+///
+/// # Errors
+/// As [`connect_interactive`].
+pub async fn connect_interactive_at(
+    target: &ConnectTarget,
+    trust: &TrustSnapshot,
+    config: &SshConfig,
+    prompter: &dyn AuthPrompter,
+    stop: &AtomicUsize,
+) -> Result<Session, ConnectError> {
+    connect_all(target, trust, config, Some(prompter), stop).await
 }
 
 async fn connect_all(
@@ -729,6 +746,7 @@ async fn connect_all(
     trust: &TrustSnapshot,
     config: &SshConfig,
     prompter: Option<&dyn AuthPrompter>,
+    stop: &AtomicUsize,
 ) -> Result<Session, ConnectError> {
     if target.jump_chain.len() > MAX_JUMP_HOSTS {
         return Err(ConnectError::TooManyJumpHops {
@@ -747,6 +765,7 @@ async fn connect_all(
     );
 
     for (idx, hop) in target.jump_chain.iter().enumerate() {
+        stop.store(idx, Ordering::Relaxed);
         tracing::debug!(hop = idx, host = %hop.host, port = hop.port.get(), "connecting jump hop");
         let res = connect_one_hop(
             jump_handles.last(),
@@ -772,6 +791,7 @@ async fn connect_all(
         }
     }
 
+    stop.store(target.jump_chain.len(), Ordering::Relaxed);
     tracing::debug!(host = %target.host, port = target.port.get(), "connecting target host");
     let res = connect_one_hop(
         jump_handles.last(),

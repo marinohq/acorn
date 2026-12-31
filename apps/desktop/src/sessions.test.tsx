@@ -120,6 +120,20 @@ describe("Reconnecting", () => {
     expect(backend.events).toHaveLength(2);
   });
 
+  it("doesn't repeat a refused sign-in by itself, but does repeat a silent network", async () => {
+    const { user, backend } = await connected();
+    const connect = vi.spyOn(backend, "connectHost");
+    const error = { status: "error", message: "no", needsUser: false } as const;
+    connect.mockResolvedValueOnce(error).mockResolvedValue({ ...error, needsUser: true });
+    lose(backend, true);
+    await user.click(await screen.findByRole("button", { name: "Try now" }));
+    // The network: it goes on trying.
+    await user.click(await screen.findByRole("button", { name: "Try now" }));
+    await waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", { name: "Reconnect" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop trying" })).toBeNull();
+  });
+
   it("stops when told to", async () => {
     const { user, backend } = await connected();
     lose(backend, true);

@@ -22,9 +22,11 @@ mod remote;
 mod screen_lock;
 mod stream;
 mod sync;
+mod sync_server;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -36,7 +38,7 @@ use core_domain::{
 use core_sftp::TransferQueue;
 use core_ssh::{
     ActiveTunnel, AuthMethod, ConnectError, ConnectTarget, HostKeyDecision, JumpHop,
-    KnownHostsFile, PtyRequest, Session, SshConfig, TrustSnapshot, connect_interactive,
+    KnownHostsFile, PtyRequest, Session, SshConfig, TrustSnapshot, connect_interactive_at,
     fingerprint_sha256_base64,
 };
 // The local agent is a Unix socket; core-ssh only exports the server on unix.
@@ -125,6 +127,9 @@ pub(crate) struct AppState {
     /// Counts how often the vault was locked, and wakes whoever has to stop then.
     pub(crate) locks: watch::Sender<u64>,
     lock_policy: Mutex<LockPolicy>,
+    /// The connection to the server the vault syncs with. Held during a sync, so there is one at
+    /// a time.
+    pub(crate) sync_link: AsyncMutex<Option<sync_server::SyncLink>>,
     #[cfg(unix)]
     pub(crate) agent: AsyncMutex<Option<(SshAgentServer, AgentKeyRing)>>,
 }
@@ -142,6 +147,7 @@ impl AppState {
             offered_keys: guard::OfferedKeys::default(),
             locks: watch::Sender::new(0),
             lock_policy: Mutex::new(LockPolicy::default()),
+            sync_link: AsyncMutex::new(None),
             #[cfg(unix)]
             agent: AsyncMutex::new(None),
         }
@@ -422,9 +428,27 @@ enum ConnectResultDto {
     HostKeyIssue {
         issue: HostKeyIssueDto,
     },
+    #[serde(rename_all = "camelCase")]
     Error {
         message: String,
+        /// The stop that failed: the number of a jump host on the way, or how many there are for
+        /// the server itself. All before it had answered. Missing if that isn't known.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        failed_stop: Option<usize>,
+        /// Trying again changes nothing until the user does something.
+        needs_user: bool,
     },
+}
+
+impl ConnectResultDto {
+    /// One that has nothing to do with the way there.
+    fn error(message: impl Into<String>, needs_user: bool) -> Self {
+        Self::Error {
+            message: message.into(),
+            failed_stop: None,
+            needs_user,
+        }
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -477,6 +501,15 @@ fn cred_to_dto(meta: &ItemMeta, c: &Credential) -> CredentialSummaryDto {
         label: c.label.to_string(),
         username: c.username.as_ref().map(ToString::to_string),
         method: c.secret.method(),
+    }
+}
+
+impl VaultStatusDto {
+    pub(crate) fn not_written(self, why: Option<String>) -> Self {
+        Self {
+            not_written: why,
+            ..self
+        }
     }
 }
 
@@ -762,6 +795,7 @@ pub(crate) async fn lock_now(state: &AppState) -> Result<(), String> {
     }
     state.auth_prompts.cancel_all();
     state.offered_keys.clear();
+    sync_server::drop_link(state);
     #[cfg(unix)]
     if let Some((server, ring)) = state.agent.lock().await.take() {
         ring.clear();
@@ -1173,9 +1207,7 @@ async fn run_connect(
 }
 
 fn was_locked() -> ConnectResultDto {
-    ConnectResultDto::Error {
-        message: "the vault was locked".to_owned(),
-    }
+    ConnectResultDto::error("the vault was locked", true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1195,7 +1227,9 @@ async fn open_session(
         sink.clone(),
         host_id.is_some(),
     );
-    let session = match connect_interactive(&target, &trust, &terminal.ssh, &prompter).await {
+    let stop = AtomicUsize::new(0);
+    let connecting = connect_interactive_at(&target, &trust, &terminal.ssh, &prompter, &stop);
+    let session = match connecting.await {
         Ok(s) => s,
         Err(ConnectError::HostKeyRejected(rej)) => {
             // Only a key of an unknown server: one that changed can't be trusted from here.
@@ -1230,9 +1264,7 @@ async fn open_session(
                     fingerprint,
                 },
                 HostKeyDecision::Trusted => {
-                    return ConnectResultDto::Error {
-                        message: "unexpected trusted rejection".to_owned(),
-                    };
+                    return ConnectResultDto::error("unexpected trusted rejection", true);
                 }
             };
             return ConnectResultDto::HostKeyIssue { issue };
@@ -1241,6 +1273,8 @@ async fn open_session(
         Err(e) => {
             return ConnectResultDto::Error {
                 message: e.to_string(),
+                failed_stop: Some(stop.into_inner()),
+                needs_user: e.needs_user(),
             };
         }
     };
@@ -1290,9 +1324,7 @@ async fn open_session(
                 (ShellInput::Ssh(writer), events)
             }
             Err(e) => {
-                return ConnectResultDto::Error {
-                    message: e.to_string(),
-                };
+                return ConnectResultDto::error(e.to_string(), false);
             }
         }
     };
@@ -1344,6 +1376,55 @@ async fn open_session(
     }
 }
 
+/// Everything needed to connect to a server of the vault, what its group sets included.
+pub(crate) fn way_to(
+    active: &ActiveVault,
+    item_id: ItemId,
+) -> Result<(Host, ConnectTarget, TrustSnapshot, SshConfig), String> {
+    let host = active
+        .index
+        .complete_host(item_id)
+        .ok_or_else(|| "host not found".to_owned())?;
+    let cred = host
+        .credential
+        .and_then(|cid| active.index.credential(cid))
+        .map(|(_, c)| c.clone());
+    let username = host
+        .username
+        .clone()
+        .or_else(|| {
+            std::env::var("USER")
+                .ok()
+                .and_then(|u| Username::new(u).ok())
+        })
+        .ok_or_else(|| "username required".to_owned())?;
+    let auth = match cred {
+        Some(c) => vec![AuthMethod::from_credential(c.secret)],
+        None => vec![AuthMethod::agent()],
+    };
+    let mut visited = BTreeSet::new();
+    visited.insert(item_id);
+    let mut jump_chain = Vec::new();
+    for jump_id in &host.jump_hosts {
+        collect_jump_hops(&active.index, *jump_id, &mut visited, &mut jump_chain)?;
+    }
+    let target = ConnectTarget {
+        host: host.hostname.clone(),
+        port: host.port,
+        username,
+        auth,
+        jump_chain,
+    };
+    let vault_kh: Vec<KnownHost> = active.index.known_hosts().map(|(_, k)| k.clone()).collect();
+    let trust = TrustSnapshot::new(vault_kh, load_user_known_hosts());
+    let ssh = SshConfig {
+        proxy: first_proxy(&host, |id| active.index.complete_host(id)),
+        env: host.env.clone(),
+        ..SshConfig::default()
+    };
+    Ok((host, target, trust, ssh))
+}
+
 #[tauri::command]
 async fn ssh_connect_host(
     state: State<'_, AppState>,
@@ -1361,42 +1442,7 @@ async fn ssh_connect_host(
             .lock()
             .map_err(|_| "state lock poisoned".to_owned())?;
         let active = guard.as_ref().ok_or_else(|| "vault is locked".to_owned())?;
-        let host = &active
-            .index
-            .complete_host(item_id)
-            .ok_or_else(|| "host not found".to_owned())?;
-        let cred = host
-            .credential
-            .and_then(|cid| active.index.credential(cid))
-            .map(|(_, c)| c.clone());
-        let username = host
-            .username
-            .clone()
-            .or_else(|| {
-                std::env::var("USER")
-                    .ok()
-                    .and_then(|u| Username::new(u).ok())
-            })
-            .ok_or_else(|| "username required".to_owned())?;
-        let auth = match cred {
-            Some(c) => vec![AuthMethod::from_credential(c.secret)],
-            None => vec![AuthMethod::agent()],
-        };
-        let mut visited = BTreeSet::new();
-        visited.insert(item_id);
-        let mut jump_chain = Vec::new();
-        for jump_id in &host.jump_hosts {
-            collect_jump_hops(&active.index, *jump_id, &mut visited, &mut jump_chain)?;
-        }
-        let target = ConnectTarget {
-            host: host.hostname.clone(),
-            port: host.port,
-            username,
-            auth,
-            jump_chain,
-        };
-        let vault_kh: Vec<KnownHost> = active.index.known_hosts().map(|(_, k)| k.clone()).collect();
-        let trust = TrustSnapshot::new(vault_kh, load_user_known_hosts());
+        let (host, target, trust, ssh) = way_to(active, item_id)?;
         let terminal = TerminalOptions {
             tmux: host
                 .tmux_auto_attach
@@ -1404,11 +1450,7 @@ async fn ssh_connect_host(
                 .and_then(|n| tmux_session_name(n).ok()),
             startup: host.startup_command.clone(),
             mosh: host.prefer_mosh,
-            ssh: SshConfig {
-                proxy: first_proxy(host, |id| active.index.complete_host(id)),
-                env: host.env.clone(),
-                ..SshConfig::default()
-            },
+            ssh,
         };
         (target, trust, terminal, state.locks.subscribe())
     };
@@ -1743,6 +1785,9 @@ pub fn run() {
             sync::sync_folder_vaults,
             sync::sync_join,
             sync::vault_use_old,
+            sync_server::sync_server_now,
+            sync_server::sync_server_vaults,
+            sync_server::sync_server_join,
             m2_m5::vault_backup_export,
             m2_m5::vault_backup_import,
         ])
@@ -1847,7 +1892,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(
-            matches!(result, ConnectResultDto::Error { message } if message.contains("locked"))
+            matches!(result, ConnectResultDto::Error { message, .. } if message.contains("locked"))
         );
         let mut sent = Vec::new();
         let ended = tokio::time::timeout(soon, tcp.read_to_end(&mut sent)).await;

@@ -22,10 +22,12 @@ version = "0.0.0"
 dependencies = [
  "core-domain",
  "core-platform",
+ "core-sftp",
  "core-ssh",
  "core-sshconfig",
  "core-store",
  "core-sync",
+ "core-sync-ssh",
  "core-term",
  "core-vault",
  "crossterm",
@@ -972,6 +974,23 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.27",
+]
+
+[[package]]
+name = "core-sync-ssh"
+version = "0.0.0"
+dependencies = [
+ "core-domain",
+ "core-sftp",
+ "core-ssh",
+ "core-store",
+ "core-sync",
+ "core-vault",
+ "futures-util",
+ "secrecy",
+ "thiserror 2.0.27",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -777,11 +777,13 @@ class Journeys:
         a, folder = self.app, os.path.join(self.home, "Sync")
         os.makedirs(folder)
         a.nav("Vault & sync")
+        a.click(button("A folder"))
         a.fill("//input[@aria-label='Sync folder path']", "~/Sync")
         a.click(button("Sync now"))
         a.see("received 0")
         b = self.other = self.second_computer()
         b.click("//button[contains(., 'on another computer')]")
+        b.click(button("A folder"))
         b.fill(field("Sync folder"), folder)
         b.click(button("Find vault"))
         b.fill(field("Master password of"), MASTER)
@@ -811,6 +813,38 @@ class Journeys:
         a.click(button("Sync now"))
         a.see("Sent 0, received 1.")
         b.quit()
+        self.other = None
+
+    def another_computer_gets_the_vault_through_the_users_server(self):
+        """No folder and no other program: Acorn carries the files over SSH."""
+        a = self.app
+        a.nav("Vault & sync")
+        a.click(button("My own server"))
+        a.choose("Server", "e2e-pw")
+        a.click(button("Sync now"))
+        a.see("received 0")
+        assert self.pw.sh("stat -c %a /home/tester/acorn-sync") == "700"
+        c = self.other = self.second_computer("third")
+        c.click("//button[contains(., 'on another computer')]")
+        c.fill(field("Server"), f"tester@127.0.0.1:{self.pw.port}")
+        c.fill(field("Password on the server"), PASSWORD)
+        c.click(button("Find vault"))
+        # Nothing about the vault is asked before the server's key was checked.
+        c.see("Go on only if its key is really this one")
+        c.click(button("The key is right, go on"))
+        c.fill(field("Master password of"), MASTER)
+        c.click(button("Open vault"))
+        c.find("//button[@aria-label='Connect to e2e-pw']")
+        c.click("//button[@aria-label='Edit e2e-inner']")
+        c.fill(f"{DIALOG}//label[contains(span, 'Notes')]//textarea", "through the server")
+        c.click(f"{DIALOG}//button[starts-with(normalize-space(), 'Save')]")
+        c.gone(DIALOG)
+        c.nav("Vault & sync")
+        c.click(button("Sync now"))
+        c.see("Sent 1, received 0.")
+        a.click(button("Sync now"))
+        a.see("Sent 0, received 1.")
+        c.quit()
         self.other = None
 
     def devices_from_the_private_network_become_hosts(self):
@@ -1428,6 +1462,7 @@ class Journeys:
         imported_proxy_jump_and_key_file,
         generated_key_is_installed_and_signs_in,
         a_second_computer_gets_the_vault_through_a_folder,
+        another_computer_gets_the_vault_through_the_users_server,
         devices_from_the_private_network_become_hosts,
         servers_from_another_app_are_imported,
         a_host_starts_its_command_and_tunnel_and_names_its_system,
@@ -1600,8 +1635,8 @@ def start(args, work, cleanup):
         cleanup.append(app.quit)
         return app
 
-    def second_computer():
-        other = os.path.join(work, "second")
+    def second_computer(name="second"):
+        other = os.path.join(work, name)
         os.makedirs(os.path.join(other, "run"), mode=0o700)
         return open_app({**env, "HOME": other, "XDG_RUNTIME_DIR": os.path.join(other, "run")})
 

@@ -3,6 +3,15 @@
 use std::path::PathBuf;
 
 /// Parsed top-level command.
+/// Where the synced vault lies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// A folder on this computer that something else syncs.
+    Folder(PathBuf),
+    /// A folder on the user's own server, reached over SSH.
+    Server { target: String, folder: String },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     /// Launch the interactive Ratatui host/snippet/tunnel/health browser.
@@ -16,9 +25,9 @@ pub enum Command {
     /// Run the optional built-in SSH agent over a `0600` Unix socket.
     Agent { socket: Option<PathBuf> },
     /// Run BYO-folder end-to-end encrypted vault sync.
-    Sync { folder: PathBuf, accept_older: bool },
+    Sync { place: Place, accept_older: bool },
     /// Open a vault from a sync folder on a computer that has none.
-    Join { folder: PathBuf },
+    Join { place: Place },
     /// List or remove trusted host keys from the vault.
     KnownHosts { remove: Option<String> },
     /// Import hosts from an OpenSSH config file (defaults to `~/.ssh/config`).
@@ -132,25 +141,42 @@ where
             name @ ("sync" | "join") => {
                 let mut accept_older = false;
                 let mut folder = None;
-                for arg in &args[i + 1..] {
+                let mut server = None;
+                let mut rest = args[i + 1..].iter();
+                while let Some(arg) = rest.next() {
                     match arg.as_str() {
-                        "--accept-older" if name == "sync" => accept_older = true,
+                        "--accept-older" | "--accept-deletions" if name == "sync" => {
+                            accept_older = true
+                        }
+                        "--server" if server.is_none() => {
+                            let target = rest.next().filter(|t| !t.starts_with('-'));
+                            server = Some(target.ok_or("--server requires a server")?.clone());
+                        }
                         other if other.starts_with('-') || folder.is_some() => {
                             return Err(format!("unknown {name} option: {other}"));
                         }
-                        path => folder = Some(PathBuf::from(path)),
+                        path => folder = Some(path.to_owned()),
                     }
                 }
-                let folder = folder.ok_or_else(|| format!("{name} requires a folder path"))?;
+                let place = match (server, folder) {
+                    (Some(target), folder) => Place::Server {
+                        target,
+                        folder: folder.unwrap_or_default(),
+                    },
+                    (None, Some(folder)) => Place::Folder(folder.into()),
+                    (None, None) => {
+                        return Err(format!("{name} requires a folder path, or --server"));
+                    }
+                };
                 return Ok(CliArgs {
                     vault_path,
                     command: if name == "sync" {
                         Command::Sync {
-                            folder,
+                            place,
                             accept_older,
                         }
                     } else {
-                        Command::Join { folder }
+                        Command::Join { place }
                     },
                 });
             }
@@ -214,7 +240,12 @@ USAGE:
   acorn-tui [--vault <path>] health              Run vault security & hygiene audit
   acorn-tui [--vault <path>] agent [--socket P]  Run built-in vault SSH agent (0600 socket)
   acorn-tui [--vault <path>] sync <folder>       Sync the vault through a folder, encrypted
-                                                 (--accept-older: use a folder that went back)
+                                                 (--accept-older: use a folder that went back,
+                                                 --accept-deletions: also when much would go)
+  acorn-tui [--vault <path>] sync --server <host> [folder]
+                                                 The same through your own SSH server
+  acorn-tui [--vault <path>] join --server <user@host[:port]> [folder]
+                                                 Open a vault from your own SSH server
   acorn-tui [--vault <path>] join <folder>       Open a synced vault on a new computer
   acorn-tui [--vault <path>] known-hosts [rm H]  List or remove trusted host keys
   acorn-tui [--vault <path>] import-config [P]   Import hosts from ssh_config(5)
@@ -287,7 +318,7 @@ mod tests {
         assert_eq!(
             parse_args(["sync", "/tmp/sync-dir"]).unwrap().command,
             Command::Sync {
-                folder: PathBuf::from("/tmp/sync-dir"),
+                place: Place::Folder(PathBuf::from("/tmp/sync-dir")),
                 accept_older: false,
             }
         );
@@ -296,17 +327,42 @@ mod tests {
                 .unwrap()
                 .command,
             Command::Sync {
-                folder: PathBuf::from("/s"),
+                place: Place::Folder(PathBuf::from("/s")),
                 accept_older: true,
             }
         );
         assert_eq!(
             parse_args(["join", "/s"]).unwrap().command,
             Command::Join {
-                folder: PathBuf::from("/s"),
+                place: Place::Folder(PathBuf::from("/s")),
             }
         );
         assert!(parse_args(["join"]).is_err());
+        let server = |folder: &str| Place::Server {
+            target: "me@nas".into(),
+            folder: folder.into(),
+        };
+        assert_eq!(
+            parse_args(["join", "--server", "me@nas"]).unwrap().command,
+            Command::Join { place: server("") }
+        );
+        assert_eq!(
+            parse_args([
+                "sync",
+                "--server",
+                "me@nas",
+                "backup/acorn",
+                "--accept-older"
+            ])
+            .unwrap()
+            .command,
+            Command::Sync {
+                place: server("backup/acorn"),
+                accept_older: true,
+            }
+        );
+        assert!(parse_args(["sync", "--server"]).is_err());
+        assert!(parse_args(["sync", "--server", "--accept-older"]).is_err());
         assert!(parse_args(["sync", "/s", "/t"]).is_err());
         assert_eq!(
             parse_args(["known-hosts"]).unwrap().command,
