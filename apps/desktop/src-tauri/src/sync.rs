@@ -357,6 +357,7 @@ mod tests {
         assert!(after(now, Some(old.revision + 1)).is_ok());
         assert!(after(None, Some(1)).is_err());
         drop(store);
+        drop(tui);
         drop(guard);
         drop(state);
         std::fs::remove_dir_all(&home).unwrap();
