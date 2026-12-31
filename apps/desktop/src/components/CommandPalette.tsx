@@ -12,7 +12,7 @@ import { Found, Kbd, useDialogFocus, Why } from "./ui";
 export interface PaletteCommand {
   id: string;
   label: string;
-  group: "Commands" | "Navigate" | "Snippets" | "Sessions";
+  group: "Commands" | "Navigate" | "Snippets" | "Sessions" | "Typed on this server";
   icon: ReactNode;
   keywords?: string;
   hint?: string;
