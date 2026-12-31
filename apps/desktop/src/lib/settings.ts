@@ -202,6 +202,8 @@ export interface UiPrefs {
   lockMinutes: number;
   /** Also lock with the screen, and when the computer sleeps. */
   lockWithScreen: boolean;
+  /** Socket of the SSH agent to sign in with. Empty means the system's. */
+  agentSocket: string;
 }
 
 /** A set of sessions to open together. */
@@ -272,6 +274,7 @@ const DEFAULT_UI_PREFS: UiPrefs = {
   autoSync: false,
   lockMinutes: 15,
   lockWithScreen: true,
+  agentSocket: "",
 };
 
 /** Copy only entries whose value passes `ok`, capped so storage can't balloon. */
@@ -307,6 +310,7 @@ export function loadUiPrefs(storage: Storage | undefined = safeStorage()): UiPre
       autoSync: raw?.autoSync === true,
       lockMinutes: LOCK_MINUTES.find((m) => m === raw?.lockMinutes) ?? 15,
       lockWithScreen: raw?.lockWithScreen !== false,
+      agentSocket: typeof raw?.agentSocket === "string" ? raw.agentSocket.slice(0, 1024) : "",
       recentHostIds: strings(raw?.recentHostIds),
       extensions: Array.isArray(raw?.extensions)
         ? raw.extensions.filter(isExtension).slice(0, 100)

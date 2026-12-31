@@ -15,6 +15,7 @@ import { notWritten, secretsChanged } from "../lib/autoSync";
 import { LOCK_MINUTES, type SyncServer } from "../lib/settings";
 import { DEFAULT_SERVER_FOLDER } from "../lib/syncServer";
 import type { AgentStatus, HealthFinding, HostSummary, SyncResult } from "../types";
+import { AgentChoice } from "./AgentChoice";
 import { Form } from "./Form";
 import { Route } from "./Route";
 import { Select } from "./Select";
@@ -35,6 +36,8 @@ interface Props {
   autoSync: boolean;
   lockMinutes: number;
   lockWithScreen: boolean;
+  agentSocket: string;
+  onAgentSocket: (socket: string) => void;
   onAutoLock: (lock: { lockMinutes?: number; lockWithScreen?: boolean }) => void;
   onAutoSync: (on: boolean) => void;
   onLock: () => void;
@@ -59,6 +62,8 @@ export function VaultView({
   autoSync,
   lockMinutes,
   lockWithScreen,
+  agentSocket,
+  onAgentSocket,
   onAutoLock,
   onAutoSync,
   onLock,
@@ -484,6 +489,10 @@ export function VaultView({
                   });
               }}
             />
+          )}
+
+          {client.chooseAgent && (
+            <AgentChoice client={client} socket={agentSocket} onChange={onAgentSocket} />
           )}
 
           {client.agentStatus && (

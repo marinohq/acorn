@@ -179,6 +179,8 @@ it("the vault page shows the way to the sync folder, and what every button did",
       autoSync={false}
       lockMinutes={15}
       lockWithScreen
+      agentSocket=""
+      onAgentSocket={() => {}}
       onAutoLock={() => {}}
       onAutoSync={() => {}}
       onLock={() => {}}

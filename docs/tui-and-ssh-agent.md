@@ -77,3 +77,20 @@ git pull
 ```
 
 Only your own user can open the socket. The keys leave the agent when you stop it or lock the vault. The agent isn't available on Windows yet.
+
+## Sign in with the agent of your password manager
+
+Hosts without a credential of their own sign in with an SSH agent. Normally that is the one of your system. Bitwarden and 1Password have one too: your keys stay in the password manager, and it can ask you before each use.
+
+1. Switch on the SSH agent in the settings of your password manager.
+2. In Acorn, open **Vault & sync → Agent for signing in**.
+3. Choose your password manager. If it isn't listed, choose **Another socket** and enter the path, for example `~/.bitwarden-ssh-agent.sock`.
+4. Set the **Credential** of the host to **System SSH agent**, and connect.
+
+The choice counts from the next connection on, and stays on this computer. `acorn-tui` uses the agent named by `SSH_AUTH_SOCK`:
+
+```sh
+SSH_AUTH_SOCK=~/.bitwarden-ssh-agent.sock acorn-tui
+```
+
+On Windows, both programs take the place of the system's agent. There is nothing to choose.

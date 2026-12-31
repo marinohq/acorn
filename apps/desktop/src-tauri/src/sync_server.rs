@@ -10,8 +10,7 @@ use std::time::Duration;
 use core_domain::{ItemId, QuickConnect, Timestamp, Username, VaultId};
 use core_sftp::SftpClient;
 use core_ssh::{
-    AuthMethod, ConnectError, ConnectTarget, HostKeyDecision, Session, SshConfig, TrustSnapshot,
-    connect,
+    AuthMethod, ConnectError, ConnectTarget, HostKeyDecision, Session, TrustSnapshot, connect,
 };
 use core_store::VaultIndex;
 use core_sync::{Accept, SyncError, join_contents};
@@ -427,7 +426,7 @@ async fn sign_in(
         auth,
         jump_chain: Vec::new(),
     };
-    let config = SshConfig::default();
+    let config = crate::agent_choice::ssh_config();
     let trust = TrustSnapshot::new(Vec::new(), load_user_known_hosts());
     let rejected = match connect(&target, &trust, &config).await {
         Ok(session) => return Ok(SignedIn::Yes(session)),
