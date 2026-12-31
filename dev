@@ -266,7 +266,7 @@ usage() {
   ci                    exactly what CI runs
   desktop               desktop app: frontend checks + backend tests (host: pnpm, WebKitGTK dev)
   e2e                   drive the real desktop app against real sshd (host: Xvfb, WebKitWebDriver)
-  windows               type-check the core crates and acorn-tui for Windows
+  windows               lint the core crates and acorn-tui for Windows
   shell                 interactive shell in the dev container
   run <cmd> [args]      run one command in the dev container
   up | down             start or stop the OpenSSH test harness

@@ -137,7 +137,13 @@ mod tests {
         remove_dead_socket(&path);
         assert!(path.exists());
         drop(live);
-        remove_dead_socket(&path);
+        // macOS can hand the open socket to a program that another test starts at that moment, and
+        // it lives until that program ends.
+        let until = Instant::now() + Duration::from_secs(5);
+        while path.exists() && Instant::now() < until {
+            remove_dead_socket(&path);
+            std::thread::sleep(Duration::from_millis(20));
+        }
         assert!(!path.exists());
     }
 

@@ -972,7 +972,9 @@ mod tests {
         let presets = super::themes_list();
         let name = String::from("Grey");
         let grey = "foreground #777777\nbackground #666666\ncursor #ffffff\n".to_owned()
-            + &(0..16).fold(String::new(), |all, i| format!("{all}color{i} #6{i:x}6666\n"));
+            + &(0..16).fold(String::new(), |all, i| {
+                format!("{all}color{i} #6{i:x}6666\n")
+            });
         let imported = super::themes_import(name, grey).unwrap();
         let fixed = super::themes_auto_fix_contrast(imported.0.clone());
         assert!(!imported.1.meets_aa && fixed.1.meets_aa);
@@ -983,7 +985,10 @@ mod tests {
         }
         let known: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        assert_eq!(known, sent, "run it with ACORN_WRITE=1 and look at what changed");
+        assert_eq!(
+            known, sent,
+            "run it with ACORN_WRITE=1 and look at what changed"
+        );
     }
 
     use super::*;

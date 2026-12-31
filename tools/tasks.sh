@@ -9,6 +9,7 @@ step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 fmt() {
   step "format"
   cargo fmt --all
+  cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --all
   taplo fmt
   # shellcheck disable=SC2086
   shfmt -w $SHELL_FILES
@@ -17,6 +18,7 @@ fmt() {
 fmt_check() {
   step "format check"
   cargo fmt --all --check
+  cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --all --check
   taplo fmt --check
   # shellcheck disable=SC2086
   shfmt -d $SHELL_FILES
