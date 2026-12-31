@@ -153,6 +153,16 @@ fn look_at(file: &Path) -> Option<Look> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
+/// The clock for file times stands still for up to 16 ms on Windows. Two saves in one step look
+/// the same if they are equally long, so a file saved just now can't be told from the next save.
+const CLOCK_STEP: Duration = Duration::from_millis(50);
+
+/// Whether every later save will look different. A time that lies ahead says nothing about that,
+/// but waiting for it could take years.
+fn settled(look: Look) -> bool {
+    look.0.elapsed().map_or(true, |age| age >= CLOCK_STEP)
+}
+
 /// A copy of a server's file, in a folder of its own that only this user can look into.
 #[derive(Clone)]
 struct LocalCopy {
@@ -461,6 +471,7 @@ impl Edited {
                 e => e.to_string(),
             });
         }
+        tokio::time::sleep(CLOCK_STEP).await;
         let tried = look_at(&copy.file);
         copy.set_sent(tried);
         Ok(Self {
@@ -475,7 +486,7 @@ impl Edited {
     /// Send the copy if it was saved since the last time.
     async fn look(&mut self) -> Option<EditEvent> {
         let now = look_at(&self.copy.file)?; // An editor may be replacing it right now.
-        if Some(now) == self.tried {
+        if Some(now) == self.tried || !settled(now) {
             return None;
         }
         self.tried = Some(now);
@@ -583,8 +594,18 @@ mod tests {
     fn sent_copy(base: &Path) -> LocalCopy {
         let copy = LocalCopy::new(base, "app.conf").unwrap();
         std::fs::write(&copy.file, "from the server").unwrap();
+        std::thread::sleep(CLOCK_STEP);
         copy.set_sent(look_at(&copy.file));
         copy
+    }
+
+    /// On Windows, a save right after a transfer looked like what the server had, and was deleted.
+    #[test]
+    fn a_file_saved_just_now_is_not_taken_for_sent() {
+        let now = SystemTime::now();
+        assert!(!settled((now, 15)));
+        assert!(settled((now - 2 * CLOCK_STEP, 15)));
+        assert!(settled((now + Duration::from_secs(3600), 15)));
     }
 
     #[test]
@@ -654,6 +675,7 @@ mod tests {
         for name in [".sent", ".Sent", ".x.1.acorn-part", "a.sent"] {
             let copy = LocalCopy::new(&base, name).unwrap();
             std::fs::write(&copy.file, "from the server").unwrap();
+            std::thread::sleep(CLOCK_STEP);
             copy.set_sent(look_at(&copy.file));
             let content = || std::fs::read_to_string(&copy.file).unwrap();
             assert_eq!(content(), "from the server", "{name}");

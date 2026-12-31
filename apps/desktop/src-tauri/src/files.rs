@@ -196,10 +196,8 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         assert_eq!(path, dir.to_string_lossy());
-        assert_eq!(
-            parent.unwrap(),
-            std::env::temp_dir().to_string_lossy().trim_end_matches('/')
-        );
+        // As paths: the system's own may end in a slash, or a backslash on Windows.
+        assert_eq!(Path::new(&parent.unwrap()), std::env::temp_dir());
         assert_eq!((entries[0].size, entries[0].is_dir), (5, false));
         assert!(entries[1].is_dir);
     }

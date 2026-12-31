@@ -1025,6 +1025,7 @@ mod tests {
         let bytes = read_backup(&big).expect("read");
         assert_eq!(bytes.len(), MAX_BACKUP_BYTES + 1);
         assert!(import_encrypted(&bytes, &SecretString::from("x")).is_err());
+        drop(state);
         std::fs::remove_dir_all(&home).expect("clean up");
     }
 
@@ -1050,6 +1051,7 @@ mod tests {
 
         *state.active.lock().expect("lock") = None;
         assert!(backup(&state, &master, &pass, &file).is_err());
+        drop(state);
         std::fs::remove_dir_all(&home).expect("clean up");
     }
 

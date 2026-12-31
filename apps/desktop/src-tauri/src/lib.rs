@@ -1775,6 +1775,7 @@ mod tests {
         assert!(unlocked.is_err());
         unlock(&state, |header| unlock_with_password(header, &password)).unwrap();
         assert!(state.active.lock().unwrap().is_some());
+        drop(state); // Windows deletes no file that is open.
         std::fs::remove_dir_all(home).unwrap();
     }
 
@@ -1832,6 +1833,7 @@ mod tests {
         let ended = tokio::time::timeout(soon, tcp.read_to_end(&mut sent)).await;
         assert!(ended.is_ok(), "the connection is still open");
         assert!(state.sessions.lock().await.is_empty());
+        drop(state);
         std::fs::remove_dir_all(&home).unwrap();
     }
 
