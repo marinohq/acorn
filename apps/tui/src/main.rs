@@ -17,8 +17,9 @@ use core_domain::{
     HealthSeverity, ItemKind, ItemMeta, ItemPayload, Label, Timestamp, VaultId, VaultInfo,
 };
 use core_sftp::SftpClient;
+use core_ssh::Session;
 #[cfg(unix)]
-use core_ssh::{AgentKeyRing, Session, SshAgentServer};
+use core_ssh::{AgentKeyRing, SshAgentServer};
 use core_sshconfig::{
     ParseOptions, StdConfigFs, default_config_path, export_ssh_config, load as load_ssh_config,
     plan_import,
