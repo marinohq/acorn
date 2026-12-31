@@ -106,6 +106,19 @@ impl ConnectError {
     pub fn is_retryable(&self) -> bool {
         matches!(self, Self::Transport { .. } | Self::Timeout)
     }
+
+    /// Whether trying again changes nothing until the user does something. Repeating a refused
+    /// sign-in can also get this computer's address blocked.
+    ///
+    /// Not the opposite of [`ConnectError::is_retryable`]: a server that is just starting may
+    /// break off in the middle of the handshake, and is worth another try.
+    #[must_use]
+    pub fn needs_user(&self) -> bool {
+        !matches!(
+            self,
+            Self::Transport { .. } | Self::Timeout | Self::Protocol { .. }
+        )
+    }
 }
 
 /// Errors returned by an established [`crate::Session`] or [`crate::Shell`].
@@ -128,6 +141,19 @@ pub enum SshError {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    /// Ten refused sign-ins in a row can get the user's address blocked.
+    #[test]
+    fn a_refused_sign_in_waits_for_the_user_and_a_lost_line_does_not() {
+        let refused = ConnectError::AuthFailed {
+            methods_tried: vec!["password"],
+        };
+        assert!(refused.needs_user());
+        assert!(ConnectError::AgentKeysExhausted { tried: 6 }.needs_user());
+        assert!(!ConnectError::Timeout.needs_user());
+        let message = String::new();
+        assert!(!ConnectError::Protocol { message }.needs_user());
+    }
 
     #[test]
     fn host_key_rejection_only_converts_unknown_to_known_host() {
