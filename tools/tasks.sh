@@ -47,7 +47,7 @@ test_() {
   step "tests"
   if [ "${1:-}" = "--unit" ]; then
     shift
-    cargo nextest run --workspace --locked --no-tests=pass -E 'not binary(/integration/)' "$@"
+    cargo nextest run --workspace --locked --no-tests=pass -E 'not binary(/integration|interop/)' "$@"
   else
     cargo nextest run --workspace --locked --no-tests=pass "$@"
   fi
