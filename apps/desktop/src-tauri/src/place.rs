@@ -205,6 +205,7 @@ mod tests {
         assert_eq!(who("CORE-SW.example.net", ""), Some(switch));
         assert_eq!(who("printer", "192.0.2.77"), None);
         drop(guard);
+        drop(state); // Windows deletes no file that is open.
         std::fs::remove_dir_all(&home).unwrap();
     }
 
