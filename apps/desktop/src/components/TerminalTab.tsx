@@ -61,6 +61,7 @@ import { QuickEcho } from "../lib/quickEcho";
 import { quietStyles } from "../lib/quietStyles";
 import { type ReconnectState, reconnectReset } from "../lib/reconnect";
 import { Recorder, type RecordingFile } from "../lib/recorder";
+import { ShellFolder } from "../lib/shellFolder";
 import { ShellMarks } from "../lib/shellMarks";
 import { isMac, matchShortcut, shortcutLabel } from "../lib/shortcuts";
 import { Suggestions } from "../lib/suggest";
@@ -150,6 +151,8 @@ interface Props {
   onBell: (tabId: string) => void;
   onTitle: (tabId: string, title: string) => void;
   onCommandDone?: (tabId: string, done: CommandDone) => void;
+  /** The shell went to another folder. */
+  onFolder?: (tabId: string, path: string) => void;
   onOpenSftp?: (tab: SessionTabState) => void;
   onToggleTools?: (tab: SessionTabState) => void;
   toolsOpen?: boolean;
@@ -416,6 +419,7 @@ export function TerminalTab({
   onBell,
   onCommandDone,
   onTitle,
+  onFolder,
   onOpenSftp,
   onToggleTools,
   toolsOpen,
@@ -464,6 +468,7 @@ export function TerminalTab({
     onBell,
     onCommandDone,
     onTitle,
+    onFolder,
     onFocus,
   };
   const live = useRef(props);
@@ -715,6 +720,9 @@ export function TerminalTab({
       recorderRef.current?.resize(cols, rows);
     });
     const bellSub = term.onBell(() => live.current.onBell(live.current.tab.id));
+    const folder = new ShellFolder(term, (path) =>
+      live.current.onFolder?.(live.current.tab.id, path),
+    );
     const titleSub = term.onTitleChange((t) => live.current.onTitle(live.current.tab.id, t));
 
     // Before the terminal opens, or it is drawn without the chip first. That way measures one
@@ -864,6 +872,7 @@ export function TerminalTab({
       cursorRest.dispose();
       bellSub.dispose();
       titleSub.dispose();
+      folder.dispose();
       if (webglRef.current) {
         try {
           webglRef.current.dispose();

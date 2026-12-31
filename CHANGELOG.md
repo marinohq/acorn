@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Groups: make them, change them, and give their hosts a username, a credential and jump hosts. A host uses its own settings first. `acorn-tui` and the export to `ssh_config` use them too.
 - Duplicate a server, from its details or its form. The copy opens filled in, with the address selected, and is only saved when you say so.
 - Acorn tells you when a command that ran 10 seconds or longer ends in a session you aren't looking at, and whether it failed. If the window is in the background, its taskbar entry asks for attention. The shell has to mark its commands (OSC 133), as fish does (**Appearance → Terminal → Typing** turns it off).
+- The files beside a terminal go where its shell goes, if the shell says where it is. `fish` does, and so does `bash` on Debian and Ubuntu. A button beside the path turns it off.
 - The app installs as **Acorn SSH**, with the ID `io.github.marinohq.Acorn`. Settings for look and layout from earlier test builds start afresh; the vault stays.
 - A new logo, app icon and mascot: a padlock shaped like an acorn, and a chipmunk at a laptop. You meet them at first start, on the lock screen, before you have hosts, and in About.
 - New standard colours, bark and terracotta, in dark and light. They are also two looks, Acorn and Acorn light, which `acorn-tui` has too.

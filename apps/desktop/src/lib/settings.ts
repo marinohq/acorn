@@ -176,6 +176,8 @@ export interface UiPrefs {
   hostIcons: Record<string, string>;
   /** Show the details pane beside the host list. */
   hostDetails: boolean;
+  /** The files of a server go where its shell goes. */
+  followShell: boolean;
   /** Host id -> epoch ms of the last successful connect. */
   lastConnected: Record<string, number>;
   workspaces: Workspace[];
@@ -250,6 +252,7 @@ const DEFAULT_UI_PREFS: UiPrefs = {
   icons: [],
   hostIcons: {},
   hostDetails: true,
+  followShell: true,
   lastConnected: {},
   workspaces: [],
   looks: [],
@@ -293,6 +296,7 @@ export function loadUiPrefs(storage: Storage | undefined = safeStorage()): UiPre
       icons: iconsFrom(raw?.icons),
       hostIcons: recordOf(raw?.hostIcons, (x): x is string => typeof x === "string"),
       hostDetails: raw?.hostDetails !== false,
+      followShell: raw?.followShell !== false,
       lastConnected: recordOf(raw?.lastConnected, isTimestamp),
       workspaces: workspacesFrom(raw?.workspaces),
       looks: looksFrom(raw?.looks),
