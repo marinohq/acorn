@@ -67,7 +67,7 @@ dependencies = [
  "chacha20poly1305 0.11.0",
  "cipher 0.5.2",
  "cookie-factory",
- "hkdf 0.13.0",
+ "hkdf",
  "hmac 0.13.0",
  "hpke",
  "i18n-embed",
@@ -97,7 +97,7 @@ dependencies = [
  "bech32",
  "chacha20poly1305 0.11.0",
  "cookie-factory",
- "hkdf 0.13.0",
+ "hkdf",
  "hpke",
  "io_tee",
  "nom",
@@ -833,7 +833,7 @@ dependencies = [
  "core-domain",
  "core-store",
  "core-vault",
- "hkdf 0.12.4",
+ "hkdf",
  "hmac 0.12.1",
  "rand 0.8.8",
  "secrecy",
@@ -871,7 +871,7 @@ dependencies = [
  "core-domain",
  "getrandom 0.4.4",
  "hex",
- "hkdf 0.13.0",
+ "hkdf",
  "secrecy",
  "serde",
  "serde_json",
@@ -1414,7 +1414,7 @@ dependencies = [
  "digest 0.11.3",
  "ff",
  "group",
- "hkdf 0.13.0",
+ "hkdf",
  "hybrid-array",
  "pem-rfc7468",
  "pkcs8",
@@ -2155,15 +2155,6 @@ checksum = "e712f64ec3850b98572bffac52e2c6f282b29fe6c5fa6d42334b30be438d95c1"
 
 [[package]]
 name = "hkdf"
-version = "0.12.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b5f8eb2ad728638ea2c7d47a21db23b7b58a72ed6a38256b8a1849f15fbbdf7"
-dependencies = [
- "hmac 0.12.1",
-]
-
-[[package]]
-name = "hkdf"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
@@ -2198,7 +2189,7 @@ dependencies = [
  "aead 0.6.1",
  "chacha20poly1305 0.11.0",
  "curve25519-dalek",
- "hkdf 0.13.0",
+ "hkdf",
  "hybrid-array",
  "ml-kem",
  "p256",
