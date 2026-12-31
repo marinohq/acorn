@@ -2,6 +2,7 @@
 
 mod error;
 mod index;
+mod inherit;
 mod migrations;
 mod repo;
 mod restore;

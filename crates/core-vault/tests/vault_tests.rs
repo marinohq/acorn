@@ -680,10 +680,9 @@ fn backup_encrypted_round_trip_and_guards() {
         (cred_meta, sample_credential("deploy-pw", "s3cr3t-v@lue")),
         (
             group_meta,
-            ItemPayload::Group(Group {
-                label: Label::new("production").unwrap_or_else(|e| panic!("label: {e}")),
-                parent: None,
-            }),
+            ItemPayload::Group(Group::new(
+                Label::new("production").unwrap_or_else(|e| panic!("label: {e}")),
+            )),
         ),
         (
             kh_meta,

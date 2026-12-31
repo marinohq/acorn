@@ -94,8 +94,22 @@ export interface HostInput {
 
 export interface GroupSummary {
   id: string;
+  revision: number;
   label: string;
   parentId: string | null;
+  /** These three are for hosts in the group that don't have their own. */
+  username: string | null;
+  credentialId: string | null;
+  jumpHosts: string[];
+}
+
+export interface GroupInput {
+  id?: string;
+  revision?: number | null;
+  label: string;
+  username: string | null;
+  credentialId: string | null;
+  jumpHosts: string[];
 }
 
 /** Non-secret credential metadata returned to the UI. Secrets never cross IPC. */

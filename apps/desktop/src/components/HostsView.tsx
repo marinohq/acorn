@@ -59,6 +59,7 @@ interface Props {
   onLayoutChange: (l: "grid" | "list") => void;
   onConnect: (h: HostSummary) => void;
   onEdit: (h: HostSummary) => void;
+  onEditGroup?: (g: GroupSummary) => void;
   onDuplicate?: (h: HostSummary) => void;
   /** With an address to start from, if there is one. */
   onAdd: (address?: string) => void;
@@ -89,6 +90,7 @@ export function HostsView({
   onLayoutChange,
   onConnect,
   onEdit,
+  onEditGroup,
   onDuplicate,
   onAdd,
   links,
@@ -152,13 +154,16 @@ export function HostsView({
     id: string;
     title: string;
     hosts: HostSummary[];
+    group?: GroupSummary;
     /** What all of them share. The heading says it once, so the rows needn't. */
     env?: Environment;
   }> = [];
   if (groups.length > 0 && !groupFilter) {
     for (const g of groups) {
       const list = filtered.filter((h) => h.groupId === g.id);
-      if (list.length) sections.push({ id: g.id, title: g.label, hosts: list });
+      // An empty one shows too, or nobody could fill or delete it.
+      if (list.length || !filtering)
+        sections.push({ id: g.id, title: g.label, hosts: list, group: g });
     }
     const known = new Set(groups.map((g) => g.id));
     const rest = filtered.filter((h) => !h.groupId || !known.has(h.groupId));
@@ -562,6 +567,14 @@ export function HostsView({
                         <EnvPill env={s.env} />
                       )}
                       <span className="group-count">{s.hosts.length}</span>
+                      {s.group && onEditGroup && (
+                        <IconButton
+                          label={`Edit group ${s.title}`}
+                          onClick={() => s.group && onEditGroup(s.group)}
+                        >
+                          <Pencil size={13} />
+                        </IconButton>
+                      )}
                     </h2>
                   )}
                   <ul className={layout === "grid" ? "host-grid" : "host-table"}>

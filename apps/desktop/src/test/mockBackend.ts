@@ -4,6 +4,7 @@ import type {
   AuthPrompt,
   ConnectResult,
   CredentialSummary,
+  GroupInput,
   GroupSummary,
   HostInput,
   HostSummary,
@@ -80,6 +81,20 @@ export class MockBackend implements BackendClient {
   }
   async listGroups(): Promise<GroupSummary[]> {
     return [...this.groups];
+  }
+  async saveGroup(input: GroupInput): Promise<GroupSummary> {
+    const old = this.groups.find((g) => g.id === input.id);
+    const saved: GroupSummary = {
+      ...input,
+      id: input.id ?? `g-${this.groups.length + 1}`,
+      revision: nextRevision(this.groups, input),
+      parentId: old?.parentId ?? null,
+    };
+    this.groups = put(this.groups, saved);
+    return saved;
+  }
+  async deleteGroup(id: string): Promise<void> {
+    this.groups = this.groups.filter((g) => g.id !== id);
   }
   async listCredentials(): Promise<CredentialSummary[]> {
     return [...this.credentials];
