@@ -13,6 +13,7 @@ import type {
   Extension,
   ExtensionOutput,
   FolderVault,
+  GroupInput,
   GroupSummary,
   HealthFinding,
   HostInput,
@@ -62,6 +63,8 @@ export interface BackendClient {
   deleteHost(id: string): Promise<void>;
 
   listGroups(): Promise<GroupSummary[]>;
+  saveGroup?(input: GroupInput): Promise<GroupSummary>;
+  deleteGroup?(id: string): Promise<void>;
   listCredentials(): Promise<CredentialSummary[]>;
   createCredential(input: NewCredentialInput): Promise<CredentialSummary>;
 
@@ -254,6 +257,14 @@ class TauriBackendClient implements BackendClient {
 
   listGroups(): Promise<GroupSummary[]> {
     return invoke("groups_list");
+  }
+
+  saveGroup(input: GroupInput): Promise<GroupSummary> {
+    return invoke("groups_save", { input });
+  }
+
+  deleteGroup(id: string): Promise<void> {
+    return invoke("groups_delete", { id });
   }
 
   listCredentials(): Promise<CredentialSummary[]> {

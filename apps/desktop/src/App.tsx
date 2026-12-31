@@ -3,6 +3,7 @@ import {
   Code,
   Columns2,
   FileDown,
+  FolderPlus,
   FolderTree,
   Info,
   Keyboard,
@@ -38,6 +39,7 @@ import { CommandPalette, type PaletteCommand } from "./components/CommandPalette
 import { ComposeBar } from "./components/ComposeBar";
 import { type ConnectAttempt, ConnectTimeline } from "./components/ConnectTimeline";
 import { Fallback } from "./components/Fallback";
+import { GroupPanel } from "./components/GroupPanel";
 import { HostEditorPanel } from "./components/HostEditorPanel";
 import { HostKeyDialog } from "./components/HostKeyDialog";
 import type { HostLinks } from "./components/HostParts";
@@ -83,6 +85,7 @@ import { type Entity, reachPort } from "./lib/entities";
 import { installFieldErrors } from "./lib/fieldErrors";
 import { ensureFont, importLegacyFont } from "./lib/fonts";
 import { findGraphicsChip } from "./lib/graphics";
+import { completeHosts } from "./lib/groups";
 import { formatAgo } from "./lib/hostColor";
 import { FILES_WIDTH, type Layout, tabsOnTop } from "./lib/layout";
 import { modalHasFocus } from "./lib/modal";
@@ -163,6 +166,7 @@ import {
   type AuthPrompt,
   type ConnectResult,
   type CredentialSummary,
+  type GroupInput,
   type GroupSummary,
   type HostInput,
   type HostKeyIssue,
@@ -286,11 +290,18 @@ function AppShell({ client }: { client: BackendClient }) {
 
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [hosts, setHosts] = useState<HostSummary[]>([]);
-  const hostsRef = useRef(hosts);
-  hostsRef.current = hosts;
+  /** As they are in the vault. Only the form needs these: `hosts` have what their groups add. */
+  const [savedHosts, setSavedHosts] = useState<HostSummary[]>([]);
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [credentials, setCredentials] = useState<CredentialSummary[]>([]);
+  const hosts = useMemo(
+    () => completeHosts(savedHosts, groups, credentials),
+    [savedHosts, groups, credentials],
+  );
+  const savedOf = (host: HostSummary) =>
+    savedHosts.find((h) => h.id === host.id && h.revision === host.revision) ?? host;
+  const hostsRef = useRef(hosts);
+  hostsRef.current = hosts;
   const [snippets, setSnippets] = useState<SnippetSummary[]>([]);
   /** Snippets that can be suggested while typing: whole commands on one line. */
   const oneLiners = useMemo(
@@ -328,6 +339,7 @@ function AppShell({ client }: { client: BackendClient }) {
   const [newAddress, setNewAddress] = useState<string>();
   /** The host that a new one starts as a copy of. */
   const [copiedHost, setCopiedHost] = useState<HostSummary>();
+  const [editingGroup, setEditingGroup] = useState<GroupSummary | null | undefined>(undefined);
   const [editingHost, setEditingHost] = useState<HostSummary | null | undefined>(undefined);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [toolsView, setToolsView] = useState<string | null>(null);
@@ -571,7 +583,7 @@ function AppShell({ client }: { client: BackendClient }) {
       client.listGroups(),
       client.listCredentials(),
     ]);
-    setHosts(h);
+    setSavedHosts(h);
     setGroups(g);
     setCredentials(c);
     if (client.listSnippets) {
@@ -607,12 +619,13 @@ function AppShell({ client }: { client: BackendClient }) {
     setFocusedId(null);
     setBroadcastTo(null);
     setZen(false);
-    setHosts([]);
+    setSavedHosts([]);
     setGroups([]);
     setCredentials([]);
     setSnippets([]);
     setSnippetRun(null);
     setEditingHost(undefined);
+    setEditingGroup(undefined);
     setNewAddress(undefined);
     setCopiedHost(undefined);
     setKeyQuestions([]);
@@ -1697,6 +1710,29 @@ function AppShell({ client }: { client: BackendClient }) {
     [client, refreshVaultData, notify],
   );
 
+  const handleSaveGroup = useCallback(
+    async (input: GroupInput) => {
+      const saved = await client.saveGroup?.(input).catch(async (err) => {
+        await refreshVaultData().catch(() => {});
+        throw err;
+      });
+      await refreshVaultData();
+      notify(input.id ? `Saved ${input.label}` : `Added ${input.label}`, "success");
+      return saved;
+    },
+    [client, refreshVaultData, notify],
+  );
+
+  const handleDeleteGroup = useCallback(
+    async (id: string) => {
+      const label = groups.find((g) => g.id === id)?.label ?? "group";
+      await client.deleteGroup?.(id);
+      await refreshVaultData();
+      notify(`Deleted ${label}`);
+    },
+    [client, refreshVaultData, notify, groups],
+  );
+
   const handleDeleteHost = useCallback(
     async (id: string) => {
       const label = hosts.find((h) => h.id === id)?.label ?? "host";
@@ -1931,6 +1967,15 @@ function AppShell({ client }: { client: BackendClient }) {
         run: () => setShortcutsOpen(true),
       },
       {
+        id: "new-group",
+        group: "Commands",
+        label: "New group",
+        icon: <FolderPlus size={16} />,
+        keywords: "folder username jump host defaults",
+        disabled: !client.saveGroup,
+        run: () => setEditingGroup(null),
+      },
+      {
         id: "save-workspace",
         group: "Commands",
         label: "Save open sessions as a workspace",
@@ -1996,6 +2041,7 @@ function AppShell({ client }: { client: BackendClient }) {
     ];
     return list;
   }, [
+    client.saveGroup,
     tabs,
     selectTab,
     handleImportOpenSsh,
@@ -2647,6 +2693,7 @@ function AppShell({ client }: { client: BackendClient }) {
                           onLayoutChange={(l) => updatePrefs((p) => ({ ...p, hostsLayout: l }))}
                           onConnect={(h) => void connectHost(h)}
                           onEdit={(h) => setEditingHost(h)}
+                          onEditGroup={client.saveGroup ? setEditingGroup : undefined}
                           onDuplicate={duplicateHost}
                           onAdd={(address) => {
                             setNewAddress(address);
@@ -2803,16 +2850,36 @@ function AppShell({ client }: { client: BackendClient }) {
             {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
           </div>
 
+          {editingGroup !== undefined && (
+            <GroupPanel
+              key={`${editingGroup?.id}:${editingGroup?.revision}`}
+              group={editingGroup}
+              groups={groups}
+              hosts={savedHosts}
+              credentials={credentials}
+              onSave={handleSaveGroup}
+              onDelete={handleDeleteGroup}
+              onLoadNewer={setEditingGroup}
+              onClose={() => setEditingGroup(undefined)}
+            />
+          )}
+
           {editingHost !== undefined && (
             <HostEditorPanel
               key={`${editingHost?.id}:${editingHost?.revision}:${copiedHost?.id}`}
               onLoadNewer={setEditingHost}
-              host={editingHost}
-              copyOf={copiedHost}
+              host={editingHost && savedOf(editingHost)}
+              copyOf={copiedHost && savedOf(copiedHost)}
               onDuplicate={duplicateHost}
               address={newAddress}
-              allHosts={hosts}
+              allHosts={savedHosts}
               groups={groups}
+              onCreateGroup={
+                client.saveGroup
+                  ? (label) =>
+                      handleSaveGroup({ label, username: null, credentialId: null, jumpHosts: [] })
+                  : undefined
+              }
               credentials={credentials}
               detectTerminals={detectTerminals}
               onSave={handleSaveHost}

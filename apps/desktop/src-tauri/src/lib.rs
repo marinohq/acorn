@@ -8,6 +8,7 @@ mod extensions;
 mod files;
 mod fonts;
 mod graphics;
+mod groups;
 mod guard;
 mod import;
 mod keys;
@@ -330,14 +331,6 @@ struct HostInputDto {
     env: BTreeMap<String, String>,
     #[serde(default)]
     icon: Option<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GroupSummaryDto {
-    id: String,
-    label: String,
-    parent_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -939,25 +932,6 @@ fn hosts_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn groups_list(state: State<'_, AppState>) -> Result<Vec<GroupSummaryDto>, String> {
-    let mut guard = state
-        .active
-        .lock()
-        .map_err(|_| "state lock poisoned".to_owned())?;
-    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
-    sync::reload_if_changed(&state, active)?;
-    Ok(active
-        .index
-        .groups()
-        .map(|(m, g)| GroupSummaryDto {
-            id: m.id.to_string(),
-            label: g.label.to_string(),
-            parent_id: g.parent.map(|p| p.to_string()),
-        })
-        .collect())
-}
-
-#[tauri::command]
 fn credentials_list(state: State<'_, AppState>) -> Result<Vec<CredentialSummaryDto>, String> {
     let mut guard = state
         .active
@@ -1344,18 +1318,17 @@ async fn ssh_connect_host(
             .lock()
             .map_err(|_| "state lock poisoned".to_owned())?;
         let active = guard.as_ref().ok_or_else(|| "vault is locked".to_owned())?;
-        let (_, host) = active
+        let host = &active
             .index
-            .host(item_id)
+            .complete_host(item_id)
             .ok_or_else(|| "host not found".to_owned())?;
         let cred = host
             .credential
             .and_then(|cid| active.index.credential(cid))
             .map(|(_, c)| c.clone());
-        let username = cred
-            .as_ref()
-            .and_then(|c| c.username.clone())
-            .or_else(|| host.username.clone())
+        let username = host
+            .username
+            .clone()
             .or_else(|| {
                 std::env::var("USER")
                     .ok()
@@ -1389,7 +1362,7 @@ async fn ssh_connect_host(
             startup: host.startup_command.clone(),
             mosh: host.prefer_mosh,
             ssh: SshConfig {
-                proxy: first_proxy(host, |id| active.index.host(id).map(|(_, h)| h)).cloned(),
+                proxy: first_proxy(host, |id| active.index.complete_host(id)),
                 env: host.env.clone(),
                 ..SshConfig::default()
             },
@@ -1545,8 +1518,8 @@ fn collect_jump_hops(
     if !visited.insert(jump_id) {
         return Err("ProxyJump cycle detected in host configuration".to_owned());
     }
-    let (_, hop) = index
-        .host(jump_id)
+    let hop = index
+        .complete_host(jump_id)
         .ok_or_else(|| format!("ProxyJump host {jump_id} not found"))?;
     for nested in &hop.jump_hosts {
         collect_jump_hops(index, *nested, visited, out)?;
@@ -1555,10 +1528,9 @@ fn collect_jump_hops(
         .credential
         .and_then(|cid| index.credential(cid))
         .map(|(_, c)| c.clone());
-    let username = cred
-        .as_ref()
-        .and_then(|c| c.username.clone())
-        .or_else(|| hop.username.clone())
+    let username = hop
+        .username
+        .clone()
         .or_else(|| {
             std::env::var("USER")
                 .ok()
@@ -1653,7 +1625,9 @@ pub fn run() {
             hosts_list,
             hosts_save,
             hosts_delete,
-            groups_list,
+            groups::groups_list,
+            groups::groups_save,
+            groups::groups_delete,
             credentials_list,
             credentials_create,
             keys::keys_generate,

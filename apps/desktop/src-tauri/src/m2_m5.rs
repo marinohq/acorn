@@ -716,7 +716,7 @@ pub fn ssh_config_export(state: State<'_, AppState>) -> Result<String, String> {
         .lock()
         .map_err(|_| "state lock poisoned".to_owned())?;
     let active = guard.as_ref().ok_or_else(|| "vault is locked".to_owned())?;
-    let hosts: Vec<_> = active.index.hosts().cloned().collect();
+    let hosts = active.index.complete_hosts();
     let tunnels: Vec<_> = active.index.tunnels().cloned().collect();
     Ok(export_ssh_config(&hosts, &tunnels))
 }

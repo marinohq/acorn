@@ -2,6 +2,7 @@ import { CopyPlus, KeyRound, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { customEnvironments, isProtected } from "../lib/environment";
 import { parseAddress } from "../lib/findHost";
+import { completeHosts } from "../lib/groups";
 import { HOST_COLORS, type HostColor } from "../lib/hostColor";
 import type { CustomIcon } from "../lib/images";
 import { terminalName } from "../lib/terminals";
@@ -31,6 +32,7 @@ interface Props {
   address?: string;
   allHosts?: HostSummary[];
   groups?: GroupSummary[];
+  onCreateGroup?: (label: string) => Promise<GroupSummary | undefined>;
   credentials: CredentialSummary[];
   detectTerminals?: () => Promise<DetectedBackend[]>;
   /** Resolves to the saved host, so a new host's colour can be stored by id. */
@@ -51,6 +53,9 @@ interface Props {
 }
 
 /** "web copy", or "web copy 2" if there is one already. */
+/** Not an id: opens the field for a name. */
+const NEW_GROUP = "new";
+
 export function copyName(label: string, taken: readonly string[]): string {
   const base = `${label.replace(/ copy( \d+)?$/, "")} copy`;
   let name = base;
@@ -64,6 +69,7 @@ export function HostEditorPanel({
   address,
   allHosts = [],
   groups = [],
+  onCreateGroup,
   credentials,
   detectTerminals,
   onSave,
@@ -146,9 +152,48 @@ export function HostEditorPanel({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [addingCred, setAddingCred] = useState(false);
+  const [namingGroup, setNamingGroup] = useState(false);
+  const [groupName, setGroupName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const newer = host && allHosts.find((h) => h.id === host.id && h.revision !== host.revision);
+  const group = groups.find((g) => g.id === groupId);
+  // What the fields that are left empty stand for.
+  const bare: HostSummary = {
+    id: host?.id ?? "",
+    revision: 0,
+    label,
+    hostname,
+    port: 22,
+    username: null,
+    groupId: groupId || null,
+    tags: [],
+    environment,
+    credentialId: null,
+    notes: null,
+  };
+  const shared =
+    completeHosts([...allHosts.filter((h) => h.id !== bare.id), bare], groups, credentials).at(
+      -1,
+    ) ?? bare;
+  const sharedCredential = credentials.find((c) => c.id === shared.credentialId);
+
+  async function createGroup() {
+    const name = groupName.trim();
+    if (!name || !onCreateGroup) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const made = await onCreateGroup(name);
+      if (made) setGroupId(made.id);
+      setNamingGroup(false);
+      setGroupName("");
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
   const tags = tagsText
     .split(",")
     .map((t) => t.trim())
@@ -325,7 +370,11 @@ export function HostEditorPanel({
             <input
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="defaults to your OpenSSH user"
+              placeholder={
+                shared.username
+                  ? `${shared.username}, from ${group?.label}`
+                  : "defaults to your OpenSSH user"
+              }
               spellCheck={false}
               autoCapitalize="off"
             />
@@ -347,7 +396,12 @@ export function HostEditorPanel({
             value={credentialId}
             onChange={setCredentialId}
             options={[
-              { value: "", label: "System SSH agent" },
+              {
+                value: "",
+                label: sharedCredential
+                  ? `${sharedCredential.label}, from ${group?.label}`
+                  : "System SSH agent",
+              },
               ...credentials.map((c) => ({
                 value: c.id,
                 label: c.label,
@@ -429,14 +483,15 @@ export function HostEditorPanel({
             />
           )}
           <div className="grid-2">
-            {groups.length > 0 && (
+            {(groups.length > 0 || onCreateGroup) && (
               <Select
                 label="Group"
                 value={groupId}
-                onChange={setGroupId}
+                onChange={(id) => (id === NEW_GROUP ? setNamingGroup(true) : setGroupId(id))}
                 options={[
                   { value: "", label: "No group" },
                   ...groups.map((g) => ({ value: g.id, label: g.label })),
+                  ...(onCreateGroup ? [{ value: NEW_GROUP, label: "New group…" }] : []),
                 ]}
               />
             )}
@@ -450,6 +505,38 @@ export function HostEditorPanel({
               />
             </label>
           </div>
+          {namingGroup && (
+            <div className="inline-panel">
+              <label className="field">
+                <span>Name of the new group</span>
+                <input
+                  value={groupName}
+                  placeholder="Production"
+                  // biome-ignore lint/a11y/noAutofocus: opened by choosing "New group"
+                  autoFocus
+                  onChange={(e) => setGroupName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    void createGroup();
+                  }}
+                />
+              </label>
+              <div className="row-end">
+                <button type="button" className="btn" onClick={() => setNamingGroup(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy || !groupName.trim()}
+                  onClick={() => void createGroup()}
+                >
+                  Create group
+                </button>
+              </div>
+            </div>
+          )}
           <p className="muted small">
             Tags like ubuntu, postgres, k8s or aws pick the automatic icon.
           </p>
@@ -458,6 +545,11 @@ export function HostEditorPanel({
         <fieldset className="form-section">
           <legend>Routing &amp; terminal</legend>
           <WayEditor hops={jumpHosts} hosts={allHosts} self={host?.id} onChange={setJumpHosts} />
+          {jumpHosts.length === 0 && !!shared.jumpHosts?.length && (
+            <p className="muted small">
+              {`Connects through ${shared.jumpHosts.map((id) => allHosts.find((h) => h.id === id)?.label ?? "a deleted host").join(", ")}, from ${group?.label}. Add a jump host to choose another way.`}
+            </p>
+          )}
           <Select
             label="Preferred terminal"
             value={preferredTerminal}

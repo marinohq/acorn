@@ -77,7 +77,17 @@ describe("the server list", () => {
         host("web", "prod", "g1"),
         host("gone", "none", "old"),
       ],
-      [{ id: "g1", label: "Homelab", parentId: null }],
+      [
+        {
+          id: "g1",
+          revision: 1,
+          label: "Homelab",
+          parentId: null,
+          username: null,
+          credentialId: null,
+          jumpHosts: [],
+        },
+      ],
     );
     expect(groups.map((g) => [g.title, g.hosts.map((h) => h.id)])).toEqual([
       ["Production", ["web"]],

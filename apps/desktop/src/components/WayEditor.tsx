@@ -13,12 +13,15 @@ export function WayEditor({
   hops,
   hosts,
   self,
+  end = "This server",
   onChange,
 }: {
   hops: readonly string[];
   hosts: readonly HostSummary[];
   /** The host being edited, which can't lead to itself. */
   self?: string;
+  /** What the way leads to. */
+  end?: string;
   onChange: (hops: string[]) => void;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
@@ -90,7 +93,7 @@ export function WayEditor({
         />
       </span>
       <span className="way-end">
-        <Server size={14} aria-hidden="true" /> This server
+        <Server size={14} aria-hidden="true" /> {end}
       </span>
     </div>
   );

@@ -9,6 +9,7 @@ import type {
   DetectedBackend,
   Extension,
   ExtensionOutput,
+  GroupInput,
   GroupSummary,
   HostInput,
   HostSummary,
@@ -699,13 +700,62 @@ export class DemoBackendClient implements BackendClient {
   async deleteHost(id: string): Promise<void> {
     this.hosts = this.hosts.filter((h) => h.id !== id);
   }
+  private groups: GroupSummary[] = [
+    {
+      id: "grp-prod",
+      revision: 1,
+      label: "Production",
+      parentId: null,
+      username: null,
+      credentialId: null,
+      jumpHosts: [],
+    },
+    {
+      id: "grp-staging",
+      revision: 1,
+      label: "Staging",
+      parentId: null,
+      username: null,
+      credentialId: null,
+      jumpHosts: [],
+    },
+    {
+      id: "grp-dev",
+      revision: 1,
+      label: "Development",
+      parentId: null,
+      username: null,
+      credentialId: null,
+      jumpHosts: [],
+    },
+    {
+      id: "grp-home",
+      revision: 1,
+      label: "Homelab",
+      parentId: null,
+      username: null,
+      credentialId: null,
+      jumpHosts: [],
+    },
+  ];
+
   async listGroups(): Promise<GroupSummary[]> {
-    return [
-      { id: "grp-prod", label: "Production", parentId: null },
-      { id: "grp-staging", label: "Staging", parentId: null },
-      { id: "grp-dev", label: "Development", parentId: null },
-      { id: "grp-home", label: "Homelab", parentId: null },
-    ];
+    return [...this.groups];
+  }
+
+  async saveGroup(input: GroupInput): Promise<GroupSummary> {
+    const saved: GroupSummary = {
+      ...input,
+      id: input.id ?? `grp-${this.groups.length + 1}`,
+      revision: nextRevision(this.groups, input),
+      parentId: null,
+    };
+    this.groups = put(this.groups, saved);
+    return saved;
+  }
+
+  async deleteGroup(id: string): Promise<void> {
+    this.groups = this.groups.filter((g) => g.id !== id);
   }
   async listCredentials(): Promise<CredentialSummary[]> {
     return [
