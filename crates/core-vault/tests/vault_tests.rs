@@ -710,6 +710,10 @@ fn backup_encrypted_round_trip_and_guards() {
     ));
 
     let pass = pw("backup-passphrase-123");
+    assert!(matches!(
+        backup::export_encrypted(&info, &items, &pw("7 chars")),
+        Err(VaultError::PassphraseTooShort { min: 8 })
+    ));
     let blob = backup::export_encrypted(&info, &items, &pass)
         .unwrap_or_else(|e| panic!("export_encrypted: {e}"));
 
@@ -899,7 +903,8 @@ fn a_backup_with_wrong_contents_is_refused() {
 fn a_backup_of_mismatched_items_is_not_written() {
     let vault = sample_vault_info();
     let host = || sample_host("web", "10.0.0.1");
-    let export = |meta: ItemMeta| backup::export_encrypted(&vault, &[(meta, host())], &pw("pw"));
+    let export =
+        |meta: ItemMeta| backup::export_encrypted(&vault, &[(meta, host())], &pw("a backup"));
 
     assert!(matches!(
         export(ItemMeta::new(VaultId::new(), ItemKind::Host)),

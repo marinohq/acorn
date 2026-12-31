@@ -20,10 +20,16 @@ function passwordStrength(pw: string): { score: 0 | 1 | 2 | 3 | 4; label: string
 }
 
 /** What is wrong with a new password, or null. */
-export function passwordProblem(password: string, confirm: string): string | null {
-  if (password.length < MIN_PASSWORD)
-    return `Master password must be at least ${MIN_PASSWORD} characters.`;
-  if (password !== confirm) return "Passwords do not match.";
+export function passwordProblem(
+  password: string,
+  confirm: string,
+  what = "Master password",
+): string | null {
+  if (password.length < MIN_PASSWORD) return `${what} must be at least ${MIN_PASSWORD} characters.`;
+  if (password !== confirm)
+    return what === "Master password"
+      ? "Passwords do not match."
+      : `${what} is not the same twice.`;
   return null;
 }
 

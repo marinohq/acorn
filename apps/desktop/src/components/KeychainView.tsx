@@ -1,4 +1,4 @@
-import { KeyRound, Plus, Trash2 } from "lucide-react";
+import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { BackendClient } from "../api/client";
 import { search } from "../lib/search";
@@ -63,6 +63,8 @@ export function KeychainView({
   const [adding, setAdding] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<KnownHostSummary | null>(null);
+  const [editing, setEditing] = useState<CredentialSummary | null>(null);
+  const [deleting, setDeleting] = useState<CredentialSummary | null>(null);
 
   const [keyDialog, setKeyDialog] = useState<{
     credential?: CredentialSummary;
@@ -203,12 +205,27 @@ export function KeychainView({
           title={credential.label}
           subtitle="The secret stays encrypted in your vault and is never shown here."
           actions={
-            credential.method === "private_key" &&
-            client.publicKey && (
-              <button type="button" className="btn" onClick={() => void showPublicKey(credential)}>
-                Show public key
-              </button>
-            )
+            <>
+              {credential.method === "private_key" && client.publicKey && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void showPublicKey(credential)}
+                >
+                  Show public key
+                </button>
+              )}
+              {client.updateCredential && (
+                <button type="button" className="btn" onClick={() => setEditing(credential)}>
+                  <Pencil size={14} aria-hidden="true" /> Edit
+                </button>
+              )}
+              {client.deleteCredential && (
+                <button type="button" className="btn" onClick={() => setDeleting(credential)}>
+                  <Trash2 size={14} aria-hidden="true" /> Delete
+                </button>
+              )}
+            </>
           }
         >
           <Facts
@@ -267,6 +284,47 @@ export function KeychainView({
           />
         </Sheet>
       )}
+      {editing && (
+        <Sheet
+          label="Edit credential"
+          title={`Edit ${editing.label}`}
+          onClose={() => setEditing(null)}
+        >
+          <CredentialForm
+            credential={editing}
+            onCreate={onCreateCredential}
+            onUpdate={async (label, username, secret) => {
+              if (!client.updateCredential) throw new Error("Not available here.");
+              return client.updateCredential(editing.id, label, username, secret);
+            }}
+            onCreated={(c) => {
+              setEditing(null);
+              notify(`Saved ${c.label}`, "success");
+              onCredentialsChanged();
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        </Sheet>
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete ${deleting.label}?`}
+          body={`${deletionNote(hosts, deleting.id)} It is also deleted on computers that sync with this one. Public keys installed on servers stay there.`}
+          confirmLabel="Delete credential"
+          onCancel={() => setDeleting(null)}
+          onConfirm={async () => {
+            const c = deleting;
+            setDeleting(null);
+            try {
+              await client.deleteCredential?.(c.id);
+              notify(`Deleted ${c.label}`);
+              onCredentialsChanged();
+            } catch (err) {
+              notify(errorText(err), "error");
+            }
+          }}
+        />
+      )}
       {keyDialog && (
         <KeyDialog
           client={client}
@@ -304,6 +362,14 @@ export function KeychainView({
 function usage(hosts: HostSummary[], credentialId: string): string {
   const n = hosts.filter((h) => h.credentialId === credentialId).length;
   return n === 0 ? "Not used" : n === 1 ? "1 host" : `${n} hosts`;
+}
+
+function deletionNote(hosts: HostSummary[], credentialId: string): string {
+  const names = hosts.filter((h) => h.credentialId === credentialId).map((h) => h.label);
+  if (names.length === 0) return "No host uses it.";
+  const shown = names.slice(0, 3).join(", ");
+  const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
+  return `${shown}${more} ${names.length === 1 ? "signs" : "sign"} in with it, and will ask you how to sign in instead.`;
 }
 
 function HostLinks({

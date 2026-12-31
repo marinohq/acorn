@@ -1023,11 +1023,7 @@ fn credentials_list(state: State<'_, AppState>) -> Result<Vec<CredentialSummaryD
         .collect())
 }
 
-#[tauri::command(async)]
-fn credentials_create(
-    state: State<'_, AppState>,
-    input: NewCredentialInputDto,
-) -> Result<CredentialSummaryDto, String> {
+fn credential_from(input: NewCredentialInputDto) -> Result<Credential, String> {
     let (label, username, secret) = match input {
         NewCredentialInputDto::Password {
             label,
@@ -1066,14 +1062,22 @@ fn credentials_create(
             (label, username, CredentialSecret::Agent)
         }
     };
-    let cred = Credential {
+    Ok(Credential {
         label: Label::new(label).map_err(|e| e.to_string())?,
         username: username
             .map(Username::new)
             .transpose()
             .map_err(|e| e.to_string())?,
         secret,
-    };
+    })
+}
+
+#[tauri::command(async)]
+fn credentials_create(
+    state: State<'_, AppState>,
+    input: NewCredentialInputDto,
+) -> Result<CredentialSummaryDto, String> {
+    let cred = credential_from(input)?;
     let mut guard = state
         .active
         .lock()
@@ -1087,6 +1091,88 @@ fn credentials_create(
         .map_err(|e| sync::explain(&store, active, &e))?;
     active.index.insert(meta, payload);
     Ok(cred_to_dto(&meta, &cred))
+}
+
+/// Give a credential another name and username, and with `input` another secret. The secret that is
+/// there never goes to the page, so the form can't send it back: without `input` it stays.
+#[tauri::command(async)]
+fn credentials_update(
+    state: State<'_, AppState>,
+    id: String,
+    label: String,
+    username: Option<String>,
+    input: Option<NewCredentialInputDto>,
+) -> Result<CredentialSummaryDto, String> {
+    let secret = input.map(credential_from).transpose()?.map(|c| c.secret);
+    update_credential(&state, &id, label, username, secret)
+}
+
+fn update_credential(
+    state: &AppState,
+    id: &str,
+    label: String,
+    username: Option<String>,
+    secret: Option<CredentialSecret>,
+) -> Result<CredentialSummaryDto, String> {
+    let id: ItemId = id
+        .parse()
+        .map_err(|e: core_domain::ValidationError| e.to_string())?;
+    let label = Label::new(label).map_err(|e| e.to_string())?;
+    let username = username
+        .map(Username::new)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    let (meta, old) = active
+        .index
+        .credential(id)
+        .ok_or_else(|| "credential not found".to_owned())?;
+    let cred = Credential {
+        label,
+        username,
+        secret: secret.unwrap_or_else(|| old.secret.clone()),
+    };
+    let meta = meta.bumped();
+    let store = state.open_store()?;
+    let payload = ItemPayload::Credential(cred.clone());
+    store
+        .put_item(&active.unlocked, &meta, &payload)
+        .map_err(|e| sync::explain(&store, active, &e))?;
+    active.index.insert(meta, payload);
+    Ok(cred_to_dto(&meta, &cred))
+}
+
+/// Hosts that used it keep their link to nothing: they ask how to sign in, and never take another
+/// credential by themselves.
+#[tauri::command(async)]
+fn credentials_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    delete_credential(&state, &id)
+}
+
+fn delete_credential(state: &AppState, id: &str) -> Result<(), String> {
+    let id: ItemId = id
+        .parse()
+        .map_err(|e: core_domain::ValidationError| e.to_string())?;
+    let mut guard = state
+        .active
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+    let (meta, _) = active
+        .index
+        .credential(id)
+        .ok_or_else(|| "credential not found".to_owned())?;
+    let meta = *meta;
+    let store = state.open_store()?;
+    store
+        .delete_item(active.info.id, &meta)
+        .map_err(|e| sync::explain(&store, active, &e))?;
+    active.index.remove(id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1716,6 +1802,8 @@ pub fn run() {
             groups::groups_delete,
             credentials_list,
             credentials_create,
+            credentials_update,
+            credentials_delete,
             keys::keys_generate,
             keys::keys_public,
             keys::keys_install,
@@ -1899,6 +1987,58 @@ mod tests {
         assert!(ended.is_ok(), "the connection is still open");
         assert!(state.sessions.lock().await.is_empty());
         drop(state);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_credential_is_renamed_replaced_and_deleted() {
+        let home = temp_home();
+        let state = import::tests::open_state(&home);
+        let secret = |s: &str| CredentialSecret::Password {
+            password: SecretString::from(s),
+        };
+        let id = {
+            let mut guard = state.active.lock().unwrap();
+            let active = guard.as_mut().unwrap();
+            let meta = ItemMeta::new(active.info.id, ItemKind::Credential);
+            let payload = ItemPayload::Credential(Credential {
+                label: Label::new("old").unwrap(),
+                username: None,
+                secret: secret("first"),
+            });
+            let store = state.open_store().unwrap();
+            store.put_item(&active.unlocked, &meta, &payload).unwrap();
+            active.index.insert(meta, payload);
+            meta.id
+        };
+        // What the vault on the disk says, not only what is in memory.
+        let stored = || {
+            let guard = state.active.lock().unwrap();
+            let store = state.open_store().unwrap();
+            match store
+                .get_item(&guard.as_ref().unwrap().unlocked, id)
+                .unwrap()
+            {
+                Some((_, ItemPayload::Credential(c))) => match c.secret {
+                    CredentialSecret::Password { password } => {
+                        Some((c.label.to_string(), password.expose_secret().to_owned()))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        let name = id.to_string();
+        update_credential(&state, &name, "new".into(), Some("ops".into()), None).unwrap();
+        assert_eq!(stored(), Some(("new".into(), "first".into())));
+        update_credential(&state, &name, "new".into(), None, Some(secret("second"))).unwrap();
+        assert_eq!(stored(), Some(("new".into(), "second".into())));
+        assert!(update_credential(&state, &name, " ".into(), None, None).is_err());
+
+        delete_credential(&state, &name).unwrap();
+        assert_eq!(stored(), None);
+        assert!(delete_credential(&state, &name).is_err());
+        assert!(update_credential(&state, &name, "x".into(), None, None).is_err());
         std::fs::remove_dir_all(&home).unwrap();
     }
 
