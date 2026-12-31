@@ -22,6 +22,7 @@ To bring many hosts at once, see [Coming from another app](importing.md).
 | Field | What it does |
 |---|---|
 | Hostname | Name or IP address of the server |
+| Other addresses of the same server | More ways to the same machine, one per line. See [below](#a-server-with-several-addresses) |
 | Port | 22 unless you change it |
 | Username | Your account on the server. Empty means the group's username, or the one your computer uses |
 | Label | The name you see in Acorn. Empty means the hostname |
@@ -77,6 +78,17 @@ Open a host's details for **Connect**, **Edit** and **Duplicate**.
 - **Duplicate** opens the editor with a copy named "web1 copy". Change what differs and save.
 - **Delete** is in the editor. The host's credential and its trusted key stay in the Keychain.
 - If a sync changed the host while you were editing, nothing is overwritten. Acorn says so and lets you load the newer version.
+
+## A server with several addresses
+
+Your NAS may be `nas.lan` at home and `100.64.0.7` through the VPN. Save it once:
+
+1. In the host's editor, enter `nas.lan` as **Hostname** and `100.64.0.7` under **Other addresses of the same server**.
+2. When you are away, open the host's details and choose `100.64.0.7` under **Connect to this address**.
+
+Acorn uses that address from then on, also for files, tunnels, sync, and as a jump host. The choice stays on this computer. `acorn-tui` uses the **Hostname**.
+
+All addresses have the same port and the same host key. That protects you: at a café, `192.168.1.10` is somebody else's machine. It has another key, so Acorn stops before sending your password.
 
 ## Groups
 

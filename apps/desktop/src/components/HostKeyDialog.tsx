@@ -116,7 +116,8 @@ function BlockingPane({
           </div>
           <p className="muted">
             Confirm the new fingerprint with the server's administrator through another channel.
-            Only then remove the old key and connect again to verify the new one.
+            Only then remove the old key and connect again to verify the new one. If this server has
+            several addresses, another machine may answer at this one: check your network first.
           </p>
           <div className="row-center">
             <button ref={closeRef} type="button" className="btn" onClick={onCancel} disabled={busy}>

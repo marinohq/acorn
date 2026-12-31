@@ -79,6 +79,7 @@ import { UnlockView } from "./components/UnlockView";
 import { UnsentCopies } from "./components/UnsentCopies";
 import { ConfirmDialog, errorText, IconButton, Modal, Spinner } from "./components/ui";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
+import { atChosenAddress } from "./lib/addresses";
 import { afterConnect } from "./lib/afterConnect";
 import { installArrowKeys } from "./lib/arrowKeys";
 import { useAutoSync } from "./lib/autoSync";
@@ -303,13 +304,14 @@ function AppShell({ client }: { client: BackendClient }) {
 
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [prefs, setPrefsState] = useState<UiPrefs>(() => loadUiPrefs());
   /** As they are in the vault. Only the form needs these: `hosts` have what their groups add. */
   const [savedHosts, setSavedHosts] = useState<HostSummary[]>([]);
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [credentials, setCredentials] = useState<CredentialSummary[]>([]);
   const hosts = useMemo(
-    () => completeHosts(savedHosts, groups, credentials),
-    [savedHosts, groups, credentials],
+    () => atChosenAddress(completeHosts(savedHosts, groups, credentials), prefs.hostAddresses),
+    [savedHosts, groups, credentials, prefs.hostAddresses],
   );
   const savedOf = (host: HostSummary) =>
     savedHosts.find((h) => h.id === host.id && h.revision === host.revision) ?? host;
@@ -322,7 +324,6 @@ function AppShell({ client }: { client: BackendClient }) {
     [snippets],
   );
   const [settings, setSettingsState] = useState<TerminalSettings>(() => loadSettings());
-  const [prefs, setPrefsState] = useState<UiPrefs>(() => loadUiPrefs());
 
   const [view, setView] = useState<View>("start");
   /** The next visit to Appearance opens here. */
@@ -718,6 +719,9 @@ function AppShell({ client }: { client: BackendClient }) {
   useEffect(() => {
     void client.setAutoLock?.(prefs.lockMinutes, prefs.lockWithScreen).catch(() => {});
   }, [client, prefs.lockMinutes, prefs.lockWithScreen]);
+  useEffect(() => {
+    void client.chooseAddresses?.(prefs.hostAddresses).catch(() => {});
+  }, [client, prefs.hostAddresses]);
   useEffect(() => {
     void client.chooseAgent?.(prefs.agentSocket).catch(() => {});
   }, [client, prefs.agentSocket]);
@@ -2867,6 +2871,12 @@ function AppShell({ client }: { client: BackendClient }) {
                           onQuickConnect={(t) => void quickConnect(t)}
                           client={client}
                           onPlace={client.placeHost ? handlePlaceHost : undefined}
+                          onAddress={(h, address) =>
+                            updatePrefs((p) => ({
+                              ...p,
+                              hostAddresses: { ...p.hostAddresses, [h.id]: address },
+                            }))
+                          }
                           onLaunchExternal={
                             client.launchExternalTerminal
                               ? (h) => void handleLaunchExternal(h)

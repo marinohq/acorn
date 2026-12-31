@@ -308,6 +308,9 @@ fn details_of(app: &TuiApp, p: Palette) -> Vec<Line<'static>> {
             }
             out.push(Line::default());
             out.push(fact("Address", h.hostname.to_string()));
+            for other in &h.other_addresses {
+                out.push(fact("Also at", other.to_string()));
+            }
             out.push(fact("Port", h.port.get().to_string()));
             if let Some(user) = &h.username {
                 out.push(fact("User", user.to_string()));

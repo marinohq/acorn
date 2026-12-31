@@ -72,6 +72,8 @@ export interface BackendClient {
     uplink: string | null,
     uplinkPort: string | null,
   ): Promise<HostSummary>;
+  /** Host id to the address this computer uses, all of them. */
+  chooseAddresses?(chosen: Record<string, string>): Promise<void>;
   /** What a connected server is plugged into, as its `lldpd` knows it. */
   neighbours?(sessionId: string): Promise<Neighbour[]>;
   deleteHost(id: string): Promise<void>;
@@ -309,6 +311,10 @@ class TauriBackendClient implements BackendClient {
     uplinkPort: string | null,
   ): Promise<HostSummary> {
     return invoke("hosts_place", { id, revision, uplink, uplinkPort });
+  }
+
+  chooseAddresses(chosen: Record<string, string>): Promise<void> {
+    return invoke("hosts_use_addresses", { chosen });
   }
 
   neighbours(sessionId: string): Promise<Neighbour[]> {

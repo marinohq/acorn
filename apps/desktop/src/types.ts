@@ -65,6 +65,8 @@ export interface HostSummary {
   /** The device it is plugged into, and the port there. Only drawn in the network map. */
   uplink?: string | null;
   uplinkPort?: string | null;
+  /** More ways to the same machine. Same port, same host key. */
+  otherAddresses?: string[];
   /** What the server said it runs, such as `ubuntu`. */
   os?: string | null;
 }
@@ -96,6 +98,8 @@ export interface HostInput {
   /** The device it is plugged into, and the port there. Only drawn in the network map. */
   uplink?: string | null;
   uplinkPort?: string | null;
+  /** More ways to the same machine. Same port, same host key. */
+  otherAddresses?: string[];
 }
 
 /** A device at the other end of a cable, as it introduced itself. */

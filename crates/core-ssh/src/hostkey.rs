@@ -12,7 +12,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use core_domain::{KnownHost, KnownHostMarker, Port};
+use core_domain::{Host, KnownHost, KnownHostMarker, Port};
 use russh::keys::{HashAlg, PublicKey, PublicKeyOrCertificate};
 
 use crate::known_hosts::{
@@ -161,6 +161,9 @@ pub struct TrustSnapshot {
     pub vault_known_hosts: Vec<KnownHost>,
     /// Read-only parsed user `~/.ssh/known_hosts`.
     pub user_known_hosts: KnownHostsFile,
+    /// Addresses that lead to one machine, with their port. A key trusted for one of them is the
+    /// only one accepted at the others.
+    same_server: Vec<(Vec<String>, Port)>,
 }
 
 impl TrustSnapshot {
@@ -176,6 +179,7 @@ impl TrustSnapshot {
         Self {
             vault_known_hosts,
             user_known_hosts,
+            same_server: Vec::new(),
         }
     }
 
@@ -185,7 +189,35 @@ impl TrustSnapshot {
         Self {
             vault_known_hosts,
             user_known_hosts: KnownHostsFile::empty(),
+            same_server: Vec::new(),
         }
+    }
+
+    /// Treat all addresses of each of these hosts as one machine.
+    #[must_use]
+    pub fn with_addresses_of<'a>(mut self, hosts: impl IntoIterator<Item = &'a Host>) -> Self {
+        for host in hosts {
+            if !host.other_addresses.is_empty() {
+                let names = host.addresses().map(|a| normalize_host(a.as_str()));
+                self.same_server.push((names.collect(), host.port));
+            }
+        }
+        self
+    }
+
+    /// `host` itself, then the other addresses of the same machine.
+    fn names_of(&self, host: &str, port: Port) -> Vec<String> {
+        let mut names = vec![normalize_host(host)];
+        for (group, at) in &self.same_server {
+            if *at == port && group.contains(&names[0]) {
+                for name in group {
+                    if !names.contains(name) {
+                        names.push(name.clone());
+                    }
+                }
+            }
+        }
+        names
     }
 }
 
@@ -199,12 +231,18 @@ pub fn evaluate_host_key(
     presented: &PresentedHostKey,
     trust: &TrustSnapshot,
 ) -> HostKeyDecision {
-    let host_norm = normalize_host(host);
+    let names = trust.names_of(host, port);
+    let host_norm = &names[0];
+    let vault_matches = |kh: &KnownHost| names.iter().any(|n| vault_entry_matches(kh, n, port));
+    let user_entries: Vec<_> = names
+        .iter()
+        .flat_map(|n| trust.user_known_hosts.matching(n, port))
+        .collect();
 
     // 1. Revoked anywhere wins (check both vault and user known_hosts).
     for kh in &trust.vault_known_hosts {
         if kh.marker == KnownHostMarker::Revoked
-            && vault_entry_matches(kh, &host_norm, port)
+            && vault_matches(kh)
             && let Some(fp) = fingerprint_sha256_base64(&kh.public_key)
         {
             if fp == presented.fingerprint {
@@ -217,7 +255,7 @@ pub fn evaluate_host_key(
             }
         }
     }
-    for entry in trust.user_known_hosts.matching(&host_norm, port) {
+    for entry in &user_entries {
         if entry.marker == KnownHostMarker::Revoked {
             if entry.fingerprint == presented.fingerprint {
                 return HostKeyDecision::Revoked {
@@ -234,19 +272,19 @@ pub fn evaluate_host_key(
         }
     }
 
-    // 2. Host certificate signed by a trusted @cert-authority.
+    // 2. Host certificate signed by a trusted @cert-authority, for this very address.
     if let Some(ca) = &presented.cert_authority
         && ca.valid
     {
         let ca_trusted_vault = trust.vault_known_hosts.iter().any(|kh| {
             kh.marker == KnownHostMarker::CertAuthority
-                && vault_entry_matches(kh, &host_norm, port)
+                && vault_entry_matches(kh, host_norm, port)
                 && fingerprint_sha256_base64(&kh.public_key).as_deref()
                     == Some(ca.ca_fingerprint.as_str())
         });
         let ca_trusted_user = trust
             .user_known_hosts
-            .matching(&host_norm, port)
+            .matching(host_norm, port)
             .into_iter()
             .any(|e| {
                 e.marker == KnownHostMarker::CertAuthority && e.fingerprint == ca.ca_fingerprint
@@ -260,7 +298,7 @@ pub fn evaluate_host_key(
     let mut known_fingerprints = Vec::new();
     for kh in &trust.vault_known_hosts {
         if kh.marker == KnownHostMarker::Trusted
-            && vault_entry_matches(kh, &host_norm, port)
+            && vault_matches(kh)
             && let Some(fp) = fingerprint_sha256_base64(&kh.public_key)
         {
             if fp == presented.fingerprint {
@@ -271,7 +309,7 @@ pub fn evaluate_host_key(
             }
         }
     }
-    for entry in trust.user_known_hosts.matching(&host_norm, port) {
+    for entry in &user_entries {
         if entry.marker == KnownHostMarker::Trusted {
             if entry.fingerprint == presented.fingerprint {
                 return HostKeyDecision::Trusted;
@@ -332,6 +370,52 @@ mod tests {
             added_at: Timestamp(1),
             comment: None,
         }
+    }
+
+    fn at_two_addresses() -> Host {
+        let name = |n: &str| core_domain::Hostname::new(n).unwrap();
+        let label = core_domain::Label::new("nas").unwrap();
+        let mut host = Host::new(label, name("nas.lan"));
+        host.other_addresses = vec![name("100.64.0.7")];
+        host
+    }
+
+    #[test]
+    fn a_key_counts_at_every_address_of_the_same_server() {
+        let port = Port::SSH;
+        let known = kh("nas.lan", port, KEY_A, KnownHostMarker::Trusted);
+        let trust = TrustSnapshot::from_vault(vec![known]).with_addresses_of([&at_two_addresses()]);
+        let a = PresentedHostKey::from_raw("ssh-ed25519", KEY_A).unwrap();
+        let b = PresentedHostKey::from_raw("ssh-ed25519", KEY_B).unwrap();
+        let at = |host: &str, key| evaluate_host_key(host, port, key, &trust);
+        assert_eq!(at("100.64.0.7", &a), HostKeyDecision::Trusted);
+        // Somebody else's machine in another network. Never "new here, go on?".
+        assert!(matches!(
+            at("100.64.0.7", &b),
+            HostKeyDecision::Mismatch { .. }
+        ));
+        // Another server is still asked about.
+        assert!(matches!(
+            at("other.lan", &a),
+            HostKeyDecision::Unknown { .. }
+        ));
+        let elsewhere = Port::new(2222).unwrap();
+        assert!(matches!(
+            evaluate_host_key("100.64.0.7", elsewhere, &a, &trust),
+            HostKeyDecision::Unknown { .. }
+        ));
+    }
+
+    #[test]
+    fn a_revoked_key_is_revoked_at_every_address() {
+        let port = Port::SSH;
+        let known = kh("nas.lan", port, KEY_A, KnownHostMarker::Revoked);
+        let trust = TrustSnapshot::from_vault(vec![known]).with_addresses_of([&at_two_addresses()]);
+        let a = PresentedHostKey::from_raw("ssh-ed25519", KEY_A).unwrap();
+        assert!(matches!(
+            evaluate_host_key("100.64.0.7", port, &a, &trust),
+            HostKeyDecision::Revoked { .. }
+        ));
     }
 
     #[test]

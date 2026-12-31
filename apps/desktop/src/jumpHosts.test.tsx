@@ -24,6 +24,7 @@ const host = (id: string, extra: Partial<HostSummary> = {}): HostSummary => ({
 });
 
 const imported: Partial<HostSummary> = {
+  otherAddresses: ["100.64.0.9"],
   uplink: "a-deleted-switch",
   uplinkPort: "Gi1/0/3",
   jumpHosts: ["one", "gone", "two"],

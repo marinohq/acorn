@@ -143,7 +143,8 @@ impl VaultIndex {
             .values()
             .filter(|(_, h)| {
                 h.label.as_str().to_ascii_lowercase().contains(&q)
-                    || h.hostname.as_str().to_ascii_lowercase().contains(&q)
+                    || h.addresses()
+                        .any(|a| a.as_str().to_ascii_lowercase().contains(&q))
                     || h.username
                         .as_ref()
                         .is_some_and(|u| u.as_str().to_ascii_lowercase().contains(&q))

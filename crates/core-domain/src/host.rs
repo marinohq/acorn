@@ -70,8 +70,13 @@ pub struct Host {
     /// The port there, as it is written on the device (`Gi1/0/3`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uplink_port: Option<String>,
+    /// More ways to the same machine, such as its address in the VPN. Same port, same host key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_addresses: Vec<Hostname>,
 }
 
+/// Most addresses in [`Host::other_addresses`].
+pub const MAX_OTHER_ADDRESSES: usize = 8;
 const MAX_STARTUP_COMMAND: usize = 1024;
 const MAX_ENV: usize = 32;
 const MAX_ICON: usize = 40;
@@ -84,6 +89,11 @@ fn is_false(v: &bool) -> bool {
 }
 
 impl Host {
+    /// Every address of this machine, the main one first.
+    pub fn addresses(&self) -> impl Iterator<Item = &Hostname> {
+        std::iter::once(&self.hostname).chain(&self.other_addresses)
+    }
+
     /// A host with defaults for everything but the label and hostname.
     #[must_use]
     pub fn new(label: Label, hostname: Hostname) -> Self {
@@ -110,6 +120,7 @@ impl Host {
             env: BTreeMap::new(),
             uplink: None,
             uplink_port: None,
+            other_addresses: Vec::new(),
         }
     }
 
@@ -186,6 +197,12 @@ impl Host {
                 });
             }
         }
+        if self.other_addresses.len() > MAX_OTHER_ADDRESSES {
+            return Err(ValidationError::TooLong {
+                field: "other addresses",
+                max: MAX_OTHER_ADDRESSES,
+            });
+        }
         if self.env.len() > MAX_ENV {
             return Err(ValidationError::TooLong {
                 field: "variables",
@@ -256,6 +273,8 @@ struct HostRaw {
     uplink: Option<ItemId>,
     #[serde(default)]
     uplink_port: Option<String>,
+    #[serde(default)]
+    other_addresses: Vec<Hostname>,
 }
 
 impl TryFrom<HostRaw> for Host {
@@ -284,6 +303,7 @@ impl TryFrom<HostRaw> for Host {
             env: r.env,
             uplink: r.uplink,
             uplink_port: r.uplink_port,
+            other_addresses: r.other_addresses,
         };
         h.validate()?;
         Ok(h)
@@ -414,6 +434,17 @@ mod tests {
             serde_json::from_str::<Host>(r#"{"label":"a","hostname":"b"}"#)
                 .is_ok_and(|h| h.icon.is_none())
         );
+    }
+
+    #[test]
+    fn other_addresses_are_kept_and_limited() {
+        let mut h = host();
+        h.other_addresses = vec![Hostname::new("100.64.0.7").unwrap()];
+        let json = serde_json::to_string(&h).unwrap();
+        assert_eq!(serde_json::from_str::<Host>(&json).unwrap(), h);
+        assert!(h.addresses().eq([&h.hostname, &h.other_addresses[0]]));
+        h.other_addresses = vec![h.hostname.clone(); 9];
+        assert!(h.validate().is_err());
     }
 
     #[test]
