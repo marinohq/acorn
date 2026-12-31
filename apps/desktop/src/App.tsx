@@ -80,6 +80,7 @@ import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { afterConnect } from "./lib/afterConnect";
 import { installArrowKeys } from "./lib/arrowKeys";
 import { useAutoSync } from "./lib/autoSync";
+import { type CommandDone, doneText, failed, worthTelling } from "./lib/commandDone";
 import { holdBack } from "./lib/danger";
 import { type Entity, reachPort } from "./lib/entities";
 import { installFieldErrors } from "./lib/fieldErrors";
@@ -1479,6 +1480,24 @@ function AppShell({ client }: { client: BackendClient }) {
     recomputeActivityRef.current();
   }, []);
 
+  // Through a ref, so that no terminal is drawn again when the panels change.
+  const commandDoneRef = useRef<(id: string, done: CommandDone) => void>(() => {});
+  commandDoneRef.current = (id, done) => {
+    const away = !document.hasFocus();
+    const onScreen = view === "terminal" && (zoomed ? [focusedId] : paneIds(panes)).includes(id);
+    if (settings.tellWhenDone === false || !worthTelling(done.ms, !away && onScreen)) return;
+    const tab = tabs.find((t) => t.id === id);
+    if (!tab) return;
+    handleBell(id);
+    const extra = onScreen ? undefined : { action: { label: "Show", run: () => selectTab(id) } };
+    notify(doneText(tab.title, done), failed(done) ? "error" : "success", extra);
+    if (away) void client.askForAttention?.().catch(() => {});
+  };
+  const handleCommandDone = useCallback(
+    (id: string, done: CommandDone) => commandDoneRef.current(id, done),
+    [],
+  );
+
   /** Titles the shells sent and the page doesn't show yet. */
   const titlesRef = useRef(new Map<string, string>());
   const showTitles = useCallback(() => {
@@ -2524,6 +2543,7 @@ function AppShell({ client }: { client: BackendClient }) {
                               onFocus={handleFocusPane}
                               onBell={handleBell}
                               onTitle={handleTitle}
+                              onCommandDone={handleCommandDone}
                               onNotify={notify}
                               onToggleTools={
                                 client.runExtension

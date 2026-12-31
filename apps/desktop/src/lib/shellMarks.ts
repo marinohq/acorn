@@ -1,4 +1,5 @@
 import type { IDisposable, IMarker, Terminal } from "@xterm/xterm";
+import type { CommandDone } from "./commandDone";
 
 /** Markers cost a little each, and nobody jumps back this far. */
 const MAX_COMMANDS = 500;
@@ -8,6 +9,8 @@ interface CommandMark {
   output?: IMarker;
   end?: IMarker;
   exitCode?: number;
+  /** When its output began, by the clock that never jumps. */
+  began?: number;
 }
 
 /**
@@ -22,6 +25,7 @@ export class ShellMarks implements IDisposable {
   constructor(
     private readonly term: Terminal,
     private readonly onChange: (exitCode: number | undefined) => void = () => {},
+    private readonly onDone: (done: CommandDone) => void = () => {},
   ) {
     this.sub = term.parser.registerOscHandler(133, (data) => {
       this.mark(data);
@@ -53,11 +57,14 @@ export class ShellMarks implements IDisposable {
       if (this.commands.length === 1) this.onChange(undefined);
     } else if (kind === "C" && last && !last.output) {
       last.output = this.term.registerMarker(0);
+      last.began = performance.now();
     } else if (kind === "D" && last?.output && !last.end) {
       // Usually at the start of the line below the output; otherwise the output has no newline.
       last.end = this.term.registerMarker(this.term.buffer.active.cursorX > 0 ? 1 : 0);
       last.exitCode = code !== undefined && /^\d+$/.test(code) ? Number(code) : undefined;
       this.onChange(last.exitCode);
+      if (last.began !== undefined)
+        this.onDone({ ms: performance.now() - last.began, exitCode: last.exitCode });
     }
   }
 
