@@ -65,7 +65,7 @@ import { type PutFile, pictureName, sendFiles, sendPicture } from "../lib/sendFi
 import { ShellFolder } from "../lib/shellFolder";
 import { ShellMarks } from "../lib/shellMarks";
 import { isMac, matchShortcut, shortcutLabel } from "../lib/shortcuts";
-import { Suggestions } from "../lib/suggest";
+import { rememberedAs, Suggestions } from "../lib/suggest";
 import { keepSurface } from "../lib/surface";
 import { inTurn } from "../lib/turns";
 import {
@@ -580,7 +580,7 @@ export function TerminalTab({
     const trail = new CursorTrail(term);
     trail.enabled = settings.cursorTrail ?? true;
     trailRef.current = trail;
-    const suggest = new Suggestions(term, tab.hostId ?? tab.quickTarget ?? tab.id);
+    const suggest = new Suggestions(term, rememberedAs(tab));
     suggest.enabled = settings.suggestions ?? true;
     suggestRef.current = suggest;
     const quick = new QuickEcho(term, tab.id);

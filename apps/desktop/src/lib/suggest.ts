@@ -22,6 +22,16 @@ export function rememberCommand(server: string, command: string) {
   remembered.set(server, [text, ...list.filter((c) => c !== text)].slice(0, MAX_REMEMBERED));
 }
 
+/** Tabs of the same server share what was typed. */
+export function rememberedAs(tab: { id: string; hostId?: string | null; quickTarget?: string }) {
+  return tab.hostId ?? tab.quickTarget ?? tab.id;
+}
+
+/** What was typed on this server, the last first. */
+export function pastCommands(server: string): readonly string[] {
+  return remembered.get(server) ?? [];
+}
+
 /** Locking the vault forgets them. */
 export function forgetCommands() {
   remembered.clear();

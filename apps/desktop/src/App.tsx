@@ -5,6 +5,7 @@ import {
   FileDown,
   FolderPlus,
   FolderTree,
+  History,
   Info,
   Keyboard,
   KeyRound,
@@ -161,7 +162,7 @@ import {
   type Workspace,
 } from "./lib/settings";
 import { matchShortcut, shortcutLabel } from "./lib/shortcuts";
-import { forgetCommands } from "./lib/suggest";
+import { forgetCommands, pastCommands, rememberedAs } from "./lib/suggest";
 import { inTurn } from "./lib/turns";
 import {
   type AuthPrompt,
@@ -2106,6 +2107,26 @@ function AppShell({ client }: { client: BackendClient }) {
     prefs.layout.list,
     toggleSidebar,
   ]);
+  /** Read when the palette opens. Another command ran in the terminal draws nothing here. */
+  const withPast = useMemo(() => {
+    if (!paletteOpen || !focusedTab || focusedTab.disconnectedReason) return commands;
+    const { sessionId } = focusedTab;
+    const past = pastCommands(rememberedAs(focusedTab)).map<PaletteCommand>((text) => ({
+      id: `past-${text}`,
+      group: "Typed on this server",
+      label: text,
+      icon: <History size={16} />,
+      // Enter stays with the user, so nothing runs that was only looked for.
+      run: () => {
+        setView("terminal");
+        client
+          .terminalWrite(sessionId, new TextEncoder().encode(text))
+          .catch((err) => notify(errorText(err), "error"));
+        focusTerminal();
+      },
+    }));
+    return [...commands, ...past];
+  }, [paletteOpen, focusedTab, commands, client, notify]);
 
   // ---------- render ----------
   if (!vault) {
@@ -3087,7 +3108,7 @@ function AppShell({ client }: { client: BackendClient }) {
             open={paletteOpen}
             hosts={hosts}
             recentHostIds={prefs.recentHostIds}
-            commands={commands}
+            commands={withPast}
             onClose={() => setPaletteOpen(false)}
             onConnectHost={(h) => void connectHost(h)}
             onQuickConnect={(t) => void quickConnect(t)}
