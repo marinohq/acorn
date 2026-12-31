@@ -18,7 +18,7 @@ it("an export asks for the master password, and a mistake there keeps the rest",
   const field = (name: RegExp) => screen.getByLabelText(name) as HTMLInputElement;
   await user.type(field(/file path/), "/tmp/b.age");
   await user.type(field(/passphrase/), "for the file");
-  await user.type(field(/same again/), "for the flie");
+  await user.type(field(/same again/), "for a file");
   await user.type(field(/Master password/), "right{Enter}");
   expect(notify).toHaveBeenLastCalledWith("The backup passphrase is not the same twice.", "error");
   await user.clear(field(/same again/));
