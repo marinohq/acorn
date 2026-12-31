@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- The map: your servers by the way that leads to them, from this computer through jump hosts, proxies and groups. Long ways fold, the search works in it, and arrow keys walk it. It is the first thing to see on a new installation; everyone else finds it beside List and Grid.
+- When a connection fails or drops, the way to the server shows how far it got: which stops answered and where the line broke. If Acorn can't tell, it says so.
 - Sync through your own server: any NAS, Raspberry Pi or rented server you reach over SSH. Nothing is installed there, and it can't read or change anything unnoticed. Also in `acorn-tui` (`sync --server`, `join --server`). For people without a server there is a tiny one in a container, see [Self-hosting your sync](docs/self-hosting.md).
 - A sync that would delete five or more items and at least half of your vault asks first.
 - A page on [how Acorn encrypts](docs/encryption.md) the vault, sync, SSH and Mosh.

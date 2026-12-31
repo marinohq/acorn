@@ -67,6 +67,7 @@ import { ShellMarks } from "../lib/shellMarks";
 import { isMac, matchShortcut, shortcutLabel } from "../lib/shortcuts";
 import { rememberedAs, Suggestions } from "../lib/suggest";
 import { keepSurface } from "../lib/surface";
+import type { Break } from "../lib/trip";
 import { inTurn } from "../lib/turns";
 import {
   type Environment,
@@ -80,7 +81,9 @@ import { ConnectReceipt } from "./ConnectTimeline";
 import { EnvPill } from "./EnvironmentPicker";
 import { InTurn } from "./later";
 import { ReconnectBar } from "./ReconnectBar";
+import type { Stop } from "./Route";
 import { ServerIcon } from "./ServerIcon";
+import { TripLine } from "./TripLine";
 import { errorText, IconButton } from "./ui";
 
 export type SessionActivity = "connected" | "working" | "attention" | "closed";
@@ -105,6 +108,12 @@ export interface SessionTabState {
   /** Set while the app is trying to get the session back. */
   reconnect?: ReconnectState;
   hostFingerprint: string;
+  /** The stops between this computer and the server, and the server. */
+  way?: Stop[];
+  /** The connection broke, and where, as far as that is known. Not for a shell that ended. */
+  broken?: Break;
+  /** So many stops have answered while the app tries to get it back. */
+  answered?: number;
   /** Title the remote shell set via OSC 0/2, if any. */
   remoteTitle?: string;
   /** Name the user gave the tab; wins over the host label. */
@@ -1366,6 +1375,15 @@ export function TerminalTab({
           <InTurn>{tools}</InTurn>
           {corner}
         </div>
+      )}
+
+      {tab.disconnectedReason && tab.broken && tab.way && (
+        <TripLine
+          way={tab.way}
+          broken={tab.broken}
+          trying={tab.reconnect?.at === null}
+          answered={tab.answered}
+        />
       )}
 
       {findOpen && (

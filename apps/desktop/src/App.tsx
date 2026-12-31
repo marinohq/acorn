@@ -52,6 +52,7 @@ import { OnboardingView } from "./components/OnboardingView";
 import { OpeningPane } from "./components/OpeningPane";
 import { OtherAppDialog } from "./components/OtherAppDialog";
 import { PaneBar } from "./components/PaneBar";
+import type { Stop } from "./components/Route";
 import { HostIcons } from "./components/ServerIcon";
 import {
   Launcher,
@@ -105,6 +106,8 @@ import { fullName, nextNumber } from "./lib/sessions";
 import { isAddressOf } from "./lib/syncServer";
 import { terminalName } from "./lib/terminals";
 import { installTooltips } from "./lib/tooltip";
+import { type Break, LOST, stopAsking, whereItBroke } from "./lib/trip";
+import { jumpsOf } from "./lib/ways";
 
 const TerminalTab = later(() => import("./components/TerminalTab").then((m) => m.TerminalTab));
 const AppearanceView = later(() =>
@@ -188,6 +191,9 @@ interface Props {
   client?: BackendClient;
 }
 
+const stopHosts = (way: readonly Stop[]) =>
+  way.map(({ host }) => ({ hostname: host?.hostname, port: host?.port }));
+
 type PendingConnect = { kind: "host"; host: HostSummary } | { kind: "quick"; target: string };
 
 /** A connection being made for a tab. */
@@ -198,6 +204,10 @@ interface Run {
   stopped: boolean;
   /** The shell ended before its tab was there to show it. */
   ended?: { reason: string; lost: boolean };
+  /** The way it takes, with the server at its end. */
+  way: Stop[];
+  /** So many stops of it have answered: they asked something. */
+  answered: number;
 }
 
 /** A host key somebody has to look at, and what to try again once it is trusted. */
@@ -796,7 +806,13 @@ function AppShell({ client }: { client: BackendClient }) {
         setTabs((prev) =>
           prev.map((t) =>
             // The exit code says more than the "closed" that follows it.
-            t.id === tabId ? { ...t, disconnectedReason: t.disconnectedReason ?? reason } : t,
+            t.id === tabId
+              ? {
+                  ...t,
+                  disconnectedReason: t.disconnectedReason ?? reason,
+                  broken: ev.type === "closed" && ev.lost ? LOST : t.broken,
+                }
+              : t,
           ),
         );
         if (ev.type === "closed" && ev.lost && settingsRef.current.autoReconnect !== false)
@@ -814,6 +830,19 @@ function AppShell({ client }: { client: BackendClient }) {
         if (ev.type === "auth_prompt")
           void client.respondAuthPrompt(ev.prompt.promptId, null, false).catch(() => {});
         return;
+      }
+      if (ev.type === "auth_prompt") {
+        const at = stopAsking(stopHosts(run.way), ev.prompt);
+        if (at !== null && at >= run.answered) {
+          const answered = at + 1;
+          run.answered = answered;
+          setAttempt((a) => (a?.tabId === tabId ? { ...a, answered } : a));
+          setTabs((prev) =>
+            prev.some((t) => t.id === tabId)
+              ? prev.map((t) => (t.id === tabId ? { ...t, answered } : t))
+              : prev,
+          );
+        }
       }
       const ends = ev.type === "closed" || ev.type === "exit";
       if (ends && attemptsRef.current.get(tabId) === run)
@@ -869,11 +898,11 @@ function AppShell({ client }: { client: BackendClient }) {
 
   /** Show a failure on the timeline if it is on screen, otherwise as a toast. */
   const failAttempt = useCallback(
-    (pending: PendingConnect, message: string) => {
+    (pending: PendingConnect, message: string, broken: Break) => {
       const id = attemptIdOf(pending);
       const name = pending.kind === "host" ? pending.host.label : pending.target;
       if (attemptRef.current?.id === id) {
-        setAttempt((a) => (a?.id === id ? { ...a, state: "failed", error: message } : a));
+        setAttempt((a) => (a?.id === id ? { ...a, state: "failed", error: message, broken } : a));
       }
       if (attemptRef.current?.id !== id || viewRef.current !== "terminal") {
         notify(`Couldn't connect to ${name}: ${message}`, "error");
@@ -882,40 +911,51 @@ function AppShell({ client }: { client: BackendClient }) {
     [notify],
   );
 
-  const beginAttempt = useCallback((pending: PendingConnect, tabId: string): number => {
-    const startedAt = Date.now();
-    if (pending.kind === "host") {
-      const h = pending.host;
-      takeTile(h.id);
-      const via = (h.jumpHosts ?? []).map((id) => {
-        const hop = hostsRef.current.find((x) => x.id === id);
-        return { label: hop?.label ?? "Deleted host", host: hop };
-      });
-      setAttempt({
-        tabId,
-        id: h.id,
-        title: h.label,
-        address: `${h.username ? `${h.username}@` : ""}${h.hostname}:${h.port}`,
-        host: h,
-        via,
-        startedAt,
-        state: "connecting",
-      });
-    } else {
-      setAttempt({
-        tabId,
-        id: `quick:${pending.target}`,
-        title: pending.target,
-        address: pending.target,
-        via: [],
-        quickTarget: pending.target,
-        startedAt,
-        state: "connecting",
-      });
-    }
-    setView("terminal");
-    return startedAt;
+  /** The stops on the way to a server, and the server. */
+  const wayTo = useCallback((pending: PendingConnect): Stop[] => {
+    if (pending.kind === "quick") return [{ label: pending.target }];
+    const { host } = pending;
+    const byId = new Map(hostsRef.current.map((h) => [h.id, h]));
+    const via = jumpsOf(host, byId).map((id) => {
+      const hop = byId.get(id);
+      return { label: hop?.label ?? "Deleted host", host: hop };
+    });
+    return [...via, { label: host.label, host }];
   }, []);
+
+  const beginAttempt = useCallback(
+    (pending: PendingConnect, tabId: string, way: Stop[]): number => {
+      const startedAt = Date.now();
+      if (pending.kind === "host") {
+        const h = pending.host;
+        takeTile(h.id);
+        setAttempt({
+          tabId,
+          id: h.id,
+          title: h.label,
+          address: `${h.username ? `${h.username}@` : ""}${h.hostname}:${h.port}`,
+          host: h,
+          via: way.slice(0, -1),
+          startedAt,
+          state: "connecting",
+        });
+      } else {
+        setAttempt({
+          tabId,
+          id: `quick:${pending.target}`,
+          title: pending.target,
+          address: pending.target,
+          via: [],
+          quickTarget: pending.target,
+          startedAt,
+          state: "connecting",
+        });
+      }
+      setView("terminal");
+      return startedAt;
+    },
+    [],
+  );
 
   /** Tunnels and the server's system, once a host is connected. */
   const settleIn = useCallback(
@@ -937,7 +977,10 @@ function AppShell({ client }: { client: BackendClient }) {
       asSplit?: SplitAt,
       startedAt: number = Date.now(),
       customTitle?: string,
-      ended?: Run["ended"],
+      { ended, way, answered }: Pick<Run, "ended" | "way" | "answered"> = {
+        way: wayTo(pending),
+        answered: 0,
+      },
     ) => {
       const attemptId = attemptIdOf(pending);
       if (res.status === "connected") {
@@ -966,6 +1009,8 @@ function AppShell({ client }: { client: BackendClient }) {
               : false,
             osc52Clipboard: h?.osc52Clipboard ?? false,
             disconnectedReason: ended?.reason ?? null,
+            way,
+            broken: ended?.lost ? LOST : undefined,
             hostFingerprint: res.hostFingerprint,
             connectStartedAt: startedAt,
             connectedAt: Date.now(),
@@ -995,14 +1040,19 @@ function AppShell({ client }: { client: BackendClient }) {
       if (res.status === "cancelled") {
         setAttempt((a) => (a?.id === attemptId ? null : a));
       } else if (res.status === "host_key_issue") {
-        setAttempt((a) => (a?.id === attemptId ? { ...a, state: "hostkey" } : a));
+        const at = stopAsking(stopHosts(way), res.issue);
+        setAttempt((a) =>
+          a?.id === attemptId
+            ? { ...a, state: "hostkey", answered: at === null ? answered : at + 1 }
+            : a,
+        );
         setKeyQuestions((q) => [...q, { issue: res.issue, pending }]);
       } else {
-        failAttempt(pending, res.message);
+        failAttempt(pending, res.message, whereItBroke(way.length, answered, res.failedStop));
       }
       return null;
     },
-    [openTab, rememberRecent, settleIn, failAttempt, refreshVaultData, notify],
+    [openTab, rememberRecent, settleIn, failAttempt, refreshVaultData, notify, wayTo],
   );
 
   // The connection finished or gave up, so its prompt has nobody left to answer to.
@@ -1020,7 +1070,8 @@ function AppShell({ client }: { client: BackendClient }) {
     ): Promise<string | null> => {
       const hostId = pending.kind === "host" ? pending.host.id : null;
       if (hostId && connectingRef.current.has(hostId)) return null;
-      const run: Run = { stopped: false };
+      const way = wayTo(pending);
+      const run: Run = { stopped: false, way, answered: 0 };
       attemptsRef.current.set(tabId, run);
       // Ready when the server is, so no spinner flashes in between.
       void TerminalTab.load().catch(() => {}); // It tells when it is shown.
@@ -1029,7 +1080,7 @@ function AppShell({ client }: { client: BackendClient }) {
         setConnectingIds(new Set(connectingRef.current));
       }
       // Split panes open beside a live session; only a fresh connect takes the stage.
-      const startedAt = asSplit ? Date.now() : beginAttempt(pending, tabId);
+      const startedAt = asSplit ? Date.now() : beginAttempt(pending, tabId, way);
       if (asSplit) {
         const to = pending.kind === "host" ? pending.host.label : pending.target;
         const host = pending.kind === "host" ? pending.host : undefined;
@@ -1058,9 +1109,9 @@ function AppShell({ client }: { client: BackendClient }) {
         connectingRef.current.delete(hostId);
         setConnectingIds(new Set(connectingRef.current));
       }
-      return handleConnectResult(tabId, pending, res, asSplit, startedAt, title, run.ended);
+      return handleConnectResult(tabId, pending, res, asSplit, startedAt, title, run);
     },
-    [client, eventsOf, handleConnectResult, beginAttempt, clearAuthPrompt],
+    [client, eventsOf, handleConnectResult, beginAttempt, clearAuthPrompt, wayTo],
   );
   const connectHost = useCallback(
     (host: HostSummary, asSplit?: SplitAt, title?: string, tabId?: string) =>
@@ -1238,8 +1289,10 @@ function AppShell({ client }: { client: BackendClient }) {
     async (tabId: string, attempt: number) => {
       const tab = tabsRef.current.find((t) => t.id === tabId);
       if (!tab?.disconnectedReason || attemptsRef.current.has(tabId)) return;
-      const run: Run = { stopped: false };
+      const way = tab.way ?? [{ label: tab.title }];
+      const run: Run = { stopped: false, way, answered: 0 };
       attemptsRef.current.set(tabId, run);
+      setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, answered: 0 } : t)));
       setReconnect(tabId, { attempt, at: null });
       const [cols, rows] = sizesRef.current.get(tab.sessionId) ?? [80, 24];
       let fresh = true;
@@ -1282,6 +1335,7 @@ function AppShell({ client }: { client: BackendClient }) {
                 hostFingerprint,
                 mosh,
                 disconnectedReason: run.ended?.reason ?? null,
+                broken: run.ended?.lost ? LOST : undefined,
                 reconnect: undefined,
               }
             : t;
@@ -1298,8 +1352,9 @@ function AppShell({ client }: { client: BackendClient }) {
       }
       if (res.status === "error") {
         const { message } = res;
+        const broken = whereItBroke(way.length, run.answered, res.failedStop);
         setTabs((prev) =>
-          prev.map((t) => (t.id === tabId ? { ...t, disconnectedReason: message } : t)),
+          prev.map((t) => (t.id === tabId ? { ...t, disconnectedReason: message, broken } : t)),
         );
         // A refused sign-in stays refused, and repeating it can get the address blocked.
         if (res.needsUser) setReconnect(tabId, undefined);

@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef } from "react";
 import { landTile } from "../lib/motion";
 import { parseTunnelSummary } from "../lib/tunnel";
 import { type TunnelOptions, useTunnels } from "../lib/useTunnels";
+import { jumpsOf } from "../lib/ways";
 import type { CredentialSummary, HostSummary, SnippetSummary } from "../types";
 import { Route } from "./Route";
 import { ServerIcon } from "./ServerIcon";
@@ -37,8 +38,9 @@ export function HostRoute({
   busy: boolean;
   onSelect: (h: HostSummary) => void;
 }) {
-  const via = (host.jumpHosts ?? []).map((id) => {
-    const h = hosts.find((x) => x.id === id);
+  const byId = new Map(hosts.map((h) => [h.id, h]));
+  const via = jumpsOf(host, byId).map((id) => {
+    const h = byId.get(id);
     return h ? { label: h.label, host: h, onOpen: () => onSelect(h) } : { label: "Deleted host" };
   });
   const tile = useRef<HTMLSpanElement>(null);
