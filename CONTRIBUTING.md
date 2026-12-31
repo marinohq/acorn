@@ -4,7 +4,7 @@ Thanks for helping. Acorn is free for everyone, with no paid tiers, and contribu
 
 ## Ground rules
 
-- **License:** by contributing you agree your work is dual-licensed under `MIT OR Apache-2.0`, the same as the project. There is no CLA. No GPL code may be vendored or linked.
+- **License:** by contributing you agree your work is dual-licensed under `MIT OR Apache-2.0`, the same as the project. There is no CLA. The [artwork](LICENSE-ARTWORK.md) is separate. No GPL code may be vendored or linked.
 - **Security issues:** never open a public issue. Follow [SECURITY.md](SECURITY.md).
 - **Code of conduct:** see [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - **AI coding agents** follow [AGENTS.md](AGENTS.md). Humans should read it too: it is the short version of every rule below.

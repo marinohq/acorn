@@ -162,3 +162,5 @@ Read [SECURITY.md](SECURITY.md) to report a vulnerability privately. In short: n
 ## License
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. Contributions are accepted under the same terms.
+
+The logo, app icon and mascot are not included: see [LICENSE-ARTWORK.md](LICENSE-ARTWORK.md).
