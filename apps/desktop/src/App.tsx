@@ -388,6 +388,12 @@ function AppShell({ client }: { client: BackendClient }) {
   /** By tab. A shell draws its prompt again for a new size, which is no work. */
   const resizedRef = useRef<Map<string, number>>(new Map());
   const bellRef = useRef<Set<string>>(new Set());
+  /** The folder of each shell that says it, by tab. */
+  const [folders, setFolders] = useState<ReadonlyMap<string, string>>(new Map());
+  const handleFolder = useCallback(
+    (id: string, path: string) => setFolders((f) => new Map(f).set(id, path)),
+    [],
+  );
   const activityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recomputeActivityRef = useRef<() => void>(() => {});
   const connectingRef = useRef<Set<string>>(new Set());
@@ -1148,6 +1154,12 @@ function AppShell({ client }: { client: BackendClient }) {
       lastDataRef.current.delete(tab.id);
       resizedRef.current.delete(tab.id);
       bellRef.current.delete(tab.id);
+      setFolders((f) => {
+        if (!f.has(tab.id)) return f;
+        const left = new Map(f);
+        left.delete(tab.id);
+        return left;
+      });
       const next = tabs.filter((t) => t.id !== tab.id);
       const beside = stepPane(panes, tab.id, -1);
       const nextPanes = dropPane(panes, tab.id) ?? next.at(-1)?.id ?? null;
@@ -2544,6 +2556,7 @@ function AppShell({ client }: { client: BackendClient }) {
                               onBell={handleBell}
                               onTitle={handleTitle}
                               onCommandDone={handleCommandDone}
+                              onFolder={handleFolder}
                               onNotify={notify}
                               onToggleTools={
                                 client.runExtension
@@ -2654,6 +2667,9 @@ function AppShell({ client }: { client: BackendClient }) {
                       onAddHost={() => setEditingHost(null)}
                       notify={notify}
                       goTo={filesAt}
+                      shellFolder={folders.get(focusedTab.id)}
+                      follow={prefs.followShell}
+                      onFollow={(followShell) => updatePrefs((p) => ({ ...p, followShell }))}
                       onCloseBeside={() => {
                         setFilesBeside(false);
                         focusTerminal();

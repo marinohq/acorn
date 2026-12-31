@@ -8,6 +8,7 @@ import {
   Pencil,
   RefreshCw,
   SquareArrowOutUpRight,
+  SquareTerminal,
   Trash2,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -71,6 +72,10 @@ interface Props {
   refresh: number;
   /** Go here, and select it if it is a file. A new object goes again. */
   goTo?: { path: string } | null;
+  /** The folder the terminal is in. The pane goes along, unless that is turned off. */
+  shellFolder?: string;
+  follow?: boolean;
+  onFollow?: (on: boolean) => void;
   onListing: (l: Listing) => void;
   onCopy: (entries: RemoteEntry[]) => void;
   /** Files were dragged here from the other pane. */
@@ -91,6 +96,9 @@ export function FilePane({
   list,
   refresh,
   goTo,
+  shellFolder,
+  follow = false,
+  onFollow,
   onListing,
   onCopy,
   onDropFromOther,
@@ -115,9 +123,10 @@ export function FilePane({
   onListingRef.current = onListing;
   const here = useRef<string | null>(null);
   const shown = useRef<Listing | null>(null);
+  const following = useRef<string | undefined>(undefined);
 
   const go = useCallback(
-    async (path: string | null) => {
+    async (path: string | null, asked = true) => {
       const mine = ++request.current;
       setLoading(true);
       setError(null);
@@ -134,7 +143,8 @@ export function FilePane({
         setInput(next.path);
         onListingRef.current(next);
       } catch (err) {
-        if (mine === request.current) setError(errorText(err));
+        // Where the shell may go, SFTP may not. Nobody asked for that folder here.
+        if (mine === request.current && asked) setError(errorText(err));
       } finally {
         if (mine === request.current) setLoading(false);
       }
@@ -145,7 +155,13 @@ export function FilePane({
   useEffect(() => {
     here.current = null;
     setListing(null);
-    if (!goTo) return void go(null);
+    if (!goTo) {
+      const at = following.current;
+      // Not all shells say where they are, and what a title says can be wrong.
+      return void go(at ?? null, at === undefined).then(() => {
+        if (here.current === null) return go(null);
+      });
+    }
     const path = goTo.path.replace(/(.)\/+$/, "$1");
     const cut = path.lastIndexOf("/");
     const name = path.slice(cut + 1);
@@ -157,6 +173,13 @@ export function FilePane({
       setSelected(new Set([found.path]));
     });
   }, [go, goTo]);
+
+  const target = follow ? shellFolder : undefined;
+  following.current = target;
+  useEffect(() => {
+    // The first folder comes from the effect above.
+    if (target !== undefined && here.current !== null) void go(target, false);
+  }, [go, target]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `refresh` is the trigger
   useEffect(() => {
@@ -233,6 +256,16 @@ export function FilePane({
           spellCheck={false}
           onChange={(e) => setInput(e.target.value)}
         />
+        {shellFolder !== undefined && onFollow && (
+          <IconButton
+            label="Follow the terminal"
+            aria-pressed={follow}
+            active={follow}
+            onClick={() => onFollow(!follow)}
+          >
+            <SquareTerminal size={15} />
+          </IconButton>
+        )}
         {onNewFolder && (
           <IconButton label="New folder" onClick={onNewFolder}>
             <FolderPlus size={15} />

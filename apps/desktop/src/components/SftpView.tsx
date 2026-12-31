@@ -31,6 +31,10 @@ interface Props {
   onCloseBeside?: () => void;
   /** A path on a server to show, from its terminal. */
   goTo?: { sessionId: string; path: string } | null;
+  /** Where the shell of this session is, if it says so. */
+  shellFolder?: string;
+  follow?: boolean;
+  onFollow?: (on: boolean) => void;
 }
 
 const joinRemote = (dir: string, name: string) =>
@@ -84,6 +88,9 @@ export function SftpView({
   notify,
   onCloseBeside,
   goTo,
+  shellFolder,
+  follow,
+  onFollow,
 }: Props) {
   const [transfers, setTransfers] = useState<TransferJob[]>([]);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -316,6 +323,9 @@ export function SftpView({
           list={listRemote}
           refresh={refresh.remote}
           goTo={goTo?.sessionId === sid ? goTo : null}
+          shellFolder={shellFolder}
+          follow={follow}
+          onFollow={onFollow}
           onListing={(l) => {
             where.current.remote = l;
           }}
