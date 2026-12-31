@@ -6,24 +6,73 @@
           "name": "srv0",
           "via": "LLDP",
           "rid": "1",
-          "age": "0 day, 00:00:05",
+          "age": "0 day, 00:00:16",
           "chassis": [
             {
-              "id": [{ "type": "mac", "value": "3e:0b:1f:7a:55:01" }],
-              "name": [{ "value": "core-sw" }],
-              "descr": [{ "value": "Acme Switch OS 4.2" }],
-              "mgmt-ip": [{ "value": "192.0.2.1" }],
+              "id": [
+                {
+                  "type": "mac",
+                  "value": "e2:3c:06:9d:30:9e"
+                }
+              ],
+              "name": [
+                {
+                  "value": "core-sw"
+                }
+              ],
+              "descr": [
+                {
+                  "value": "Acme Switch OS 4.2"
+                }
+              ],
+              "mgmt-ip": [
+                {
+                  "value": "192.0.2.1"
+                }
+              ],
+              "mgmt-iface": [
+                {
+                  "value": "2"
+                }
+              ],
               "capability": [
-                { "type": "Bridge", "enabled": true },
-                { "type": "Router", "enabled": false }
+                {
+                  "type": "Bridge",
+                  "enabled": true
+                },
+                {
+                  "type": "Router",
+                  "enabled": true
+                },
+                {
+                  "type": "Wlan",
+                  "enabled": false
+                },
+                {
+                  "type": "Station",
+                  "enabled": false
+                }
               ]
             }
           ],
           "port": [
             {
-              "id": [{ "type": "local", "value": "Gi1/0/3" }],
-              "descr": [{ "value": "rack 4 web" }],
-              "ttl": [{ "value": "120" }]
+              "id": [
+                {
+                  "type": "local",
+                  "value": "Gi1/0/3"
+                }
+              ],
+              "descr": [
+                {
+                  "value": "gi3"
+                }
+              ],
+              "ttl": [
+                {
+                  "value": "4"
+                }
+              ]
             }
           ]
         }
