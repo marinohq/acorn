@@ -316,6 +316,7 @@ mod tests {
         assert!(folder.join(vault_id.to_string()).is_dir());
         assert!(state.active.lock().unwrap().take().is_some());
         assert!(sync(&state, &folder, false, Outgoing::write).is_err());
+        drop(state);
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -357,6 +358,7 @@ mod tests {
         assert!(after(None, Some(1)).is_err());
         drop(store);
         drop(guard);
+        drop(state);
         std::fs::remove_dir_all(&home).unwrap();
     }
 
