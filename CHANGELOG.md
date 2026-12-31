@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Duplicate a server, from its details or its form. The copy opens filled in, with the address selected, and is only saved when you say so.
 - The app installs as **Acorn SSH**, with the ID `io.github.marinohq.Acorn`. Settings for look and layout from earlier test builds start afresh; the vault stays.
 - A new logo, app icon and mascot: a padlock shaped like an acorn, and a chipmunk at a laptop. You meet them at first start, on the lock screen, before you have hosts, and in About.
 - New standard colours, bark and terracotta, in dark and light. They are also two looks, Acorn and Acorn light, which `acorn-tui` has too.
