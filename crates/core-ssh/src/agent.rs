@@ -5,13 +5,16 @@
 //! Supports an optional confirmation callback before performing any signature.
 
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use russh::keys::ssh_key::PublicKey;
 use russh::keys::{HashAlg, PrivateKey, decode_secret_key};
 use secrecy::{ExposeSecret, SecretString};
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(unix)]
 use tokio::sync::watch;
 #[cfg(unix)]
 use tokio::task::JoinSet;
@@ -28,6 +31,7 @@ const SSH_AGENT_RSA_SHA2_256: u32 = 0x02;
 const SSH_AGENT_RSA_SHA2_512: u32 = 0x04;
 
 /// Maximum incoming SSH agent message size (256 KiB).
+#[cfg(unix)]
 const MAX_AGENT_MSG_LEN: usize = 256 * 1024;
 
 /// Confirmation callback invoked before signing with a vault key.

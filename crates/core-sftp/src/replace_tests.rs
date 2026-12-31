@@ -509,21 +509,20 @@ async fn a_download_keeps_private_files_private_and_what_is_here_until_it_is_who
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_private_file_is_private_on_the_server_too() {
+    use std::os::unix::fs::PermissionsExt;
+
     let (_dir, file) = local("key");
     let (sftp, disk) = connect(Disk {
         files: BTreeMap::new(),
         ..disk("", 0, ME)
     })
     .await;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-        upload(&sftp, &file).await.unwrap();
-        assert_eq!(content(&disk), only("key", 0o600, ME));
-    }
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    upload(&sftp, &file).await.unwrap();
+    assert_eq!(content(&disk), only("key", 0o600, ME));
 }
 
 /// Review R16: after a stall the old file was removed, which was the new one by then.

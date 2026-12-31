@@ -1,11 +1,15 @@
 #![allow(clippy::unwrap_used)]
 
+#[cfg(unix)]
+use core_domain::Snippet;
 use core_domain::{
     Credential, CredentialSecret, Environment, Group, Host, Hostname, ItemKind, ItemMeta,
-    ItemPayload, KnownHost, KnownHostMarker, Label, Port, Snippet, Tag, Timestamp, Username,
-    VaultId, VaultInfo,
+    ItemPayload, KnownHost, KnownHostMarker, Label, Port, Tag, Timestamp, Username, VaultId,
+    VaultInfo,
 };
-use core_store::{CURRENT_SCHEMA_VERSION, StoreError, SyncChanges, VaultIndex, VaultStore};
+#[cfg(unix)]
+use core_store::SyncChanges;
+use core_store::{CURRENT_SCHEMA_VERSION, StoreError, VaultIndex, VaultStore};
 use core_vault::{KdfParams, change_password, create_vault, unlock_with_password};
 use secrecy::SecretString;
 use tempfile::tempdir;

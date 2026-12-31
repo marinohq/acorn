@@ -8,7 +8,13 @@ import { fileURLToPath } from "node:url";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (program, args) =>
-  execFileSync(program, args, { cwd: app, encoding: "utf8", maxBuffer: 1 << 28 });
+  execFileSync(program, args, {
+    cwd: app,
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+    // On Windows pnpm is a .cmd file, which only a shell can start. The arguments are fixed words.
+    shell: process.platform === "win32" && program === "pnpm",
+  });
 
 const host = read("rustc", ["-vV"]).match(/^host: (.+)$/m)[1];
 const wanted = process.env.TAURI_ENV_TARGET_TRIPLE || host;
