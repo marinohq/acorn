@@ -1,24 +1,22 @@
 # Weekly, grouped dependency updates. Every update still has to pass ./dev ci and cargo deny.
+# Minor and patch updates come together. Major ones come alone, except for crates that only work together.
 version: 2
 updates:
   - package-ecosystem: cargo
-    directory: /
+    directories: [/, /apps/desktop/src-tauri]
     schedule:
       interval: weekly
+    open-pull-requests-limit: 5
     groups:
+      rust-crypto:
+        patterns: [sha1, sha2, hmac, hkdf, digest, aead, chacha20poly1305, argon2]
       rust-minor-patch:
-        update-types: [minor, patch]
-  - package-ecosystem: cargo
-    directory: /apps/desktop/src-tauri
-    schedule:
-      interval: weekly
-    groups:
-      tauri-backend-minor-patch:
         update-types: [minor, patch]
   - package-ecosystem: npm # also handles pnpm-lock.yaml
     directory: /apps/desktop
     schedule:
       interval: weekly
+    open-pull-requests-limit: 5
     groups:
       frontend-minor-patch:
         update-types: [minor, patch]
@@ -26,7 +24,13 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: docker
     directories: [/tools/container, /tools/harness]
     schedule:
       interval: weekly
+    groups:
+      images:
+        patterns: ["*"]
