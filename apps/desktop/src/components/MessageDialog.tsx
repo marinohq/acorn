@@ -13,12 +13,15 @@ interface Row extends FoundServer {
 interface Props {
   client: BackendClient;
   onClose: () => void;
-  onAdded: (count: number) => void;
+  /** `copied`: the message is still in the clipboard, though it should be gone. */
+  onAdded: (count: number, copied: boolean) => void;
 }
 
 /** Hosts from a message somebody sent. Shows what was understood; the user decides. */
 export function MessageDialog({ client, onClose, onAdded }: Props) {
   const [rows, setRows] = useState<Row[] | null>(null);
+  /** Here only the page reads and clears the clipboard. */
+  const [byPage, setByPage] = useState(false);
   const [clear, setClear] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,11 +29,10 @@ export function MessageDialog({ client, onClose, onAdded }: Props) {
   useEffect(() => {
     let over = false;
     void (async () => {
-      const found =
-        (await client.messageRead?.()) ??
-        (await client.messageRead?.(await navigator.clipboard.readText())) ??
-        [];
+      const own = await client.messageRead?.();
+      const found = own ?? (await client.messageRead?.(await navigator.clipboard.readText())) ?? [];
       if (over) return;
+      setByPage(!own);
       setRows(
         found.map((f) => ({
           ...f,
@@ -59,8 +61,22 @@ export function MessageDialog({ client, onClose, onAdded }: Props) {
     setBusy(true);
     setError(null);
     try {
+      // Somebody may have copied something else since.
+      const ours =
+        clear &&
+        byPage &&
+        (await navigator.clipboard
+          .readText()
+          .then((t) => client.messageCopied?.(t))
+          .catch(() => true));
       const count = (await client.messageTake?.(chosen, clear)) ?? 0;
-      onAdded(count);
+      const cleared =
+        !ours ||
+        (await navigator.clipboard.writeText("").then(
+          () => true,
+          () => false,
+        ));
+      onAdded(count, !cleared);
     } catch (err) {
       setError(errorText(err));
       setBusy(false);

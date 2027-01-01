@@ -283,7 +283,7 @@ pub async fn run_connect(
 }
 
 /// Where to, how, and the saved hosts on the way there.
-type Way = (ConnectTarget, SshConfig, Vec<Host>);
+type Way = (ConnectTarget, SshConfig, Vec<(ItemId, Host)>);
 
 fn resolve_target(index: &VaultIndex, target_str: &str) -> Result<Way, String> {
     // 1. Try UUID lookup
@@ -347,7 +347,7 @@ fn build_host_target(index: &VaultIndex, host_id: ItemId) -> Result<Way, String>
     };
     let on_the_way = visited
         .iter()
-        .filter_map(|id| index.complete_host(*id))
+        .filter_map(|id| Some((*id, index.complete_host(*id)?)))
         .collect();
     Ok((target, config, on_the_way))
 }

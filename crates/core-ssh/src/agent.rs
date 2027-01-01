@@ -236,6 +236,7 @@ fn read_ssh_bytes<'a>(src: &mut &'a [u8]) -> Option<&'a [u8]> {
 #[cfg(unix)]
 pub struct SshAgentServer {
     socket_path: PathBuf,
+    file: Option<(u64, u64)>,
     ring: AgentKeyRing,
     shutdown_tx: watch::Sender<bool>,
     task: Option<tokio::task::JoinHandle<()>>,
@@ -262,9 +263,12 @@ impl SshAgentServer {
             })?;
             let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
         }
-        if socket_path.exists() {
-            let _ = std::fs::remove_file(&socket_path);
+        if std::os::unix::net::UnixStream::connect(&socket_path).is_ok() {
+            return Err(SshError::Channel {
+                message: format!("another agent already runs at {}", socket_path.display()),
+            });
         }
+        let _ = std::fs::remove_file(&socket_path);
 
         let listener =
             tokio::net::UnixListener::bind(&socket_path).map_err(|e| SshError::Channel {
@@ -272,6 +276,7 @@ impl SshAgentServer {
             })?;
         let _ = std::fs::set_permissions(&socket_path, std::fs::Permissions::from_mode(0o600));
 
+        let file = file_id(&socket_path);
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
         let served = ring.clone();
         let task = tokio::spawn(async move {
@@ -311,6 +316,7 @@ impl SshAgentServer {
 
         Ok(Self {
             socket_path,
+            file,
             ring: served,
             shutdown_tx,
             task: Some(task),
@@ -332,8 +338,20 @@ impl Drop for SshAgentServer {
         if let Some(task) = self.task.take() {
             task.abort();
         }
-        let _ = std::fs::remove_file(&self.socket_path);
+        // Another one may have taken the place since.
+        if self.file.is_some() && file_id(&self.socket_path) == self.file {
+            let _ = std::fs::remove_file(&self.socket_path);
+        }
     }
+}
+
+/// Which file is at `path`, whatever its name.
+#[cfg(unix)]
+fn file_id(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+
+    let file = std::fs::symlink_metadata(path).ok()?;
+    Some((file.dev(), file.ino()))
 }
 
 #[cfg(test)]
@@ -435,6 +453,17 @@ mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         drop(SshAgentServer::bind(dir.join("s"), ring, None).unwrap());
         assert_eq!(mode(&dir), 0o755);
+
+        // A running agent keeps its place, and one whose place was taken leaves the new one alone.
+        let first = SshAgentServer::bind(dir.join("s"), AgentKeyRing::new(), None).unwrap();
+        assert!(SshAgentServer::bind(dir.join("s"), AgentKeyRing::new(), None).is_err());
+        assert!(UnixStream::connect(&path).await.is_ok());
+        std::fs::remove_file(&path).unwrap();
+        let second = SshAgentServer::bind(dir.join("s"), AgentKeyRing::new(), None).unwrap();
+        drop(first);
+        assert!(UnixStream::connect(&path).await.is_ok());
+        drop(second);
+        assert!(!path.exists());
         std::fs::remove_dir(&dir).unwrap();
     }
 

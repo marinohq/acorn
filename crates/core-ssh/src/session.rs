@@ -349,6 +349,7 @@ impl Handler for ClientHandler {
                     "host key rejected"
                 );
                 let rej = HostKeyRejection {
+                    server: self.trust.server_at(self.host.as_str(), self.port),
                     host: self.host.clone(),
                     port: self.port,
                     decision: other,
@@ -775,7 +776,6 @@ async fn connect_all(
         });
     }
 
-    let russh_cfg = Arc::new(build_russh_config(config));
     let trust = Arc::new(trust.clone());
     let mut jump_handles: Vec<Handle<ClientHandler>> = Vec::with_capacity(target.jump_chain.len());
 
@@ -799,7 +799,6 @@ async fn connect_all(
             },
             &hop.auth,
             Arc::clone(&trust),
-            Arc::clone(&russh_cfg),
             config,
         )
         .await;
@@ -825,7 +824,6 @@ async fn connect_all(
         },
         &target.auth,
         trust,
-        russh_cfg,
         config,
     )
     .await;
@@ -846,6 +844,17 @@ async fn connect_all(
     }
 }
 
+/// Ask for the key types first that this server is known by, as OpenSSH does. Else a server that
+/// has got another key beside the trusted one looks as if its key had changed.
+fn known_types_first(preferred: &mut Preferred, known: &[String]) {
+    preferred.key.to_mut().sort_by_key(|a| {
+        let is_known = known
+            .iter()
+            .any(|k| *k == a.to_string() || (k == "ssh-rsa" && matches!(a, Algorithm::Rsa { .. })));
+        !is_known
+    });
+}
+
 fn build_russh_config(config: &SshConfig) -> client::Config {
     let mut russh = client::Config::default();
     russh.preferred = build_preferred_algorithms();
@@ -863,13 +872,12 @@ async fn connect_one_hop(
     hop: HopContext<'_>,
     auth: &[AuthMethod],
     trust: Arc<TrustSnapshot>,
-    russh_cfg: Arc<client::Config>,
     config: &SshConfig,
 ) -> Result<HopConnection, ConnectError> {
     let mut skip_agent = false;
     loop {
         let (mut handle, negotiated, remote_forwards) =
-            handshake(via, hop, Arc::clone(&trust), Arc::clone(&russh_cfg), config).await?;
+            handshake(via, hop, Arc::clone(&trust), config).await?;
         match authenticate(
             &mut handle,
             hop,
@@ -903,10 +911,15 @@ async fn handshake(
     via: Option<&Handle<ClientHandler>>,
     hop: HopContext<'_>,
     trust: Arc<TrustSnapshot>,
-    russh_cfg: Arc<client::Config>,
     config: &SshConfig,
 ) -> Result<HopConnection, ConnectError> {
     let HopContext { host, port, .. } = hop;
+    let mut russh_cfg = build_russh_config(config);
+    known_types_first(
+        &mut russh_cfg.preferred,
+        &trust.known_algorithms(host.as_str(), port),
+    );
+    let russh_cfg = Arc::new(russh_cfg);
     let (handler, rejection, negotiated, remote_forwards) =
         ClientHandler::new(host.clone(), port, trust);
 
@@ -1516,6 +1529,18 @@ mod tests {
             agent[..],
             [AuthMethod::Credential(CredentialSecret::Agent)]
         ));
+    }
+
+    #[test]
+    fn types_of_known_keys_come_first_and_none_is_added() {
+        let before = build_preferred_algorithms();
+        let mut after = before.clone();
+        known_types_first(&mut after, &["ssh-rsa".to_owned()]);
+        assert!(matches!(after.key[0], Algorithm::Rsa { hash: Some(_) }));
+        assert_eq!(after.key.len(), before.key.len());
+        assert!(after.key.iter().all(|a| before.key.contains(a)));
+        known_types_first(&mut after, &["ssh-ed25519".to_owned()]);
+        assert_eq!(after.key[0], Algorithm::Ed25519);
     }
 
     #[test]

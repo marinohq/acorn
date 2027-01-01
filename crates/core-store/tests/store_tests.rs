@@ -95,6 +95,7 @@ fn crud_tombstones_header_update_and_index_search() {
         marker: KnownHostMarker::Trusted,
         added_at: Timestamp::now(),
         comment: None,
+        server: None,
         newer: core_domain::Newer::default(),
     };
     store

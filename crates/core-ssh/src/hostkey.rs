@@ -12,7 +12,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use core_domain::{Host, KnownHost, KnownHostMarker, Port};
+use core_domain::{Host, ItemId, KnownHost, KnownHostMarker, Port};
 use russh::keys::{HashAlg, PublicKey, PublicKeyOrCertificate};
 
 use crate::known_hosts::{
@@ -161,9 +161,8 @@ pub struct TrustSnapshot {
     pub vault_known_hosts: Vec<KnownHost>,
     /// Read-only parsed user `~/.ssh/known_hosts`.
     pub user_known_hosts: KnownHostsFile,
-    /// Addresses that lead to one machine, with their port. A key trusted for one of them is the
-    /// only one accepted at the others.
-    same_server: Vec<(Vec<String>, Port)>,
+    /// The saved hosts on the way, with their addresses and port.
+    servers: Vec<(ItemId, Vec<String>, Port)>,
 }
 
 impl TrustSnapshot {
@@ -179,7 +178,7 @@ impl TrustSnapshot {
         Self {
             vault_known_hosts,
             user_known_hosts,
-            same_server: Vec::new(),
+            servers: Vec::new(),
         }
     }
 
@@ -189,31 +188,75 @@ impl TrustSnapshot {
         Self {
             vault_known_hosts,
             user_known_hosts: KnownHostsFile::empty(),
-            same_server: Vec::new(),
+            servers: Vec::new(),
         }
     }
 
-    /// Treat all addresses of each of these hosts as one machine.
+    /// Treat all addresses of each of these hosts as one machine. A key trusted for one of them is
+    /// the only one accepted at the others.
     #[must_use]
-    pub fn with_addresses_of<'a>(mut self, hosts: impl IntoIterator<Item = &'a Host>) -> Self {
-        for host in hosts {
-            if !host.other_addresses.is_empty() {
-                let names = host.addresses().map(|a| normalize_host(a.as_str()));
-                self.same_server.push((names.collect(), host.port));
-            }
+    pub fn with_addresses_of<'a>(
+        mut self,
+        hosts: impl IntoIterator<Item = &'a (ItemId, Host)>,
+    ) -> Self {
+        for (id, host) in hosts {
+            let names = host.addresses().map(|a| normalize_host(a.as_str()));
+            self.servers.push((*id, names.collect(), host.port));
         }
         self
+    }
+
+    fn servers_at(
+        &self,
+        host: &str,
+        port: Port,
+    ) -> impl Iterator<Item = &(ItemId, Vec<String>, Port)> {
+        let name = normalize_host(host);
+        self.servers
+            .iter()
+            .filter(move |(_, names, at)| *at == port && names.contains(&name))
+    }
+
+    /// The saved host at this address, if it is one of those on the way.
+    #[must_use]
+    pub fn server_at(&self, host: &str, port: Port) -> Option<ItemId> {
+        self.servers_at(host, port).next().map(|(id, ..)| *id)
+    }
+
+    /// Whether `key` was accepted for the very server at this address. Without that, it says
+    /// nothing about another address: two networks may both have a 192.168.1.10.
+    fn vouches(&self, key: &KnownHost, host: &str, port: Port) -> bool {
+        vault_entry_matches(key, &normalize_host(host), port)
+            || key
+                .server
+                .is_some_and(|s| self.servers_at(host, port).any(|(id, ..)| *id == s))
+    }
+
+    /// Key types that a server at this address is known by. Asking for these first finds the
+    /// trusted key of a server that has several.
+    #[must_use]
+    pub fn known_algorithms(&self, host: &str, port: Port) -> Vec<String> {
+        let vault = self
+            .vault_known_hosts
+            .iter()
+            .filter(|k| k.marker == KnownHostMarker::Trusted && self.vouches(k, host, port))
+            .map(|k| k.algorithm.clone());
+        let user = self
+            .user_known_hosts
+            .matching(&normalize_host(host), port)
+            .into_iter()
+            .filter(|e| e.marker == KnownHostMarker::Trusted)
+            .map(|e| e.algorithm.clone());
+        vault.chain(user).collect()
     }
 
     /// `host` itself, then the other addresses of the same machine.
     fn names_of(&self, host: &str, port: Port) -> Vec<String> {
         let mut names = vec![normalize_host(host)];
-        for (group, at) in &self.same_server {
-            if *at == port && group.contains(&names[0]) {
-                for name in group {
-                    if !names.contains(name) {
-                        names.push(name.clone());
-                    }
+        for (_, group, _) in self.servers_at(host, port) {
+            for name in group {
+                if !names.contains(name) {
+                    names.push(name.clone());
                 }
             }
         }
@@ -296,23 +339,42 @@ pub fn evaluate_host_key(
 
     // 3. Trusted host keys matching (host, port).
     let mut known_fingerprints = Vec::new();
+    // The same key at another address, from a time or a place that says nothing about this one.
+    let mut seen_elsewhere = false;
     for kh in &trust.vault_known_hosts {
         if kh.marker == KnownHostMarker::Trusted
             && vault_matches(kh)
             && let Some(fp) = fingerprint_sha256_base64(&kh.public_key)
         {
             if fp == presented.fingerprint {
-                return HostKeyDecision::Trusted;
+                if trust.vouches(kh, host, port) {
+                    return HostKeyDecision::Trusted;
+                }
+                seen_elsewhere = true;
+                continue;
             }
             if !known_fingerprints.contains(&fp) {
                 known_fingerprints.push(fp);
             }
         }
     }
+    let own_entries: Vec<_> = trust
+        .user_known_hosts
+        .matching(host_norm, port)
+        .into_iter()
+        .filter(|e| e.marker == KnownHostMarker::Trusted)
+        .collect();
     for entry in &user_entries {
         if entry.marker == KnownHostMarker::Trusted {
             if entry.fingerprint == presented.fingerprint {
-                return HostKeyDecision::Trusted;
+                if own_entries
+                    .iter()
+                    .any(|o| o.fingerprint == entry.fingerprint)
+                {
+                    return HostKeyDecision::Trusted;
+                }
+                seen_elsewhere = true;
+                continue;
             }
             if !known_fingerprints.contains(&entry.fingerprint) {
                 known_fingerprints.push(entry.fingerprint.clone());
@@ -320,7 +382,7 @@ pub fn evaluate_host_key(
         }
     }
 
-    if known_fingerprints.is_empty() {
+    if known_fingerprints.is_empty() || (seen_elsewhere && !has_own_key(trust, host, port)) {
         HostKeyDecision::Unknown {
             fingerprint: presented.fingerprint.clone(),
             algorithm: presented.algorithm.clone(),
@@ -332,6 +394,11 @@ pub fn evaluate_host_key(
             algorithm: presented.algorithm.clone(),
         }
     }
+}
+
+/// Whether a key is known for this very address.
+fn has_own_key(trust: &TrustSnapshot, host: &str, port: Port) -> bool {
+    !trust.known_algorithms(host, port).is_empty()
 }
 
 fn vault_entry_matches(kh: &KnownHost, host_norm: &str, port: Port) -> bool {
@@ -369,23 +436,27 @@ mod tests {
             marker,
             added_at: Timestamp(1),
             comment: None,
+            server: None,
             newer: core_domain::Newer::default(),
         }
     }
 
-    fn at_two_addresses() -> Host {
+    fn at_two_addresses() -> (ItemId, Host) {
         let name = |n: &str| core_domain::Hostname::new(n).unwrap();
         let label = core_domain::Label::new("nas").unwrap();
         let mut host = Host::new(label, name("nas.lan"));
         host.other_addresses = vec![name("100.64.0.7")];
-        host
+        (ItemId::new(), host)
     }
 
     #[test]
     fn a_key_counts_at_every_address_of_the_same_server() {
         let port = Port::SSH;
-        let known = kh("nas.lan", port, KEY_A, KnownHostMarker::Trusted);
-        let trust = TrustSnapshot::from_vault(vec![known]).with_addresses_of([&at_two_addresses()]);
+        let nas = at_two_addresses();
+        let mut known = kh("nas.lan", port, KEY_A, KnownHostMarker::Trusted);
+        known.server = Some(nas.0);
+        let trust = TrustSnapshot::from_vault(vec![known]).with_addresses_of([&nas]);
+        assert_eq!(trust.server_at("100.64.0.7", port), Some(nas.0));
         let a = PresentedHostKey::from_raw("ssh-ed25519", KEY_A).unwrap();
         let b = PresentedHostKey::from_raw("ssh-ed25519", KEY_B).unwrap();
         let at = |host: &str, key| evaluate_host_key(host, port, key, &trust);
@@ -405,6 +476,33 @@ mod tests {
             evaluate_host_key("100.64.0.7", elsewhere, &a, &trust),
             HostKeyDecision::Unknown { .. }
         ));
+    }
+
+    #[test]
+    fn a_key_of_another_machine_at_a_private_address_vouches_for_nothing() {
+        let port = Port::SSH;
+        let nas = at_two_addresses();
+        let a = PresentedHostKey::from_raw("ssh-ed25519", KEY_A).unwrap();
+        // Accepted in another network, for nothing that is saved, or for another saved host.
+        for server in [None, Some(ItemId::new())] {
+            let mut elsewhere = kh("100.64.0.7", port, KEY_A, KnownHostMarker::Trusted);
+            elsewhere.server = server;
+            let trust =
+                TrustSnapshot::from_vault(vec![elsewhere.clone()]).with_addresses_of([&nas]);
+            let at = evaluate_host_key("nas.lan", port, &a, &trust);
+            assert!(matches!(at, HostKeyDecision::Unknown { .. }), "{at:?}");
+            // Not even a question if the name has a key of its own.
+            let own = kh("nas.lan", port, KEY_B, KnownHostMarker::Trusted);
+            let trust = TrustSnapshot::from_vault(vec![elsewhere, own]).with_addresses_of([&nas]);
+            let at = evaluate_host_key("nas.lan", port, &a, &trust);
+            assert!(matches!(at, HostKeyDecision::Mismatch { .. }), "{at:?}");
+        }
+        let file = KnownHostsFile::parse(&format!("100.64.0.7 ssh-ed25519 {KEY_A}\n"));
+        let trust = TrustSnapshot::new(vec![], file).with_addresses_of([&nas]);
+        let at = evaluate_host_key("nas.lan", port, &a, &trust);
+        assert!(matches!(at, HostKeyDecision::Unknown { .. }), "{at:?}");
+        let at = evaluate_host_key("100.64.0.7", port, &a, &trust);
+        assert_eq!(at, HostKeyDecision::Trusted);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! More vaults beside the usual one, each in a folder of its own: `vaults/work/vault.db`.
 
+use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -86,6 +87,41 @@ fn vault_folders(vaults: &Path) -> Vec<String> {
     names
 }
 
+/// Say that a program has the vault at `database` open, for as long as the result lives. Several
+/// can. The system ends it with the program, also after a crash.
+///
+/// # Errors
+/// If the file beside the vault can't be made or locked.
+pub fn mark_open(database: &Path) -> io::Result<File> {
+    if let Some(folder) = database.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(mark_of(database))?;
+    file.lock_shared()?;
+    Ok(file)
+}
+
+/// Whether some program has the vault at `database` open.
+#[must_use]
+pub fn is_open(database: &Path) -> bool {
+    File::options()
+        .read(true)
+        .write(true)
+        .open(mark_of(database))
+        .is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
+}
+
+fn mark_of(database: &Path) -> PathBuf {
+    let mut name = database.as_os_str().to_owned();
+    name.push(".open");
+    name.into()
+}
+
 /// Start this program once more, by itself, for the vault `name`, or for the usual one.
 ///
 /// # Errors
@@ -94,7 +130,7 @@ pub fn start_with_vault(name: Option<&str>) -> io::Result<()> {
     let own = std::env::current_exe()?;
     // An AppImage unpacks into a folder that is gone when the first Acorn ends.
     let program = std::env::var_os("APPDIR")
-        .filter(|dir| own.starts_with(dir))
+        .filter(|dir| !dir.is_empty() && own.starts_with(dir))
         .and_then(|_| std::env::var_os("APPIMAGE"))
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -103,10 +139,7 @@ pub fn start_with_vault(name: Option<&str>) -> io::Result<()> {
     if let Some(name) = name {
         command.args(["--vault", name]);
     }
-    let mut child = command
-        .env_remove("ACORN_VAULT_DB")
-        .stdin(std::process::Stdio::null())
-        .spawn()?;
+    let mut child = command.stdin(std::process::Stdio::null()).spawn()?;
     // Nobody else waits for it.
     std::thread::spawn(move || child.wait());
     Ok(())
@@ -116,6 +149,21 @@ pub fn start_with_vault(name: Option<&str>) -> io::Result<()> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_open_vault_is_seen_until_the_last_one_closes_it() {
+        let dir = std::env::temp_dir().join(format!("acorn-open-{}", std::process::id()));
+        let database = dir.join("vault.db");
+        assert!(!is_open(&database));
+        let one = mark_open(&database).unwrap();
+        let two = mark_open(&database).unwrap();
+        assert!(is_open(&database));
+        drop(one);
+        assert!(is_open(&database));
+        drop(two);
+        assert!(!is_open(&database));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_name_is_a_folder_on_every_system_and_never_a_path() {

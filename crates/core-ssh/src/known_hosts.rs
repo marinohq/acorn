@@ -288,6 +288,7 @@ impl KnownHostsFile {
                             marker: entry.marker,
                             added_at,
                             comment: entry.comment.clone(),
+                            server: None,
                             newer: core_domain::Newer::default(),
                         };
                         if let Err(err) = kh.validate() {

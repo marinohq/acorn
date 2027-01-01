@@ -67,9 +67,17 @@ export function VaultsDialog({ client, onClose }: { client: BackendClient; onClo
           <ul className="device-list" aria-label="Vaults on this computer">
             {others.map((n) => (
               <li key={n ?? ""} className="row">
-                <button type="button" className="btn" disabled={busy} onClick={() => void open(n)}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy || choice?.open.includes(n)}
+                  onClick={() => void open(n)}
+                >
                   <AppWindow size={15} aria-hidden="true" /> Open {n ?? USUAL}
                 </button>
+                {choice?.open.includes(n) && (
+                  <span className="muted small">open in another window</span>
+                )}
               </li>
             ))}
           </ul>

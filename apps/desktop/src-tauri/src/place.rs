@@ -135,9 +135,10 @@ fn why_not(status: Option<u32>, stderr: &[u8]) -> String {
 /// By address first. A name is only what the other device says of itself.
 fn known(index: &VaultIndex, n: Neighbour) -> NeighbourDto {
     let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
-    let by_address = index
-        .hosts()
-        .find(|(_, h)| n.addresses.iter().any(|a| same(a, h.hostname.as_str())));
+    let by_address = index.hosts().find(|(_, h)| {
+        h.addresses()
+            .any(|own| n.addresses.iter().any(|a| same(a, own.as_str())))
+    });
     let found = by_address.or_else(|| {
         let short = |name: &str| name.split('.').next().unwrap_or_default().to_owned();
         let mut named = index.hosts().filter(|(_, h)| {

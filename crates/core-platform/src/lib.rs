@@ -10,7 +10,10 @@ mod vaults;
 
 pub use links::{is_web_link, open_in_text_editor, open_web_link};
 pub use programs::{find_program, helper_program};
-pub use vaults::{named_vaults, start_with_vault, vault_folder, vault_in, vault_name, vaults_dir};
+pub use vaults::{
+    is_open, mark_open, named_vaults, start_with_vault, vault_folder, vault_in, vault_name,
+    vaults_dir,
+};
 
 use std::ffi::OsString;
 use std::io;
@@ -185,7 +188,32 @@ pub fn runtime_dir() -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-fn make_private_dir(dir: &Path) -> io::Result<()> {
+/// A crash must not write passwords and keys to the disk. The kernel then leaves the memory out
+/// of the core dump, here and in programs started from here. Call it before anything else.
+///
+/// # Errors
+/// If the kernel doesn't have or allow it. Other systems have nothing like it.
+pub fn no_memory_in_core_dumps() -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    std::fs::write("/proc/self/coredump_filter", "0")?;
+    Ok(())
+}
+
+/// Keep other users of this computer out of Acorn's own folder, also out of what is there already.
+///
+/// # Errors
+/// If there is no home folder, the folder is a link, or its rights can't be set.
+pub fn protect_data_dir() -> io::Result<()> {
+    let base = data_dir(Platform::current(), |k| std::env::var_os(k))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
+    make_private_dir(&base.join(DATA_DIR_NAME))
+}
+
+/// Make a folder that only its owner can look into, or turn an existing one into that.
+///
+/// # Errors
+/// If it is a link, or its rights can't be set.
+pub fn make_private_dir(dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
@@ -193,7 +221,7 @@ fn make_private_dir(dir: &Path) -> io::Result<()> {
         if std::fs::symlink_metadata(dir)?.is_symlink() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "the runtime folder is a link",
+                "the folder is a link",
             ));
         }
         // Only the owner may do this, so it fails on a folder someone else made.
@@ -215,6 +243,27 @@ mod tests {
             .collect();
         let leaked: &'static HashMap<String, String> = Box::leak(Box::new(map));
         move |k: &str| leaked.get(k).map(OsString::from)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_core_dump_holds_no_memory() {
+        no_memory_in_core_dumps().unwrap();
+        let filter = std::fs::read_to_string("/proc/self/coredump_filter").unwrap();
+        assert_eq!(filter.trim(), "00000000");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_others_could_read_is_closed() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("acorn-private-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        make_private_dir(&dir).unwrap();
+        assert_eq!(dir.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+        std::fs::remove_dir(&dir).unwrap();
     }
 
     #[test]

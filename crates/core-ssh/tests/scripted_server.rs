@@ -243,6 +243,7 @@ async fn connected(
         marker: KnownHostMarker::Trusted,
         added_at: Timestamp(1),
         comment: None,
+        server: None,
         newer: core_domain::Newer::default(),
     };
     tokio::spawn(async move {

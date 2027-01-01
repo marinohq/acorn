@@ -109,15 +109,6 @@ pub(crate) fn write_backup(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     written
 }
 
-/// A crash must not write passwords and keys to the disk. The kernel then leaves the memory out
-/// of the core dump, here and in the web view's processes, which inherit this.
-pub(crate) fn no_memory_in_core_dumps() {
-    #[cfg(target_os = "linux")]
-    if let Err(e) = std::fs::write("/proc/self/coredump_filter", "0") {
-        tracing::warn!(error = %e, "core dumps stay as they are");
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -159,6 +150,7 @@ mod tests {
             marker: KnownHostMarker::Trusted,
             added_at: Timestamp(1),
             comment: None,
+            server: None,
             newer: core_domain::Newer::default(),
         }
     }
@@ -208,13 +200,5 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_core_dump_holds_no_memory() {
-        no_memory_in_core_dumps();
-        let filter = std::fs::read_to_string("/proc/self/coredump_filter").unwrap();
-        assert_eq!(filter.trim(), "00000000");
     }
 }

@@ -14,7 +14,11 @@ it("opens and creates other vaults from the lock screen", async () => {
   const vaultWindow = vi.fn(async (name: string | null) => {
     if (name === "a/b") throw new Error("Use letters");
   });
-  const vaultsList = vi.fn(async () => ({ current: "Work", names: ["Lab", "Work"] }));
+  const vaultsList = vi.fn(async () => ({
+    current: "Work",
+    names: ["Busy", "Lab", "Work"],
+    open: ["Busy", "Work"],
+  }));
   render(<App client={Object.assign(backend, { vaultWindow, vaultsList })} />);
   const user = userEvent.setup();
   const show = async () => {
@@ -29,6 +33,9 @@ it("opens and creates other vaults from the lock screen", async () => {
 
   dialog = await show();
   await within(dialog).findByRole("button", { name: "Open Lab" });
+  // Two windows with one vault would overwrite each other's settings.
+  expect(within(dialog).getByRole("button", { name: "Open Busy" })).toBeDisabled();
+  expect(dialog).toHaveTextContent("open in another window");
   // This window is it already.
   expect(within(dialog).queryByRole("button", { name: "Open Work" })).toBeNull();
   expect((await axe.run(dialog)).violations).toEqual([]);

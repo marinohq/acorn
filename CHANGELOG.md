@@ -11,7 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Separate vaults, for example for work and home: **Vault & sync → Separate vaults**, the lock screen, or `acorn --vault work`. Each has its own password, window, hosts and settings.
 - Settings that a newer Acorn saved in a host, a group, a snippet, a tunnel or a credential survive when an older Acorn changes it. Before, they were dropped, and sync carried the loss to your other computers.
 - Add hosts from a copied message, such as a chat or an email from your provider: **Hosts → Import hosts → From a copied message**. Acorn takes a password only if it is clearly one, never shows it, and can clear the clipboard afterwards.
-- Several addresses for one server, such as at home and through the VPN: enter them in its form, and choose in its details which one this computer uses. They share the host key. A different key at any of them is blocked.
+- Several addresses for one server, such as at home and through the VPN: enter them in its form, and choose in its details which one this computer uses. They share the host key. Connecting to the saved server with a different key at any of them is blocked.
 - Sign in with the SSH agent of your password manager, such as Bitwarden or 1Password: **Vault & sync → Agent for signing in**. The keys stay there.
 - [Hosts → Network](docs/network-map.md) draws what is plugged into what: routers, switches, access points and the devices on them, with their ports. Say it per device, or ask a connected server that runs `lldpd`; nothing is saved until you say yes. It syncs with the host and never changes how Acorn connects.
 - Rename a credential, replace its secret, or delete it, in **Keychain**. Before deleting, Acorn names the hosts that use it.
@@ -162,6 +162,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- A key that you trusted for another machine with the same private address no longer counts for a saved server's other addresses.
+- A server that has got another kind of key beside the one you trust no longer looks as if its key had changed.
+- Each vault has its own socket for the SSH agent. Before, a second vault took over the socket of the first. An agent never deletes a socket that another one uses.
+- Acorn's folders are closed to other users of the computer, and a crash of `acorn-tui` leaves no passwords in a core dump.
+- Copied messages: email addresses are no servers, usernames keep their capitals, and a message with several servers gives its password to none of them. Clearing the clipboard works on Windows and macOS too.
+- Searching for hosts finds them by their other addresses.
 - The box for a tab's new name no longer closes by itself on a slow computer.
 - **Remove the old key** says when there was none in the vault to remove, instead of reporting success.
 - Sync through your server: a file that couldn't be read once was taken for missing at the next look, and an older version from this computer could replace it.
