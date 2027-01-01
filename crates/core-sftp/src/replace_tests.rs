@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use russh_sftp::protocol::{
@@ -747,4 +747,91 @@ async fn a_listing_without_end_is_stopped() {
     let limit = std::time::Duration::from_secs(20);
     let r = tokio::time::timeout(limit, sftp.list_dir("/srv")).await;
     assert!(r.expect("it still reads").is_err());
+}
+
+/// A server that says who it is, and answers the first request with these bytes behind its id.
+/// Then it hangs up.
+async fn answering(kind: u8, answer: Vec<u8>) -> Result<SftpClient, SftpError> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let (ours, mut theirs) = tokio::io::duplex(1024 * 1024);
+    tokio::spawn(async move {
+        let mut request = [0; 9];
+        theirs.read_exact(&mut request).await.unwrap(); // who Acorn is
+        let version = [0, 0, 0, 5, 2, 0, 0, 0, 3];
+        theirs.write_all(&version).await.unwrap();
+        theirs.read_exact(&mut request).await.unwrap();
+        let len = u32::try_from(answer.len() + 5).unwrap();
+        let mut all = len.to_be_bytes().to_vec();
+        all.push(kind);
+        all.extend(&request[5..]);
+        all.extend(answer);
+        theirs.write_all(&all).await.unwrap();
+    });
+    SftpClient::over(ours).await
+}
+
+const STATUS: u8 = 101;
+
+/// scp CVE-2019-6109: text from the server hid what happened, as the terminal obeyed it.
+#[tokio::test]
+async fn a_server_cannot_steer_the_terminal_through_its_reason() {
+    let evil = format!("\x1b[2J\x1b]0;pwned\x07\u{202e}{}", "x".repeat(100_000));
+    let mut answer = 4_u32.to_be_bytes().to_vec();
+    for text in [evil.as_str(), "en"] {
+        answer.extend(u32::try_from(text.len()).unwrap().to_be_bytes());
+        answer.extend(text.as_bytes());
+    }
+    let sftp = answering(STATUS, answer).await.unwrap();
+    let error = sftp.list_dir("/srv").await.unwrap_err().to_string();
+    assert!(error.contains("pwned"));
+    assert!(!error.contains(['\x1b', '\x07', '\u{202e}']), "not cleaned");
+    assert!(error.len() < 2_000, "{} bytes", error.len());
+
+    // An open file passes it on as an error of the system.
+    let error = SftpError::from(std::io::Error::other(evil)).to_string();
+    assert!(!error.contains(['\x1b', '\x07', '\u{202e}']), "not cleaned");
+}
+
+/// The same bytes in every run: a simple generator, started with the number of the round.
+fn garbage(round: u64) -> Vec<u8> {
+    let mut x = round + 1;
+    let mut next = || {
+        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        x >> 33
+    };
+    let len = next() % 300;
+    // Small numbers too, or every count and length would be far too big to be believed.
+    (0..len).map(|_| (next() as u8) >> (next() % 8)).collect()
+}
+
+#[tokio::test]
+async fn garbage_from_a_file_server_is_an_error_and_no_crash() {
+    // The library reads in a task of its own, where a crash would go unseen. It runs on this
+    // thread, like everything in this test.
+    let crashes = Arc::new(AtomicUsize::new(0));
+    let (count, here) = (Arc::clone(&crashes), std::thread::current().id());
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().id() == here {
+            count.fetch_add(1, Ordering::SeqCst);
+        }
+        usual(info);
+    }));
+    for round in 0..2_000 {
+        // The kinds of answers there are, and some that don't exist.
+        let kind = 100 + u8::try_from(round % 8).unwrap();
+        let sftp = answering(kind, garbage(round)).await.unwrap();
+        let asked = async {
+            match round % 3 {
+                0 => sftp.list_dir("/srv").await.map(|_| ()),
+                1 => sftp.canonicalize("/srv").await.map(|_| ()),
+                _ => sftp.version("/srv").await.map(|_| ()),
+            }
+        };
+        let limit = std::time::Duration::from_secs(30);
+        let ended = tokio::time::timeout(limit, asked).await;
+        assert!(ended.is_ok(), "round {round} never ended");
+        assert_eq!(crashes.load(Ordering::SeqCst), 0, "round {round} crashed");
+    }
 }

@@ -84,7 +84,7 @@ async fn main() {
         Err(e) => Err(e),
     };
     if let Err(e) = result {
-        eprintln!("acorn-tui: {e}");
+        eprintln!("acorn-tui: {}", printable_lines(&e));
         std::process::exit(1);
     }
 }
@@ -595,8 +595,19 @@ fn remarks(r: &SyncReport) -> Vec<String> {
 /// Whoever can write to the folder chooses the names in it, so they must not steer the terminal.
 fn printable(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .map(|c| match c {
+            // The last ones turn the direction of the text around.
+            c if c.is_control() => '\u{fffd}',
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '\u{fffd}',
+            c => c,
+        })
         .collect()
+}
+
+/// An error can hold words of the server.
+fn printable_lines(text: &str) -> String {
+    let lines: Vec<_> = text.lines().map(printable).collect();
+    lines.join("\n")
 }
 
 fn no_vault_yet(store: &VaultStore) -> Result<(), String> {
@@ -942,6 +953,14 @@ mod tests {
     use ratatui::backend::TestBackend;
 
     use super::*;
+
+    #[test]
+    fn an_error_keeps_its_lines_and_cannot_steer_the_terminal() {
+        assert_eq!(
+            printable_lines("sync failed\r\n\u{1b}]0;x\u{7}\u{202e}gnp.exe"),
+            "sync failed\n\u{fffd}]0;x\u{fffd}\u{fffd}gnp.exe"
+        );
+    }
 
     #[test]
     fn a_computer_is_listed_with_its_name_and_when_it_wrote() {
