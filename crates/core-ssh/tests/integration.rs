@@ -148,6 +148,12 @@ async fn first_seen_unknown_then_trusted_password_auth() {
         .expect("trusted password connect succeeds");
     let info = session.negotiated_info().expect("negotiated info present");
     assert!(info.strict_kex, "strict-kex must be negotiated");
+    assert!(info.quantum_safe(), "{}", info.kex);
+    assert!(
+        info.host_key_alg.starts_with("ssh-"),
+        "{}",
+        info.host_key_alg
+    );
 
     let out = session.exec("id -un").await.expect("exec id -un");
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "tester");
@@ -319,6 +325,9 @@ async fn user_certificate_auth_succeeds() {
     let session = connect(&target, &trust, &SshConfig::default())
         .await
         .expect("cert auth succeeds");
+    // This server only knows the quantum-safe key exchange of OpenSSH 9.0 to 9.8.
+    let info = session.negotiated_info().expect("negotiated info present");
+    assert!(info.kex.starts_with("sntrup761"), "{}", info.kex);
     let out = session.exec("id -un").await.expect("exec id -un");
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "tester");
     session.disconnect().await.expect("clean disconnect");

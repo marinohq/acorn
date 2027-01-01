@@ -73,6 +73,7 @@ import {
   type Environment,
   type HostSummary,
   rgbToHex,
+  type Safety,
   type TerminalEvent,
   type TerminalSettings,
   type TerminalTheme,
@@ -108,6 +109,7 @@ export interface SessionTabState {
   /** Set while the app is trying to get the session back. */
   reconnect?: ReconnectState;
   hostFingerprint: string;
+  safety?: Safety;
   /** The stops between this computer and the server, and the server. */
   way?: Stop[];
   /** The connection broke, and where, as far as that is known. Not for a shell that ended. */

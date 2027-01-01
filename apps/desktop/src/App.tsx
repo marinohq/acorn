@@ -1023,6 +1023,7 @@ function AppShell({ client }: { client: BackendClient }) {
             way,
             broken: ended?.lost ? LOST : undefined,
             hostFingerprint: res.hostFingerprint,
+            safety: res.safety,
             connectStartedAt: startedAt,
             connectedAt: Date.now(),
             shellReadyAt: firstDataRef.current.get(tabId) ?? null,
@@ -1336,7 +1337,7 @@ function AppShell({ client }: { client: BackendClient }) {
         return;
       }
       if (res.status === "connected") {
-        const { sessionId, hostFingerprint, mosh } = res;
+        const { sessionId, hostFingerprint, safety, mosh } = res;
         sizesRef.current.set(sessionId, [cols, rows]);
         const back = (t: SessionTabState): SessionTabState =>
           t.id === tabId
@@ -1344,6 +1345,7 @@ function AppShell({ client }: { client: BackendClient }) {
                 ...t,
                 sessionId,
                 hostFingerprint,
+                safety,
                 mosh,
                 disconnectedReason: run.ended?.reason ?? null,
                 broken: run.ended?.lost ? LOST : undefined,

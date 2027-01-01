@@ -19,7 +19,9 @@ case "${AUTH:-key}" in
   cert)
     pw=no pk=yes
     rm -f /home/tester/.ssh/authorized_keys
-    extra_opts="-o TrustedUserCAKeys=/harness/ca_ed25519.pub"
+    # The quantum-safe key exchange of OpenSSH 9.0 to 9.8, and nothing newer.
+    extra_opts="-o TrustedUserCAKeys=/harness/ca_ed25519.pub \
+      -o KexAlgorithms=sntrup761x25519-sha512@openssh.com"
     ;;
   legacy)
     # An old server that can only prove itself with SHA-1. Clients must refuse it.

@@ -222,6 +222,15 @@ pub struct NegotiatedInfo {
     pub host_fingerprint: String,
 }
 
+impl NegotiatedInfo {
+    /// Whether a recording of this connection stays closed to a future quantum computer. That
+    /// depends on the key exchange alone.
+    #[must_use]
+    pub fn quantum_safe(&self) -> bool {
+        self.kex.starts_with("mlkem") || self.kex.starts_with("sntrup761")
+    }
+}
+
 /// Build the `russh` algorithm preference table: `russh` defaults with SHA-1 `ssh-rsa`
 /// signatures removed and strict-KEX kept enabled.
 #[must_use]
@@ -369,7 +378,7 @@ impl Handler for ClientHandler {
         let info = NegotiatedInfo {
             strict_kex: names.strict_kex(),
             kex: names.kex.as_ref().to_owned(),
-            host_key_alg: format!("{:?}", names.key),
+            host_key_alg: names.key.to_string(),
             cipher: names.client_cipher.as_ref().to_owned(),
             mac: names.client_mac.as_ref().to_owned(),
             host_fingerprint: fp,
@@ -1480,6 +1489,24 @@ async fn disconnect_all(handles: Vec<Handle<ClientHandler>>) {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_hybrid_key_exchanges_are_quantum_safe() {
+        let with = |kex: &str| NegotiatedInfo {
+            strict_kex: true,
+            kex: kex.to_owned(),
+            host_key_alg: "ssh-ed25519".to_owned(),
+            cipher: String::new(),
+            mac: String::new(),
+            host_fingerprint: String::new(),
+        };
+        for kex in ["mlkem768x25519-sha256", "sntrup761x25519-sha512"] {
+            assert!(with(kex).quantum_safe(), "{kex}");
+        }
+        for kex in ["curve25519-sha256", "ecdh-sha2-nistp256", ""] {
+            assert!(!with(kex).quantum_safe(), "{kex}");
+        }
+    }
 
     #[test]
     fn a_deleted_credential_is_not_replaced_by_the_agent() {
