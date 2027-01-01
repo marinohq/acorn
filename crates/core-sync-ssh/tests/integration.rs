@@ -52,7 +52,7 @@ async fn sync(
 ) -> SyncReport {
     let id = vault.vault_id();
     let contents = folder.read(sftp, id).await.unwrap();
-    let out = merge_folder(store, vault, contents, false).unwrap();
+    let out = merge_folder(store, vault, contents, core_sync::Accept::default()).unwrap();
     folder.write(sftp, &out, id).await.unwrap();
     out.finish(store, Ok(())).unwrap()
 }
@@ -128,7 +128,7 @@ async fn two_computers_meet_on_a_server() {
     // The first one's connection ends after the items, before it says that they are there.
     add(&first, &vault, "written, but not said");
     let contents = there.read(&sftp, id).await.unwrap();
-    let out = merge_folder(&first, &vault, contents, false).unwrap();
+    let out = merge_folder(&first, &vault, contents, core_sync::Accept::default()).unwrap();
     let files: Vec<_> = out.files().collect();
     for (name, bytes) in &files[..files.len() - 1] {
         let (sub, file) = name.rsplit_once('/').unwrap();
@@ -150,6 +150,25 @@ async fn two_computers_meet_on_a_server() {
     for entry in sftp.list_dir(&place).await.unwrap() {
         assert_eq!(entry.permissions & 0o077, 0, "{}", entry.name);
     }
+
+    // A file that can't be read just now is not missing, at this look or at the next one.
+    let items = sftp.list_dir(&format!("{dir}/items")).await.unwrap();
+    let closed = &items[1].path;
+    let before = sftp.read_small(closed, 1 << 20).await.unwrap();
+    let mut anew = RemoteFolder::new(&place).unwrap();
+    sftp.chmod(closed, 0o000).await.unwrap();
+    for look in 0..3 {
+        let report = sync(&mut anew, &sftp, &first, &vault).await;
+        assert_eq!((report.sent, report.damaged.len()), (0, 1), "look {look}");
+    }
+    sftp.chmod(closed, 0o600).await.unwrap();
+    assert_eq!(sftp.read_small(closed, 1 << 20).await.unwrap(), before);
+    assert!(
+        sync(&mut anew, &sftp, &first, &vault)
+            .await
+            .damaged
+            .is_empty()
+    );
 
     // The server damages a file: it is noticed, not used, and written again from here.
     let items = sftp.list_dir(&format!("{dir}/items")).await.unwrap();

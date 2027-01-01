@@ -46,6 +46,7 @@ pub(crate) fn keys_generate(
         .put_item(&active.unlocked, &meta, &payload)
         .map_err(|e| e.to_string())?;
     active.index.insert(meta, payload);
+    active.credentials_changed();
     Ok(GeneratedKeyDto {
         credential: cred_to_dto(&meta, &cred),
         public_key: key.public_key,

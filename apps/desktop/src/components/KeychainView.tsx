@@ -295,7 +295,7 @@ export function KeychainView({
             onCreate={onCreateCredential}
             onUpdate={async (label, username, secret) => {
               if (!client.updateCredential) throw new Error("Not available here.");
-              return client.updateCredential(editing.id, label, username, secret);
+              return client.updateCredential(editing.id, editing.revision, label, username, secret);
             }}
             onCreated={(c) => {
               setEditing(null);

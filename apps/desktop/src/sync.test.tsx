@@ -39,7 +39,7 @@ describe("folder sync", () => {
     expect(await screen.findByText(/Sent 3, received 1/)).toHaveTextContent(
       /1 changed on both.*2 files.*Damaged: a\.item/,
     );
-    expect(sync).toHaveBeenCalledWith("/home/me/Sync", false);
+    expect(sync).toHaveBeenCalledWith("/home/me/Sync", false, false);
     expect(localStorage.getItem("acorn.ui.v1")).toContain("/home/me/Sync");
   });
 
@@ -73,7 +73,7 @@ it("syncs by itself once it is switched on", async () => {
   expect(sync).toHaveBeenCalledTimes(1);
   await user.click(auto);
   await waitFor(() => expect(sync).toHaveBeenCalledTimes(2));
-  expect(sync).toHaveBeenLastCalledWith("/s", false);
+  expect(sync).toHaveBeenLastCalledWith("/s", false, false);
 });
 
 describe("a computer without a vault", () => {

@@ -91,6 +91,18 @@ impl AgentKeyRing {
         Ok(fp)
     }
 
+    /// Serve exactly the keys of `other` from now on, for whoever holds this ring.
+    pub fn replace_with(&self, other: &Self) {
+        let new = other
+            .keys
+            .write()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default();
+        if let Ok(mut guard) = self.keys.write() {
+            *guard = new;
+        }
+    }
+
     /// Clear all keys (e.g. when the vault locks).
     pub fn clear(&self) {
         if let Ok(mut guard) = self.keys.write() {

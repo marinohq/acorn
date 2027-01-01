@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use core_domain::{CredentialSecret, Hostname, MAX_JUMP_HOSTS, Port, Proxy, Username};
+use core_domain::{Credential, CredentialSecret, Hostname, MAX_JUMP_HOSTS, Port, Proxy, Username};
 use russh::client::{self, AuthResult, Handle, Handler, KeyboardInteractiveAuthResponse, Msg};
 use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::{
@@ -60,6 +60,18 @@ impl AuthMethod {
                 certificate: Some(certificate),
             } => Self::certificate(private_key, passphrase, certificate),
             other => Self::Credential(other),
+        }
+    }
+
+    /// What to sign in to a host with. `None`: it has no credential, so the user's agent is asked.
+    /// `Some(None)`: it has one that is gone. Then nothing is tried and the user is asked, because
+    /// another key must not go to this server instead.
+    #[must_use]
+    pub fn of_host(credential: Option<Option<&Credential>>) -> Vec<Self> {
+        match credential {
+            None => vec![Self::agent()],
+            Some(None) => Vec::new(),
+            Some(Some(c)) => vec![Self::from_credential(c.secret.clone())],
         }
     }
 
@@ -1468,6 +1480,16 @@ async fn disconnect_all(handles: Vec<Handle<ClientHandler>>) {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_deleted_credential_is_not_replaced_by_the_agent() {
+        assert!(AuthMethod::of_host(Some(None)).is_empty());
+        let agent = AuthMethod::of_host(None);
+        assert!(matches!(
+            agent[..],
+            [AuthMethod::Credential(CredentialSecret::Agent)]
+        ));
+    }
 
     #[test]
     fn preferred_algorithms_exclude_sha1_rsa_and_keep_sha2_and_strict_kex() {

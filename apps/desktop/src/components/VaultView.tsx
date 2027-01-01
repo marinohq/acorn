@@ -83,6 +83,7 @@ export function VaultView({
   const saved = through === "server" ? Boolean(savedServer) : Boolean(savedFolder) && !savedServer;
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [syncFailed, setSyncFailed] = useState(false);
+  const [saidYes, setSaidYes] = useState<{ older?: boolean; deletions?: boolean }>({});
   const [busy, setBusy] = useState<string | null>(null);
 
   const audit = useCallback(async () => {
@@ -116,20 +117,23 @@ export function VaultView({
     }
   }
 
-  async function sync(acceptOlder: boolean) {
+  async function sync(yes: { older?: boolean; deletions?: boolean } = {}) {
     if (!ready) return;
     const folder = (through === "server" ? serverFolder : syncFolder).trim();
+    // A yes to one question holds while the other is asked, and says nothing about it.
+    const { older = false, deletions = false } = yes;
     const r = await act(
       "sync",
       () =>
         (through === "server"
-          ? client.syncServerNow?.(serverId, folder, acceptOlder)
-          : client.syncFolderNow?.(folder, acceptOlder)) ?? Promise.resolve(null),
+          ? client.syncServerNow?.(serverId, folder, older, deletions)
+          : client.syncFolderNow?.(folder, older, deletions)) ?? Promise.resolve(null),
     );
     setSyncFailed(!r || Boolean(r.refused));
     if (r?.refused) notify(`Couldn't sync: ${r.refused}`, "error");
     if (!r || r.refused) return;
     setSyncResult(r);
+    setSaidYes(yes);
     const note = secretsChanged(r);
     if (note) notify(note, "keep");
     if (r.older || r.wouldDelete) return;
@@ -272,7 +276,7 @@ export function VaultView({
                 className="row"
                 onSubmit={(e: FormEvent) => {
                   e.preventDefault();
-                  void sync(false);
+                  void sync();
                 }}
               >
                 {through === "server" ? (
@@ -345,7 +349,7 @@ export function VaultView({
                     type="button"
                     className="btn btn-sm"
                     disabled={busy === "sync"}
-                    onClick={() => void sync(true)}
+                    onClick={() => void sync({ ...saidYes, deletions: true })}
                   >
                     Delete them here too
                   </button>
@@ -360,7 +364,7 @@ export function VaultView({
                     type="button"
                     className="btn btn-sm"
                     disabled={busy === "sync"}
-                    onClick={() => void sync(true)}
+                    onClick={() => void sync({ ...saidYes, older: true })}
                   >
                     Sync anyway
                   </button>
@@ -466,8 +470,14 @@ export function VaultView({
                     "sync",
                     () =>
                       (savedServer
-                        ? client.syncServerNow?.(savedServer.hostId, savedServer.folder, false)
-                        : client.syncFolderNow?.(savedFolder, false)) ?? Promise.resolve(null),
+                        ? client.syncServerNow?.(
+                            savedServer.hostId,
+                            savedServer.folder,
+                            false,
+                            false,
+                          )
+                        : client.syncFolderNow?.(savedFolder, false, false)) ??
+                      Promise.resolve(null),
                   ).then((r) => {
                     setSyncFailed(!r);
                     if (r) setSyncResult(r);

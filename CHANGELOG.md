@@ -155,6 +155,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Sync through your server: a file that couldn't be read once was taken for missing at the next look, and an older version from this computer could replace it.
+- A host whose credential was deleted asks how to sign in. It offered the keys of your SSH agent instead.
+- The built-in SSH agent stops using a key as soon as it is deleted or replaced, here or on another computer.
+- Sync through your server connects anew after its host, credential or trusted key changed, instead of using the old connection.
+- After a slow or broken sync, Acorn still says that the master password was changed on another computer, and shows what arrived.
+- Agreeing to use a folder that went back in time no longer also agrees to delete much of the vault. `acorn-tui sync --accept-older` and `--accept-deletions` are now two answers.
+- `acorn-tui` reads `~/.ssh/known_hosts` too, so it notices a changed key of a server that only `ssh` knew.
+- Opening a synced vault refuses a folder that asks for far more memory than Acorn uses, or that lists far too many files.
 - A backup needs a passphrase of at least 8 characters, typed twice. One letter was enough, and a slip was only noticed when the backup was needed.
 - Acorn no longer repeats a refused sign-in by itself after a lost connection. Ten in a row could get your address blocked by the server.
 - Opening the form for a new server right after unlocking could send your typing to the page behind it.

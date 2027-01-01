@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-/// Parsed top-level command.
+use core_sync::Accept;
+
 /// Where the synced vault lies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
@@ -12,6 +13,7 @@ pub enum Place {
     Server { target: String, folder: String },
 }
 
+/// Parsed top-level command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     /// Launch the interactive Ratatui host/snippet/tunnel/health browser.
@@ -25,7 +27,7 @@ pub enum Command {
     /// Run the optional built-in SSH agent over a `0600` Unix socket.
     Agent { socket: Option<PathBuf> },
     /// Run BYO-folder end-to-end encrypted vault sync.
-    Sync { place: Place, accept_older: bool },
+    Sync { place: Place, accept: Accept },
     /// Open a vault from a sync folder on a computer that has none.
     Join { place: Place },
     /// List or remove trusted host keys from the vault.
@@ -139,15 +141,14 @@ where
                 });
             }
             name @ ("sync" | "join") => {
-                let mut accept_older = false;
+                let mut accept = Accept::default();
                 let mut folder = None;
                 let mut server = None;
                 let mut rest = args[i + 1..].iter();
                 while let Some(arg) = rest.next() {
                     match arg.as_str() {
-                        "--accept-older" | "--accept-deletions" if name == "sync" => {
-                            accept_older = true
-                        }
+                        "--accept-older" if name == "sync" => accept.older = true,
+                        "--accept-deletions" if name == "sync" => accept.deletions = true,
                         "--server" if server.is_none() => {
                             let target = rest.next().filter(|t| !t.starts_with('-'));
                             server = Some(target.ok_or("--server requires a server")?.clone());
@@ -171,10 +172,7 @@ where
                 return Ok(CliArgs {
                     vault_path,
                     command: if name == "sync" {
-                        Command::Sync {
-                            place,
-                            accept_older,
-                        }
+                        Command::Sync { place, accept }
                     } else {
                         Command::Join { place }
                     },
@@ -319,7 +317,7 @@ mod tests {
             parse_args(["sync", "/tmp/sync-dir"]).unwrap().command,
             Command::Sync {
                 place: Place::Folder(PathBuf::from("/tmp/sync-dir")),
-                accept_older: false,
+                accept: Accept::default(),
             }
         );
         assert_eq!(
@@ -328,7 +326,10 @@ mod tests {
                 .command,
             Command::Sync {
                 place: Place::Folder(PathBuf::from("/s")),
-                accept_older: true,
+                accept: Accept {
+                    older: true,
+                    deletions: false
+                },
             }
         );
         assert_eq!(
@@ -358,7 +359,10 @@ mod tests {
             .command,
             Command::Sync {
                 place: server("backup/acorn"),
-                accept_older: true,
+                accept: Accept {
+                    older: true,
+                    deletions: false
+                },
             }
         );
         assert!(parse_args(["sync", "--server"]).is_err());

@@ -163,6 +163,7 @@ export interface BackendClient {
   /** `secret`: another one to sign in with. Without it, the one in the vault stays. */
   updateCredential?(
     id: string,
+    revision: number,
     label: string,
     username: string | null,
     secret: NewCredentialInput | null,
@@ -209,13 +210,22 @@ export interface BackendClient {
   agentStatus?(): Promise<AgentStatus>;
   agentStart?(): Promise<AgentStatus>;
   agentStop?(): Promise<AgentStatus>;
-  /** `acceptOlder` syncs although the folder went back in time. */
-  syncFolderNow?(folderPath: string, acceptOlder: boolean): Promise<SyncResult>;
+  /** What the user has said yes to: a folder that went back in time, and many deletions here. */
+  syncFolderNow?(
+    folderPath: string,
+    acceptOlder: boolean,
+    acceptDeletions: boolean,
+  ): Promise<SyncResult>;
   syncFolderVaults?(folderPath: string): Promise<FolderVault[]>;
   /** Open a vault from a sync folder on a computer that has none. */
   syncJoin?(folderPath: string, vaultId: string, masterPassword: string): Promise<VaultStatus>;
   /** The same through a folder on one of the user's servers. */
-  syncServerNow?(hostId: string, folder: string, acceptOlder: boolean): Promise<SyncResult>;
+  syncServerNow?(
+    hostId: string,
+    folder: string,
+    acceptOlder: boolean,
+    acceptDeletions: boolean,
+  ): Promise<SyncResult>;
   syncServerVaults?(at: ServerSignIn): Promise<ServerLook>;
   syncServerJoin?(at: ServerSignIn, vaultId: string, masterPassword: string): Promise<VaultStatus>;
   openOldVault?(): Promise<VaultStatus>;
@@ -517,11 +527,12 @@ class TauriBackendClient implements BackendClient {
 
   updateCredential(
     id: string,
+    revision: number,
     label: string,
     username: string | null,
     secret: NewCredentialInput | null,
   ): Promise<CredentialSummary> {
-    return invoke("credentials_update", { id, label, username, input: secret });
+    return invoke("credentials_update", { id, revision, label, username, input: secret });
   }
 
   deleteCredential(id: string): Promise<void> {
@@ -630,8 +641,12 @@ class TauriBackendClient implements BackendClient {
     return invoke("agent_stop");
   }
 
-  syncFolderNow(folderPath: string, acceptOlder: boolean): Promise<SyncResult> {
-    return invoke("sync_folder_now", { folderPath, acceptOlder });
+  syncFolderNow(
+    folderPath: string,
+    acceptOlder: boolean,
+    acceptDeletions: boolean,
+  ): Promise<SyncResult> {
+    return invoke("sync_folder_now", { folderPath, acceptOlder, acceptDeletions });
   }
 
   syncFolderVaults(folderPath: string): Promise<FolderVault[]> {
@@ -642,8 +657,13 @@ class TauriBackendClient implements BackendClient {
     return invoke("sync_join", { folderPath, vaultId, masterPassword });
   }
 
-  syncServerNow(hostId: string, folder: string, acceptOlder: boolean): Promise<SyncResult> {
-    return invoke("sync_server_now", { hostId, folder, acceptOlder });
+  syncServerNow(
+    hostId: string,
+    folder: string,
+    acceptOlder: boolean,
+    acceptDeletions: boolean,
+  ): Promise<SyncResult> {
+    return invoke("sync_server_now", { hostId, folder, acceptOlder, acceptDeletions });
   }
 
   syncServerVaults(at: ServerSignIn): Promise<ServerLook> {

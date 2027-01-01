@@ -26,7 +26,8 @@ use core_sshconfig::{
 };
 use core_store::{VaultIndex, VaultStore};
 use core_sync::{
-    SyncError, SyncReport, join_contents, join_vault, merge_folder, sync_vault, vaults_in_folder,
+    Accept, SyncError, SyncReport, join_contents, join_vault, merge_folder, sync_vault,
+    vaults_in_folder,
 };
 use core_sync_ssh::RemoteFolder;
 use core_term::{LaunchSpec, Terminal as ExternalTerminal, detect_terminals, launch};
@@ -212,17 +213,14 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
             Ok(())
         }
         Command::Agent { socket } => run_agent(&index, socket).await,
-        Command::Sync {
-            place,
-            accept_older,
-        } => {
+        Command::Sync { place, accept } => {
             let report = match place {
-                Place::Folder(folder) => sync_vault(&store, &unlocked, &folder, accept_older)
-                    .map_err(|e| sync_failed(&e))?,
+                Place::Folder(folder) => {
+                    sync_vault(&store, &unlocked, &folder, accept).map_err(|e| sync_failed(&e))?
+                }
                 Place::Server { target, folder } => {
                     let session = connect::sign_in(&store, &unlocked, &mut index, &target).await?;
-                    let done =
-                        sync_server(&store, &unlocked, &session, &folder, accept_older).await;
+                    let done = sync_server(&store, &unlocked, &session, &folder, accept).await;
                     let _ = session.disconnect().await;
                     done?
                 }
@@ -463,14 +461,13 @@ async fn sync_server(
     unlocked: &UnlockedVault,
     session: &Session,
     folder: &str,
-    accept_older: bool,
+    accept: Accept,
 ) -> Result<SyncReport, String> {
     let id = unlocked.vault_id();
     let mut there = RemoteFolder::new(folder).map_err(|e| e.to_string())?;
     let sftp = SftpClient::open(session).await.map_err(|e| e.to_string())?;
     let contents = there.read(&sftp, id).await.map_err(|e| e.to_string())?;
-    let outgoing =
-        merge_folder(store, unlocked, contents, accept_older).map_err(|e| sync_failed(&e))?;
+    let outgoing = merge_folder(store, unlocked, contents, accept).map_err(|e| sync_failed(&e))?;
     let written = there.write(&sftp, &outgoing, id).await.map_err(not_sent);
     outgoing.finish(store, written).map_err(|e| sync_failed(&e))
 }

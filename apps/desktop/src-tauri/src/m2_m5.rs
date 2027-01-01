@@ -8,8 +8,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-#[cfg(unix)]
-use core_domain::CredentialSecret;
 use core_domain::{
     HealthFinding, Hostname, ItemId, ItemKind, ItemMeta, ItemPayload, Label, Port, Snippet, Tag,
     Tunnel, TunnelKind,
@@ -780,21 +778,12 @@ pub async fn agent_start(state: State<'_, AppState>) -> Result<AgentStatusDto, S
         *slot = None;
         let ring = AgentKeyRing::new();
         {
-            let guard = state
+            let mut guard = state
                 .active
                 .lock()
                 .map_err(|_| "state lock poisoned".to_owned())?;
-            let active = guard.as_ref().ok_or_else(|| "vault is locked".to_owned())?;
-            for (_, cred) in active.index.credentials() {
-                if let CredentialSecret::PrivateKey {
-                    private_key,
-                    passphrase,
-                    ..
-                } = &cred.secret
-                {
-                    let _ = ring.add_pem_key(cred.label.as_str(), private_key, passphrase.as_ref());
-                }
-            }
+            let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+            active.serve_keys(ring.clone());
         }
         let runtime = core_platform::runtime_dir().map_err(|e| e.to_string())?;
         let sock_path = runtime.join("ssh-agent.sock");
@@ -822,6 +811,11 @@ pub async fn agent_stop(state: State<'_, AppState>) -> Result<AgentStatusDto, St
     #[cfg(unix)]
     {
         if let Some((server, ring)) = state.agent.lock().await.take() {
+            if let Ok(mut guard) = state.active.lock()
+                && let Some(active) = guard.as_mut()
+            {
+                active.agent_keys = None;
+            }
             ring.clear();
             drop(server);
         }

@@ -57,8 +57,8 @@ export function useAutoSync({
     if (hostId ? !client.syncServerNow : !place || !client.syncFolderNow) return;
     const once = async () =>
       hostId
-        ? client.syncServerNow?.(hostId, place ?? "", false)
-        : client.syncFolderNow?.(place ?? "", false);
+        ? client.syncServerNow?.(hostId, place ?? "", false, false)
+        : client.syncFolderNow?.(place ?? "", false, false);
     let over = false;
     let busy = false;
     let again = false;

@@ -41,7 +41,13 @@ impl Device {
     }
 
     fn sync(&self, folder: &Path) -> SyncReport {
-        sync_vault(&self.store, &self.vault, folder, false).unwrap()
+        sync_vault(
+            &self.store,
+            &self.vault,
+            folder,
+            core_sync::Accept::default(),
+        )
+        .unwrap()
     }
 
     fn add(&self, label: &str) -> ItemMeta {
@@ -243,9 +249,18 @@ fn a_folder_that_went_back_is_refused_until_accepted_and_loses_nothing() {
     std::fs::remove_dir_all(&vault_dir).unwrap();
     copy_dir(old.path(), &vault_dir);
 
-    let r = sync_vault(&a.store, &a.vault, dir.path(), false);
+    let r = sync_vault(&a.store, &a.vault, dir.path(), core_sync::Accept::default());
     assert!(matches!(r, Err(SyncError::RollbackDetected { .. })));
-    sync_vault(&a.store, &a.vault, dir.path(), true).unwrap();
+    sync_vault(
+        &a.store,
+        &a.vault,
+        dir.path(),
+        core_sync::Accept {
+            older: true,
+            deletions: true,
+        },
+    )
+    .unwrap();
     assert_eq!(a.labels(), ["newer"]);
     assert_eq!(Device::join(dir.path()).labels(), ["newer"]);
 }
@@ -576,7 +591,12 @@ fn an_edit_survives_moving_the_folder() {
     b.edit(id, "newer");
     b.sync(&two);
     std::fs::remove_dir_all(&two).unwrap();
-    let r = sync_vault(&b.store, &b.vault, &root.path().join("old"), false);
+    let r = sync_vault(
+        &b.store,
+        &b.vault,
+        &root.path().join("old"),
+        core_sync::Accept::default(),
+    );
     assert!(matches!(r, Err(SyncError::RollbackDetected { .. })));
 }
 
@@ -595,7 +615,9 @@ fn a_folder_that_cannot_be_written_does_not_multiply_copies() {
     for _ in 0..3 {
         // Root may write anywhere, so permissions prove nothing in a container.
         let contents = core_sync::read_folder(dir.path(), b.vault.vault_id()).unwrap();
-        let _never_written = core_sync::merge_folder(&b.store, &b.vault, contents, false).unwrap();
+        let _never_written =
+            core_sync::merge_folder(&b.store, &b.vault, contents, core_sync::Accept::default())
+                .unwrap();
         assert_eq!(b.labels().len(), 2, "{:?}", b.labels());
     }
     b.sync(dir.path());
@@ -696,7 +718,7 @@ fn an_older_format_is_refused() {
     a.add("web");
     let vault = dir.path().join(a.vault.vault_id().to_string());
     std::fs::write(vault.join("manifest.json"), r#"{"format_version":2}"#).unwrap();
-    let r = sync_vault(&a.store, &a.vault, dir.path(), false);
+    let r = sync_vault(&a.store, &a.vault, dir.path(), core_sync::Accept::default());
     assert!(matches!(r, Err(SyncError::UnsupportedFormat(2))));
     assert_eq!(a.labels(), ["web"]);
 }
@@ -792,7 +814,7 @@ fn a_password_taken_over_is_told_even_if_the_folder_cannot_be_written() {
     a.sync(dir.path());
     let merge = || {
         let contents = core_sync::read_folder(dir.path(), b.vault.vault_id()).unwrap();
-        core_sync::merge_folder(&b.store, &b.vault, contents, false).unwrap()
+        core_sync::merge_folder(&b.store, &b.vault, contents, core_sync::Accept::default()).unwrap()
     };
     let full = || Err(std::io::Error::other("no space left").into());
     let r = merge().finish(&b.store, full()).unwrap();
@@ -842,13 +864,43 @@ fn deletions_that_would_empty_a_vault_are_asked_about() {
     }
     a.sync(dir.path());
     b.add("new here");
-    let asked = sync_vault(&b.store, &b.vault, dir.path(), false).unwrap_err();
+    let asked =
+        sync_vault(&b.store, &b.vault, dir.path(), core_sync::Accept::default()).unwrap_err();
     assert!(matches!(
         asked,
         SyncError::ManyDeletions { deleted: 5, of: 7 }
     ));
     assert_eq!(b.labels().len(), 7);
 
-    sync_vault(&b.store, &b.vault, dir.path(), true).unwrap();
+    // A yes to the other question is none to this one.
+    let older = core_sync::Accept {
+        older: true,
+        deletions: false,
+    };
+    assert!(matches!(
+        sync_vault(&b.store, &b.vault, dir.path(), older),
+        Err(SyncError::ManyDeletions { .. })
+    ));
+    let accept = core_sync::Accept {
+        older: false,
+        deletions: true,
+    };
+    sync_vault(&b.store, &b.vault, dir.path(), accept).unwrap();
     assert_eq!(b.labels(), ["h7", "new here"]);
+}
+
+/// The header can't be checked before the password is used, so it could ask for any work.
+#[test]
+fn a_planted_header_cannot_take_the_computer_down() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::first(dir.path());
+    let id = a.vault.vault_id();
+    let path = dir.path().join(id.to_string()).join("vault.json");
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["header"]["kdf"]["m_kib"] = (4 * 1024 * 1024).into();
+    std::fs::write(&path, file.to_string()).unwrap();
+    let store = VaultStore::open_in_memory().unwrap();
+    let joined = join_vault(&store, dir.path(), id, &SecretString::from(PASSWORD));
+    assert!(matches!(joined, Err(SyncError::TooMuchWork)));
 }

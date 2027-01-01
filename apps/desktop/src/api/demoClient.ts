@@ -760,24 +760,38 @@ export class DemoBackendClient implements BackendClient {
   private credentials: CredentialSummary[] = [
     {
       id: "cred-ed25519",
+      revision: 1,
       label: "ops-ed25519 (Hardware)",
       username: "deploy",
       method: "private_key",
     },
-    { id: "cred-agent", label: "Built-in Vault Agent", username: "ops", method: "agent" },
+    {
+      id: "cred-agent",
+      revision: 1,
+      label: "Built-in Vault Agent",
+      username: "ops",
+      method: "agent",
+    },
   ];
   async listCredentials(): Promise<CredentialSummary[]> {
     return [...this.credentials];
   }
   async updateCredential(
     id: string,
+    revision: number,
     label: string,
     username: string | null,
     secret: NewCredentialInput | null,
   ): Promise<CredentialSummary> {
     const old = this.credentials.find((c) => c.id === id);
     if (!old) throw new Error("credential not found");
-    const next = { ...old, label, username, method: secret?.method ?? old.method };
+    const next = {
+      ...old,
+      revision: nextRevision([old], { id, revision }),
+      label,
+      username,
+      method: secret?.method ?? old.method,
+    };
     this.credentials = this.credentials.map((c) => (c.id === id ? next : c));
     return next;
   }
@@ -787,6 +801,7 @@ export class DemoBackendClient implements BackendClient {
   async createCredential(input: NewCredentialInput): Promise<CredentialSummary> {
     const made = {
       id: `cred-${Date.now()}`,
+      revision: 1,
       label: input.label,
       username: input.username,
       method: input.method,

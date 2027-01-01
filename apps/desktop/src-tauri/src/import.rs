@@ -422,12 +422,12 @@ pub(crate) mod tests {
             .unwrap()
             .create_vault(&info, &header)
             .unwrap();
-        *state.active.lock().unwrap() = Some(ActiveVault {
+        *state.active.lock().unwrap() = Some(ActiveVault::new(
             info,
             unlocked,
-            index: VaultIndex::default(),
-            auto_lock: AutoLock::new(Duration::from_secs(60), Instant::now()),
-        });
+            VaultIndex::default(),
+            AutoLock::new(Duration::from_secs(60), Instant::now()),
+        ));
         state
     }
 
