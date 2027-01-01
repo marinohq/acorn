@@ -141,7 +141,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - In the host search, `Enter` marks the best of several results, and a second `Enter` connects. Results are listed best first.
 - One name for each thing: **No group**, **Direct** on the map, and **From Tailscale or NetBird** for importing devices.
-- The health check's findings open the host they are about.
+- The health check's findings open the host they are about, and say in plain words what is wrong and where to change it.
+- On the network map, devices without a place show the button that gives them one, and long port names keep their end.
+- A dialog starts at the first thing to fill in, so that `Enter` no longer closes it.
 - Animations are 40 % shorter. **Appearance → Interface** still slows them down or turns them off.
 - The included JetBrains Mono also has the arrows, box lines and signs that prompts use, so they no longer come from another font.
 - Pages show their content almost at once. Rows used to appear one by one for up to a second.

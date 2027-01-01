@@ -421,7 +421,11 @@ export function HostsView({
             </IconButton>
           )}
           {layout === "network" && onPlace && (
-            <IconButton label={`Say where ${h.label} is plugged in`} onClick={() => setPlacing(h)}>
+            <IconButton
+              label={`Say where ${h.label} is plugged in`}
+              className="net-place"
+              onClick={() => setPlacing(h)}
+            >
               <Cable size={15} />
             </IconButton>
           )}

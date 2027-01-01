@@ -38,7 +38,7 @@ You find all trusted keys in **Keychain**, with **Forget this key** for each.
 
 Servers with OpenSSH can announce a new host key while they still use the old one. In the desktop app you then see, for example:
 
-> db.example.com is getting a new host key, and proved that it is its own.
+> web1 is getting a new host key, and proved that it is its own.
 
 - **Remember key** saves it. When the server changes over, Acorn already knows it and nothing stops you.
 - Close the message if you aren't sure. Acorn asks again at the next connection.

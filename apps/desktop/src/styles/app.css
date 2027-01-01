@@ -3367,13 +3367,24 @@ h3 {
   transform: rotate(90deg);
 }
 .net-port {
-  width: 5rem;
+  width: 6rem;
   padding: 0 var(--space-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
   color: var(--text-secondary);
+}
+/* What has no place yet shows how to give it one. */
+.net > section .host-actions {
+  opacity: 1;
+}
+.net > section .host:not(:hover, :focus-within) .host-actions > :not(.net-place) {
+  display: none;
+}
+/* At the edge, or the others push it away from under the pointer when they appear. */
+.net > section .net-place {
+  order: 1;
 }
 .net > section {
   margin-top: var(--space-6);

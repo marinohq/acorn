@@ -987,6 +987,23 @@ export class DemoBackendClient implements BackendClient {
           }),
       ),
     );
+    if (host?.label === "nas")
+      setTimeout(
+        () =>
+          onEvent({
+            type: "host_keys_announced",
+            id: "demo",
+            hostname: host.hostname,
+            new: [
+              {
+                algorithm: "ssh-ed25519",
+                fingerprint: "SHA256:Zk3mQ0r7vN2hYt5uWx8aBc1dEf4gHi6jKl9mNo0pQrs",
+              },
+            ],
+            gone: [],
+          }),
+        4000,
+      );
     const enc = new TextEncoder();
     const banner =
       host?.environment === "prod"

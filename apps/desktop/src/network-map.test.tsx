@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { expect, it, vi } from "vitest";
 import { App } from "./App";
+import { portEnd } from "./components/NetworkMap";
 import { devicesFor, networkOf } from "./lib/network";
 import { MockBackend } from "./test/mockBackend";
 import type { HostSummary } from "./types";
@@ -152,4 +153,9 @@ it("asks a connected server, and saves only what the user says yes to", async ()
   ).toBeDisabled();
   expect(backend.hosts.find((h) => h.id === "laptop")?.uplink).toBe("switch");
   expect(screen.getByRole("button", { name: "Add printer" })).toBeInTheDocument();
+});
+
+it("a long port name keeps its end", () => {
+  expect(portEnd("Gi1/0/10")).toBe("Gi1/0/10");
+  expect(portEnd("GigabitEthernet1/0/12")).toBe("…et1/0/12");
 });

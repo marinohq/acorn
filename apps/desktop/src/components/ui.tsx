@@ -34,7 +34,13 @@ export function useDialogFocus(
   useEffect(() => {
     const el = ref.current;
     if (!el?.contains(document.activeElement))
-      (initialFocus?.current ?? el?.querySelector<HTMLElement>(FOCUSABLE) ?? el)?.focus();
+      // Not the cross in its head, if there is anything to fill in: Enter would close it.
+      (
+        initialFocus?.current ??
+        el?.querySelector(".modal-body, .sheet-body")?.querySelector<HTMLElement>(FOCUSABLE) ??
+        el?.querySelector<HTMLElement>(FOCUSABLE) ??
+        el
+      )?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && onCloseRef.current) {
         e.stopPropagation();
