@@ -82,7 +82,7 @@ export function FirstHost({
           <Way
             icon={<Replace size={18} />}
             title="From another app"
-            note="PuTTY, MobaXterm, Termius or a table"
+            note="PuTTY, MobaXterm, WindTerm, Termius or a table"
             onClick={onImportOther}
           />
         )}

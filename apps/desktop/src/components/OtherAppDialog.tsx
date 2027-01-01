@@ -11,7 +11,7 @@ interface Props {
   onImported: (count: number) => void;
 }
 
-/** Bring servers over from PuTTY, MobaXterm, Termius or any table with a host column. */
+/** Bring servers over from PuTTY, MobaXterm, WindTerm, Termius or any table with a host column. */
 export function OtherAppDialog({ client, onClose, onImported }: Props) {
   const [files, setFiles] = useState<string[]>([]);
   const [path, setPath] = useState("");
@@ -77,8 +77,9 @@ export function OtherAppDialog({ client, onClose, onImported }: Props) {
     >
       <div className="form-stack">
         <p className="muted small">
-          Reads sessions exported from PuTTY (.reg) or MobaXterm (.mxtsessions), and tables with a
-          host column (.csv), such as Termius writes. Passwords in the file stay there.
+          Reads sessions from PuTTY (.reg), MobaXterm (.mxtsessions) or WindTerm (user.sessions),
+          and tables with a host column (.csv), such as Termius writes. Passwords in the file stay
+          there.
         </p>
         {files.length > 0 && !found && (
           <ul className="device-list" aria-label="Files on this computer">
