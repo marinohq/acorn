@@ -34,6 +34,22 @@ If the old key is in `~/.ssh/known_hosts`, the block stays until you remove it t
 
 You find all trusted keys in **Keychain**, with **Forget this key** for each.
 
+### When the server tells Acorn first
+
+Servers with OpenSSH can announce a new host key while they still use the old one. In the desktop app you then see, for example:
+
+> db.example.com is getting a new host key, and proved that it is its own.
+
+- **Remember key** saves it. When the server changes over, Acorn already knows it and nothing stops you.
+- Close the message if you aren't sure. Acorn asks again at the next connection.
+- Once the server no longer has the old key, Acorn offers **Forget old key**. That matters if somebody may have a copy of it.
+
+Acorn never adds or removes a key by itself. It asks only if the saved key opened this connection and the server proved that it has the new one. It doesn't ask for servers that you trust through a certificate authority or a wildcard. If a server still has a key that you revoked, Acorn warns you.
+
+**If you run the server:** add the new key as a second `HostKey` line in `/etc/ssh/sshd_config` **below** the old one and reload `sshd`. Remove the old line once everybody has connected.
+
+`acorn-tui` doesn't ask about announced keys yet, but uses those that you saved in the app.
+
 ## OpenSSH `known_hosts`
 
 Acorn and `acorn-tui` also read your `~/.ssh/known_hosts` at every connection and never change it.

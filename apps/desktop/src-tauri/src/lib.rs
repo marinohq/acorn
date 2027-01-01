@@ -5,6 +5,7 @@
 
 mod addresses;
 mod agent_choice;
+mod announced;
 mod auth_prompt;
 mod extensions;
 mod files;
@@ -199,6 +200,7 @@ pub(crate) struct AppState {
     pub(crate) transfer_queue: AsyncMutex<TransferQueue>,
     pub(crate) auth_prompts: auth_prompt::PendingPrompts,
     pub(crate) offered_keys: guard::OfferedKeys,
+    pub(crate) announced_keys: announced::AnnouncedKeys,
     pub(crate) message: message::Message,
     /// Counts how often the vault was locked, and wakes whoever has to stop then.
     pub(crate) locks: watch::Sender<u64>,
@@ -221,6 +223,7 @@ impl AppState {
             transfer_queue: AsyncMutex::new(TransferQueue::new()),
             auth_prompts: auth_prompt::PendingPrompts::default(),
             offered_keys: guard::OfferedKeys::default(),
+            announced_keys: announced::AnnouncedKeys::default(),
             message: message::Message::default(),
             locks: watch::Sender::new(0),
             lock_policy: Mutex::new(LockPolicy::default()),
@@ -562,6 +565,18 @@ enum TerminalEventDto {
     /// Something was finished on the way from a password to a key.
     Step {
         step: &'static str,
+    },
+    /// The server proved that it has these keys too, or no longer has some that are saved.
+    HostKeysAnnounced {
+        id: String,
+        hostname: String,
+        new: Vec<announced::ShownKey>,
+        gone: Vec<announced::ShownKey>,
+    },
+    /// The server still has a key that was revoked.
+    HostKeyRevoked {
+        hostname: String,
+        fingerprint: String,
     },
     Exit {
         code: u32,
@@ -932,6 +947,7 @@ pub(crate) async fn lock_now(state: &AppState) -> Result<(), String> {
     }
     state.auth_prompts.cancel_all();
     state.offered_keys.clear();
+    state.announced_keys.clear();
     state.message.clear();
     sync_server::drop_link(state);
     #[cfg(unix)]
@@ -1614,6 +1630,14 @@ async fn open_session(
     drop(sessions);
 
     let sessions_ref = Arc::clone(&state.sessions);
+    announced::listen(
+        state.announced_keys.clone(),
+        Arc::clone(&session),
+        &target,
+        trust,
+        locked,
+        sink.clone(),
+    );
     let tunnels_ref = Arc::clone(&state.active_tunnels);
     let sid_for_task = session_id.clone();
     tokio::spawn(async move {
@@ -2039,6 +2063,7 @@ pub fn run() {
             clipboard_picture,
             known_hosts_list,
             known_hosts_trust,
+            announced::known_hosts_take_announced,
             known_hosts_remove,
             import::import_openssh_defaults,
             import::import_key_files,

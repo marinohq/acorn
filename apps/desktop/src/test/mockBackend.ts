@@ -124,6 +124,7 @@ export class MockBackend implements BackendClient {
   async trustHostKey(): Promise<void> {
     this.connectBehavior = "ok";
   }
+  async takeAnnouncedKeys(_id: string): Promise<void> {}
   async removeKnownHost(): Promise<void> {
     this.connectBehavior = "unknown";
   }

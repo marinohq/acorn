@@ -5,6 +5,7 @@
 //! [`secrecy::SecretString`] and never appear in `Debug`, `Display`, or `tracing` output.
 
 pub mod agent;
+mod announce;
 pub mod error;
 pub mod hostkey;
 pub mod keygen;
@@ -20,6 +21,7 @@ pub mod tunnel;
 #[cfg(unix)]
 pub use agent::SshAgentServer;
 pub use agent::{AgentKeyRing, SignConfirmFn};
+pub use announce::{Announcement, ProvenUpdate};
 pub use error::{ConnectError, HostKeyRejection, SshError};
 pub use hostkey::{
     HostKeyDecision, PresentedCertAuthority, PresentedHostKey, TrustSnapshot, evaluate_host_key,

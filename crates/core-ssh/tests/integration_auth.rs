@@ -575,3 +575,62 @@ async fn a_key_that_needs_a_code_too_is_no_proof() {
         "{refused:?}"
     );
 }
+
+/// The server has one key in use, one for later, and one of another type.
+#[tokio::test]
+async fn keys_that_a_server_announces_are_proven_before_they_are_offered() {
+    let host = harness!("HARNESS_BOTH_HOST");
+    let trust = trust(&host).await;
+    let auth = || vec![AuthMethod::password(SecretString::from(password()))];
+    let to = target(&host, "tester", auth());
+    let session = connect(&to, &trust, &config()).await.unwrap();
+    let said = session.announced_keys(&to.host, to.port, &trust).await;
+    let Some(core_ssh::Announcement::Update(update)) = said else {
+        panic!("{said:?}");
+    };
+    let mut types: Vec<_> = update
+        .new_keys()
+        .iter()
+        .map(|k| k.algorithm.as_str())
+        .collect();
+    types.sort_unstable();
+    assert_eq!(types, ["ecdsa-sha2-nistp256", "ssh-ed25519"]);
+    assert!(update.gone_keys().is_empty());
+    assert!(update.worth_asking(&trust));
+    assert!(update.still_holds(&trust));
+    // The connection goes on.
+    assert_eq!(session.exec("echo on").await.unwrap().stdout, b"on\n");
+
+    // With all of them saved, and one more that the server never had, only that one is left over.
+    let mut keys = trust.vault_known_hosts.clone();
+    keys.extend(update.new_keys().iter().cloned());
+    let other = core_ssh::generate_ed25519("old").unwrap().public_key;
+    let mut old = keys[0].clone();
+    old.public_key = other.split(' ').nth(1).unwrap().to_owned();
+    keys.push(old.clone());
+    let trust = TrustSnapshot::from_vault(keys);
+    let session = connect(&to, &trust, &config()).await.unwrap();
+    let said = session.announced_keys(&to.host, to.port, &trust).await;
+    let Some(core_ssh::Announcement::Update(update)) = said else {
+        panic!("{said:?}");
+    };
+    assert!(update.new_keys().is_empty());
+    assert_eq!(update.gone_keys(), [old]);
+    assert!(update.worth_asking(&trust));
+}
+
+#[tokio::test]
+async fn a_server_known_by_its_certificate_announces_nothing_to_the_user() {
+    let host = harness!("HARNESS_BOTH_HOST");
+    let trust = trust(&host).await;
+    let mut ca = trust.vault_known_hosts[0].clone();
+    ca.marker = core_domain::KnownHostMarker::CertAuthority;
+    let with_ca = TrustSnapshot::from_vault(vec![trust.vault_known_hosts[0].clone(), ca]);
+    let auth = vec![AuthMethod::password(SecretString::from(password()))];
+    let to = target(&host, "tester", auth);
+    let session = connect(&to, &with_ca, &config()).await.unwrap();
+    assert_eq!(
+        session.announced_keys(&to.host, to.port, &with_ca).await,
+        None
+    );
+}

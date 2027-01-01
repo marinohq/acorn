@@ -18,6 +18,8 @@ export interface Toast {
 }
 interface ToastExtra {
   action?: { label: string; run: () => void };
+  /** What the offer is about, if offers about other things may stand beside it. */
+  about?: string;
   /** Shown after the text, with a button that copies it. */
   path?: string;
 }
@@ -28,6 +30,8 @@ export type Notify = (text: string, kind?: ToastKind, extra?: ToastExtra) => voi
 const ONE_LINE = 60;
 const stays = (t: Toast) =>
   t.kind === "keep" || !!t.extra || (t.kind === "error" && t.text.length > ONE_LINE);
+
+const offerOf = (e?: ToastExtra) => e?.action && `${e.action.label} ${e.about ?? ""}`;
 
 export function useToasts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -41,8 +45,8 @@ export function useToasts() {
     const id = seq.current++;
     setToasts((all) => {
       // The same offer again replaces the older one.
-      const offer = extra?.action?.label;
-      const t = offer ? all.filter((x) => x.extra?.action?.label !== offer) : all;
+      const offer = offerOf(extra);
+      const t = offer ? all.filter((x) => offerOf(x.extra) !== offer) : all;
       const recent = t.filter((x) => !stays(x)).slice(-3);
       return [...t.filter((x) => stays(x) || recent.includes(x)), { id, kind, text, extra }];
     });

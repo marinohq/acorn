@@ -897,6 +897,7 @@ export class DemoBackendClient implements BackendClient {
     ];
   }
   async trustHostKey(): Promise<void> {}
+  async takeAnnouncedKeys(): Promise<void> {}
   async removeKnownHost(): Promise<void> {}
   async runCommand(sessionId: string, command: string) {
     await new Promise((r) => setTimeout(r, 300 + Math.random() * 500));

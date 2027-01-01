@@ -24,6 +24,10 @@ case "${AUTH:-key}" in
       echo "$u:${TEST_PASSWORD:-harness-password}" | chpasswd >/dev/null 2>&1
     done
     chmod g+w /home/opendoor
+    # It is about to change its key: both are announced, and only the first is used.
+    ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/next_ed25519_key
+    extra_opts="-o HostKey=/etc/ssh/ssh_host_ed25519_key -o HostKey=/etc/ssh/next_ed25519_key \
+      -o HostKey=/etc/ssh/ssh_host_ecdsa_key"
     ;;
   cert)
     pw=no pk=yes
