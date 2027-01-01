@@ -7783,3 +7783,8 @@ input[type="range"]:active::-webkit-slider-thumb {
 .not-read {
   padding-block: var(--space-8);
 }
+/* A path is long, and its end says which one it is. */
+.path-field {
+  width: 24rem;
+  max-width: 100%;
+}

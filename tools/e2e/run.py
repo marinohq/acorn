@@ -11,6 +11,7 @@ only in the UI.
 import glob
 import argparse
 import base64
+import ctypes
 import hmac
 import json
 import os
@@ -354,6 +355,36 @@ def button(text):
 
 def field(label):
     return f"//label[contains(span, '{label}')]//input"
+
+
+def path_field(label):
+    return f"//*[contains(@class, 'path-field')][label[.='{label}']]//input"
+
+
+def enter_in_window(display, title):
+    """Press Enter in a window that isn't the app's page, which WebDriver can't reach."""
+    x, test = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libXtst.so.6")
+    window, root, name = ctypes.c_ulong, ctypes.c_ulong(), ctypes.c_char_p()
+    x.XOpenDisplay.restype = x.XDefaultRootWindow.restype = ctypes.c_void_p
+    d = ctypes.c_void_p(x.XOpenDisplay(display.encode()))
+    assert d, "no display"
+    try:
+        children, n = ctypes.POINTER(window)(), ctypes.c_uint()
+        x.XQueryTree(d, window(x.XDefaultRootWindow(d)), ctypes.byref(root), ctypes.byref(root),
+                     ctypes.byref(children), ctypes.byref(n))
+        for w in children[: n.value]:
+            if x.XFetchName(d, window(w), ctypes.byref(name)) and name.value == title.encode():
+                x.XSetInputFocus(d, window(w), 1, ctypes.c_ulong(0))
+                x.XSync(d, 0)
+                time.sleep(0.5)
+                enter = x.XKeysymToKeycode(d, ctypes.c_ulong(0xFF0D))
+                for down in (1, 0):
+                    test.XTestFakeKeyEvent(d, enter, down, ctypes.c_ulong(0))
+                x.XSync(d, 0)
+                return True
+        return False
+    finally:
+        x.XCloseDisplay(d)
 
 
 DIALOG = "//*[@role='dialog']"
@@ -846,7 +877,7 @@ class Journeys:
         b = self.other = self.second_computer()
         b.click("//button[contains(., 'on another computer')]")
         b.click(button("A folder"))
-        b.fill(field("Sync folder"), folder)
+        b.fill(path_field("Sync folder"), folder)
         b.click(button("Find vault"))
         b.fill(field("Master password of"), MASTER)
         b.click(button("Open vault"))
@@ -1214,7 +1245,14 @@ class Journeys:
     def a_backup_needs_the_master_password(self):
         a, path = self.app, os.path.join(self.home, "backup.age")
         a.nav("Vault")
-        a.fill(field("Backup file path"), path)
+        file = path_field("Backup file")
+        if "DISPLAY" in a.env:
+            a.click("//label[.='Backup file']/following::button[1]")
+            wait_for("the system's window for a file",
+                     lambda: enter_in_window(a.env["DISPLAY"], "Save the backup as"))
+            wait_for("the chosen path", lambda: a.find(file) and a.js(
+                "return [...document.querySelectorAll('.path-field input')].some(i => i.value.endsWith('/acorn-backup.age'))"))
+        a.fill(file, path)
         a.fill(field("Backup passphrase"), "for the file only")
         a.fill(field("The same again"), "for the file only")
         master = field("Master password of this vault")

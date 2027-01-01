@@ -49,6 +49,8 @@ import type {
 } from "../types";
 import { readAudited, readPresets, themeForRust } from "./themes";
 
+export type WantedPath = "sync_folder" | "backup" | "new_backup" | "other_app";
+
 export interface BackendClient {
   vaultStatus(): Promise<VaultStatus>;
   createVault(
@@ -97,6 +99,8 @@ export interface BackendClient {
 
   importOpenSshDefaults(): Promise<ImportReport>;
   importKeyFiles(): Promise<KeyImport>;
+  /** The system's own window for choosing. `null` if it was closed without a choice. */
+  choosePath?(what: WantedPath): Promise<string | null>;
   /** Files on this computer that may be exports of other SSH apps. */
   otherAppFiles?(): Promise<string[]>;
   otherAppRead?(path: string): Promise<OtherApp>;
@@ -394,6 +398,10 @@ class TauriBackendClient implements BackendClient {
 
   importOpenSshDefaults(): Promise<ImportReport> {
     return invoke("import_openssh_defaults");
+  }
+
+  choosePath(what: WantedPath): Promise<string | null> {
+    return invoke("path_choose", { what });
   }
 
   otherAppFiles(): Promise<string[]> {

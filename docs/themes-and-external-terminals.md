@@ -87,7 +87,7 @@ A host can open in a terminal you already use, with the same vault. Edit the hos
 | tmux | A new window in your running tmux |
 | Ghostty, Alacritty, system terminal | A new window each time |
 
-- The terminal runs `acorn-tui connect`, which is installed with Acorn. It asks for your master password.
+- The terminal runs `acorn-tui connect`, which is installed with Acorn. It asks for your master password, and uses the address you chose for the server.
 - Kitty is started with remote control limited to a private socket (`socket-only`), never open to every program.
 
 The terminal inside Acorn has [its own page](terminal.md).

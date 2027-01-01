@@ -16,6 +16,7 @@ acorn-tui connect web1                        # the label of a saved host
 acorn-tui connect alex@192.0.2.10:2222        # a host you didn't save
 acorn-tui connect ssh://alex@web1.example.com
 acorn-tui connect '[2001:db8::10]:2222'       # IPv6 with a port
+acorn-tui connect --address 100.64.0.7 nas    # another saved address of the host
 ```
 
 The id of a host works too. At the first connection you see the server's fingerprint and answer `yes` or `no`. When the session ends, `acorn-tui` ends with the exit code of the remote shell.

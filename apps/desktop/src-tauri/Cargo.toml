@@ -34,6 +34,11 @@ fontdb = { version = "0.24", default-features = false, features = [
 ] }
 # Shared looks, over HTTPS. Tauri already depends on reqwest.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+# The system's window for choosing a file. GTK 3 on Linux, which Tauri brings along.
+rfd = { version = "0.18", default-features = false, features = [
+  "gtk3",
+  "common-controls-v6",
+] }
 secrecy = "0.10.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

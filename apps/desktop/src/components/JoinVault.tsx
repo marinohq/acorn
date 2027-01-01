@@ -5,6 +5,7 @@ import { DEFAULT_SERVER_FOLDER } from "../lib/syncServer";
 import type { FolderVault, ServerLook, ServerSignIn, VaultStatus } from "../types";
 import { AuthLayout } from "./AuthLayout";
 import { Form } from "./Form";
+import { PathField } from "./PathField";
 import { Select } from "./Select";
 import { errorText, Segmented, Spinner } from "./ui";
 
@@ -136,21 +137,19 @@ export function JoinVault({ client, onBack, onJoined }: Props) {
         aria-labelledby="join-title"
       >
         {through === "folder" ? (
-          <label className="field">
-            <span>Sync folder</span>
-            <input
-              value={folder}
-              placeholder="/home/you/Sync/vault"
-              spellCheck={false}
-              required
-              // biome-ignore lint/a11y/noAutofocus: the only task of this step
-              autoFocus
-              onChange={(e) => {
-                setFolder(e.target.value);
-                setVaults(null);
-              }}
-            />
-          </label>
+          <PathField
+            client={client}
+            what="sync_folder"
+            label="Sync folder"
+            value={folder}
+            placeholder="/home/you/Sync/vault"
+            required
+            autoFocus
+            onChange={(path) => {
+              setFolder(path);
+              setVaults(null);
+            }}
+          />
         ) : (
           <>
             <label className="field">
