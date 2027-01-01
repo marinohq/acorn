@@ -25,12 +25,15 @@ function open(safety: Safety | undefined, more: Partial<SessionTabState> = {}) {
   } as SessionTabState;
   render(<StatusBar focused={tab} sessionCount={1} />);
   fireEvent.click(screen.getByRole("button", { name: /host key verified/i }));
-  return screen.getByRole("dialog");
+  const dialog = screen.getByRole("dialog");
+  // In the strip it would take over its small text on one line.
+  expect(dialog.closest("footer")).toBeNull();
+  return dialog;
 }
 
 it("says how a connection is protected", () => {
   const dialog = open(safe);
-  expect(dialog).toHaveTextContent("Safe, also from a future quantum computer");
+  expect(dialog).toHaveTextContent("Quantum-safeYes");
   expect(dialog).toHaveTextContent("mlkem768x25519-sha256");
   expect(dialog).toHaveTextContent("SHA256:abcdefghijklmnop");
   expect(dialog).not.toHaveTextContent("OpenSSH 9");
@@ -38,7 +41,7 @@ it("says how a connection is protected", () => {
 
 it("says what an older server lacks, and what helps", () => {
   const dialog = open({ ...safe, quantumSafe: false, strict: false });
-  expect(dialog).toHaveTextContent("not from a future quantum computer");
+  expect(dialog).toHaveTextContent("Not yet. Safe today");
   expect(dialog).toHaveTextContent("The server decides this");
   expect(dialog).toHaveTextContent("drops messages");
 });

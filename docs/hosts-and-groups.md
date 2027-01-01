@@ -86,6 +86,8 @@ Your NAS may be `nas.lan` at home and `100.64.0.7` through the VPN. Save it once
 1. In the host's editor, enter `nas.lan` as **Hostname** and `100.64.0.7` under **Other addresses of the same server**.
 2. When you are away, open the host's details and choose `100.64.0.7` under **Connect to this address**.
 
+If a server doesn't answer, the error also offers **Try 100.64.0.7**, which does the same.
+
 Acorn uses that address from then on, also for files, tunnels, sync, and as a jump host. The choice stays on this computer. `acorn-tui` uses the **Hostname**.
 
 All addresses have the same port and the same host key. That protects you: at a café, `192.168.1.10` is somebody else's machine. It has another key, so Acorn stops before sending your password.
@@ -99,6 +101,8 @@ Use a group when several hosts share a username, a credential or a way in.
 3. Under **For its hosts**, set the **Username**, the **Credential** and the jump hosts, or only some of them.
 
 To change it later, click the pencil on the group's heading.
+
+**Open all** on the heading connects to every server of the group that isn't open yet, each in a session of its own. Acorn asks first if one of them is production, or if there are more than eight. More than 30 at once are not opened.
 
 **Which setting counts?** What a host sets itself always wins over its group. A username saved with the credential comes before the group's.
 
@@ -122,9 +126,11 @@ Editing an environment changes it for every host that uses it.
 
 ## Find a host
 
-The search box finds hosts by label, address, tag and more. The words can be in any order (`prod pg`), first letters are enough (`ppp` finds `prod-pg-primary`), and one typing mistake per word is forgiven. If one host is left, `Enter` connects.
+The search box finds hosts by label, address, tag and more. The words can be in any order (`prod pg`), first letters are enough (`ppp` finds `prod-pg-primary`), and one typing mistake per word is forgiven. If one host is left, `Enter` connects. If there are more, `Enter` marks the best one and a second `Enter` connects to it.
 
 The chips below narrow the list to a group or a tag. With more than four hosts, a **Recent** strip shows the last ones you used.
+
+A right click on a server, or `Shift+F10`, opens a menu with **Connect**, **Details**, **Edit**, **Duplicate**, **Copy address** and **Copy SSH command**.
 
 Each row has buttons to copy the SSH command, open the host in your preferred terminal, show its details, or edit it.
 

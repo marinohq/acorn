@@ -581,6 +581,8 @@ export interface DetectedBackend {
 export interface HealthFinding {
   severity: "critical" | "warning" | "info";
   message: string;
+  /** The host or credential it is about. */
+  item_id?: string;
   /** What it is about, and what to do. */
   item_label?: string;
   remediation?: string;

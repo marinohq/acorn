@@ -118,6 +118,17 @@ export function MessageDialog({ client, onClose, onAdded }: Props) {
             No server in what you copied. Copy the whole message, with the address, and try again.
           </p>
         )}
+        {rows?.some((r) => r.hasPassword) && (
+          <label className="check">
+            <input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} />
+            <span>
+              Clear the clipboard afterwards{" "}
+              <span className="muted small">
+                Your clipboard history and the chat may still have the password.
+              </span>
+            </span>
+          </label>
+        )}
         {rows && rows.length > 0 && (
           <ul className="device-list" aria-label="Servers in the message">
             {rows.map((r, i) => {
@@ -151,6 +162,7 @@ export function MessageDialog({ client, onClose, onAdded }: Props) {
                           <span>Username</span>
                           <input
                             value={r.user}
+                            placeholder="Your name on this computer"
                             spellCheck={false}
                             onChange={(e) => change(i, { user: e.target.value })}
                           />
@@ -176,17 +188,6 @@ export function MessageDialog({ client, onClose, onAdded }: Props) {
               );
             })}
           </ul>
-        )}
-        {rows?.some((r) => r.hasPassword) && (
-          <label className="check">
-            <input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} />
-            <span>
-              Clear the clipboard afterwards{" "}
-              <span className="muted small">
-                Your clipboard history and the chat may still have the password.
-              </span>
-            </span>
-          </label>
         )}
         {error && (
           <div className="alert alert-error" role="alert">

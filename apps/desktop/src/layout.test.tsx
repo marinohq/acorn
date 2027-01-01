@@ -92,7 +92,7 @@ describe("the server list", () => {
     expect(groups.map((g) => [g.title, g.hosts.map((h) => h.id)])).toEqual([
       ["Production", ["web"]],
       ["Homelab", ["nas"]],
-      ["Other", ["lone", "gone"]],
+      ["No group", ["lone", "gone"]],
     ]);
   });
 

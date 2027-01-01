@@ -42,7 +42,7 @@ After the first connection Acorn asks the server which system it runs, to show t
 **Hosts** has three layouts: **Map**, **List** and **Grid**. The map sorts your servers by the way that leads to them:
 
 - **A ring** is a jump host or a proxy that the connection goes through.
-- **A dot** is only a name: a group, or **Straight there**. Nothing stands in between.
+- **A dot** is only a name: a group, or **Direct**. Nothing stands in between.
 
 Click a stop to fold it. With more than 40 servers the ways start folded, except those you have a session on. The search box filters the map. Arrow up and down walk through it, arrow left and right fold and open a stop.
 

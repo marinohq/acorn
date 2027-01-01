@@ -856,7 +856,7 @@ class Journeys:
         a = self.app
         a.nav("Hosts")
         a.click("//button[@aria-label='Import hosts']")
-        a.click("//*[@role='menuitem'][contains(., 'Find devices')]")
+        a.click("//*[@role='menuitem'][contains(., 'From Tailscale or NetBird')]")
         a.see("NetBird gave no answer")
         assert "e2e-phone" not in a.text(), "a phone was offered"
         a.click(f"{DIALOG}//label[contains(., 'e2e-nas')]//input")
@@ -864,7 +864,7 @@ class Journeys:
         a.gone(DIALOG)
         a.find("//button[@aria-label='Connect to e2e-nas']")
         a.click("//button[@aria-label='Import hosts']")
-        a.click("//*[@role='menuitem'][contains(., 'Find devices')]")
+        a.click("//*[@role='menuitem'][contains(., 'From Tailscale or NetBird')]")
         a.see("already added")
         a.click(f"{DIALOG}{button('Cancel')}")
         a.gone(DIALOG)

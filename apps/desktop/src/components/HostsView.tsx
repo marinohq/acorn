@@ -81,6 +81,8 @@ interface Props {
   onEdit: (h: HostSummary) => void;
   onEditGroup?: (g: GroupSummary) => void;
   onDuplicate?: (h: HostSummary) => void;
+  /** Connect to every server of a group. */
+  onOpenAll?: (group: GroupSummary) => void;
   /** With an address to start from, if there is one. */
   onAdd: (address?: string) => void;
   /** Sessions, tunnels and snippets, for the details. */
@@ -119,6 +121,7 @@ export function HostsView({
   onEdit,
   onEditGroup,
   onDuplicate,
+  onOpenAll,
   onAdd,
   links,
   onImport,
@@ -135,6 +138,8 @@ export function HostsView({
   onDeleteWorkspace,
 }: Props) {
   const [search, setSearch] = useState("");
+  /** The result that Enter has marked. Enter again connects to it. */
+  const [best, setBest] = useState<string | null>(null);
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -191,7 +196,8 @@ export function HostsView({
     /** What all of them share. The heading says it once, so the rows needn't. */
     env?: Environment;
   }> = [];
-  if (groups.length > 0 && !groupFilter) {
+  // Results come best first, which headings would break up.
+  if (groups.length > 0 && !groupFilter && !q) {
     for (const g of groups) {
       const list = filtered.filter((h) => h.groupId === g.id);
       // An empty one shows too, or nobody could fill or delete it.
@@ -200,7 +206,7 @@ export function HostsView({
     }
     const known = new Set(groups.map((g) => g.id));
     const rest = filtered.filter((h) => !h.groupId || !known.has(h.groupId));
-    if (rest.length) sections.push({ id: "__ungrouped", title: "Ungrouped", hosts: rest });
+    if (rest.length) sections.push({ id: "__ungrouped", title: "No group", hosts: rest });
   } else {
     sections.push({ id: "__all", title: "", hosts: filtered });
   }
@@ -244,6 +250,7 @@ export function HostsView({
     e.preventDefault();
     const t = search.trim();
     if (!t) return;
+    const chosen = best && hosts.find((h) => h.id === best);
     // For what is typed now: the list may still show the letter before.
     const found = findHosts(candidates, t);
     if (looksLikeQuickConnect(t) && found.length === 0) {
@@ -251,6 +258,17 @@ export function HostsView({
       setSearch("");
     } else if (found.length === 1) {
       onConnect(found[0]);
+    } else if (chosen) {
+      onConnect(chosen);
+    } else if (found[0] && !looksLikeQuickConnect(t)) {
+      // Not at once: the best of several can be the wrong one, and in production.
+      setBest(found[0].id);
+      const id = found[0].id;
+      requestAnimationFrame(() =>
+        viewRef.current
+          ?.querySelector(`[data-host="${CSS.escape(id)}"]`)
+          ?.scrollIntoView?.({ block: "nearest" }),
+      );
     } else if (looksLikeQuickConnect(t)) {
       onQuickConnect(t);
       setSearch("");
@@ -265,7 +283,7 @@ export function HostsView({
     return (
       <li
         key={h.id}
-        className={`host${open > 0 ? " is-open" : ""}${shown?.id === h.id ? " is-shown" : ""}`}
+        className={`host${open > 0 ? " is-open" : ""}${shown?.id === h.id ? " is-shown" : ""}${best === h.id ? " is-best" : ""}`}
         data-host={h.id}
         data-color={hostColors[h.id]}
       >
@@ -282,7 +300,7 @@ export function HostsView({
         >
           <ServerIcon host={h} size={layout === "grid" ? "lg" : "sm"} />
           <span className="host-name">
-            <span className="host-label">
+            <span className="host-label" title={h.label}>
               <Found text={h.label} query={q} />
             </span>
             {hostColors[h.id] && <span className="host-color" aria-hidden="true" />}
@@ -326,7 +344,6 @@ export function HostsView({
                 className="host-ago"
                 title={`Last connected ${new Date(lastConnected[h.id]).toLocaleString()}`}
               >
-                {(layout === "map" || layout === "network") && "Connected "}
                 {formatAgo(lastConnected[h.id])}
               </span>
             ) : (
@@ -453,14 +470,23 @@ export function HostsView({
                     value={search}
                     spellCheck={false}
                     autoComplete="off"
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setBest(null);
+                    }}
                   />
                   {quickTarget ? (
                     <button type="submit" className="btn btn-sm btn-primary">
                       <Plug size={14} aria-hidden="true" /> Connect to {quickTarget}
                     </button>
                   ) : (
-                    <kbd className="kbd">⏎</kbd>
+                    <>
+                      <kbd className="kbd">⏎</kbd>
+                      <span className="sr-only" role="status">
+                        {best &&
+                          `${hosts.find((h) => h.id === best)?.label}. Press Enter again to connect.`}
+                      </span>
+                    </>
                   )}
                 </Form>
               )
@@ -480,7 +506,13 @@ export function HostsView({
                         ? [{ id: "message", label: "From a copied message", run: onFromMessage }]
                         : []),
                       ...(onFindDevices
-                        ? [{ id: "network", label: "Find devices", run: onFindDevices }]
+                        ? [
+                            {
+                              id: "network",
+                              label: "From Tailscale or NetBird",
+                              run: onFindDevices,
+                            },
+                          ]
                         : []),
                     ]}
                   />
@@ -535,7 +567,7 @@ export function HostsView({
                         />
                       </button>
                     )}
-                    {filtering && (
+                    {(groupFilter !== null || tagFilter !== null) && (
                       <IconButton label="Reset filters" onClick={clearFilters}>
                         <X size={14} />
                       </IconButton>
@@ -549,17 +581,25 @@ export function HostsView({
                       {
                         value: "map",
                         label: "Map",
+                        title: "Map: how Acorn gets there",
                         icon: <Waypoints size={14} aria-hidden="true" />,
                       },
                       {
                         value: "network",
                         label: "Network",
+                        title: "Network: what is plugged into what",
                         icon: <Network size={14} aria-hidden="true" />,
                       },
-                      { value: "list", label: "List", icon: <List size={14} aria-hidden="true" /> },
+                      {
+                        value: "list",
+                        label: "List",
+                        title: "List: one row per host",
+                        icon: <List size={14} aria-hidden="true" />,
+                      },
                       {
                         value: "grid",
                         label: "Grid",
+                        title: "Grid: a card per host",
                         icon: <LayoutGrid size={14} aria-hidden="true" />,
                       },
                     ]}
@@ -717,6 +757,15 @@ export function HostsView({
                         <EnvPill env={s.env} />
                       )}
                       <span className="group-count">{s.hosts.length}</span>
+                      {s.group && onOpenAll && s.hosts.length > 1 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => s.group && onOpenAll(s.group)}
+                        >
+                          Open all
+                        </button>
+                      )}
                       {s.group && onEditGroup && (
                         <IconButton
                           label={`Edit group ${s.title}`}

@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- A right click opens a menu: on a server, a session, or in the terminal (Copy, Paste, Find, Select all, Split). Programs that use the mouse, such as `htop`, still get the click; hold `Shift` for the menu. `Shift+F10` works too.
+- **Open all** beside a group connects to every server in it. Acorn asks first for production and for more than eight.
+- After a server didn't answer, **Try** connects to one of its other addresses.
+- Locking says how many sessions it closes, and offers to open them again after you unlock.
+- The command palette finds settings by name, such as the font size, backups, trusted host keys and auto-lock.
 - See how a connection is protected, and whether a future quantum computer could open a recording of it: click **Host key verified** at the bottom of the window. Servers with OpenSSH 9.0 to 9.8 now get a quantum-safe key exchange too.
 - Separate vaults, for example for work and home: **Vault & sync → Separate vaults**, the lock screen, or `acorn --vault work`. Each has its own password, window, hosts and settings.
 - Settings that a newer Acorn saved in a host, a group, a snippet, a tunnel or a credential survive when an older Acorn changes it. Before, they were dropped, and sync carried the loss to your other computers.
@@ -131,6 +136,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- In the host search, `Enter` marks the best of several results, and a second `Enter` connects. Results are listed best first.
+- One name for each thing: **No group**, **Direct** on the map, and **From Tailscale or NetBird** for importing devices.
+- The health check's findings open the host they are about.
 - Animations are 40 % shorter. **Appearance → Interface** still slows them down or turns them off.
 - The included JetBrains Mono also has the arrows, box lines and signs that prompts use, so they no longer come from another font.
 - Pages show their content almost at once. Rows used to appear one by one for up to a second.
@@ -162,6 +170,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- A changed master password was not sent to your sync server until the next sync. It is now sent at once, as it was with a sync folder.
+- On the map, long names are no longer cut short, and labels no longer lie on the lines.
+- **Edit** was missing on a server's details page in a small window.
+- `Escape` in the host editor asks before dropping choices you made, not only typed text.
 - A key that you trusted for another machine with the same private address no longer counts for a saved server's other addresses.
 - A server that has got another kind of key beside the one you trust no longer looks as if its key had changed.
 - Each vault has its own socket for the SSH agent. Before, a second vault took over the socket of the first. An agent never deletes a socket that another one uses.

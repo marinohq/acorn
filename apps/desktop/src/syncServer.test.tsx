@@ -181,3 +181,29 @@ it("doesn't start syncing by itself with a server that refused", async () => {
   expect(screen.queryByText("Sync finished")).toBeNull();
   expect(loadUiPrefs().syncServer ?? null).toBeNull();
 });
+
+it("sends a new master password to the server at once", async () => {
+  const { backend } = await withNas();
+  const sync = vi.fn().mockResolvedValue(done);
+  const user = userEvent.setup();
+  render(
+    <App
+      client={Object.assign(backend, {
+        syncServerNow: sync,
+        changeMasterPassword: vi.fn().mockResolvedValue(undefined),
+      })}
+    />,
+  );
+  await user.click(await screen.findByRole("button", { name: "Vault & sync" }));
+  await user.click(await screen.findByRole("combobox", { name: "Server" }));
+  await user.click(screen.getByRole("option", { name: /nas/ }));
+  await user.click(screen.getByRole("button", { name: "Sync now" }));
+  expect(await screen.findByText(/Sent 3/)).toBeInTheDocument();
+  const before = sync.mock.calls.length;
+  await user.click(screen.getByRole("button", { name: "Change master password" }));
+  await user.type(screen.getByLabelText("Current password or recovery key"), "my-passphrase-123");
+  await user.type(screen.getByLabelText("New master password"), "a much better one");
+  await user.type(screen.getByLabelText("Confirm new master password"), "a much better one");
+  await user.click(screen.getByRole("button", { name: "Change password" }));
+  await waitFor(() => expect(sync.mock.calls.length).toBeGreaterThan(before));
+});

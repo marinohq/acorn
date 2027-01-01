@@ -7,10 +7,13 @@ import { Facts, Modal } from "./ui";
 export function SafetyDialog({ tab, onClose }: { tab: SessionTabState; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   const { safety } = tab;
+  const last = tab.way?.at(-2);
   return (
     <Modal
       title="How this connection is protected"
-      description={tab.title}
+      description={
+        last ? `To ${tab.title}, inside the connection through ${last.label}` : tab.title
+      }
       icon={<ShieldCheck size={18} />}
       onClose={onClose}
       footer={
@@ -30,12 +33,12 @@ export function SafetyDialog({ tab, onClose }: { tab: SessionTabState; onClose: 
               </>,
             ],
             safety && [
-              "Recorded today, read later",
+              "Quantum-safe",
               <>
                 <span>
                   {safety.quantumSafe
-                    ? "Safe, also from a future quantum computer"
-                    : "Safe today, but not from a future quantum computer"}
+                    ? "Yes"
+                    : "Not yet. Safe today, but a recording could be opened by a future quantum computer."}
                 </span>
                 <code>{safety.keyExchange}</code>
               </>,

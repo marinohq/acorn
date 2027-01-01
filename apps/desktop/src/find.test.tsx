@@ -119,6 +119,6 @@ it("shows the details of a host that was found, not of one that was filtered out
   expect(await screen.findByRole("region", { name: "Details of alpha" })).toBeInTheDocument();
   await user.type(screen.getByPlaceholderText(/^Search hosts/), "swich"); // typos:ignore
   expect(screen.getByRole("region", { name: "Details of core-switch" })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Reset filters" }));
+  await user.clear(screen.getByPlaceholderText(/^Search hosts/));
   expect(screen.getByRole("region", { name: "Details of alpha" })).toBeInTheDocument();
 });

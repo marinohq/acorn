@@ -23,7 +23,7 @@ const GROUP_NAME: Record<string, string> = {
   prod: "Production",
   staging: "Staging",
   dev: "Development",
-  "": "Other",
+  "": "No group",
 };
 
 interface HostGroup {
@@ -178,7 +178,11 @@ export function ServerTree({
               />
             );
           return (
-            <div key={t.id} className={`tree-session${t.id === focusedId ? " is-on" : ""}`}>
+            <div
+              key={t.id}
+              data-tab-id={t.id}
+              className={`tree-session${t.id === focusedId ? " is-on" : ""}`}
+            >
               <button
                 type="button"
                 role="tab"
@@ -229,7 +233,7 @@ export function ServerTree({
     const acts = open.map((t) => activity.get(t.id) ?? "connected");
     const act = acts.includes("attention") ? "attention" : acts[0];
     return (
-      <div key={h.id} className="tree-item">
+      <div key={h.id} className="tree-item" data-host={h.id}>
         <button
           type="button"
           className="tree-server"
@@ -421,7 +425,11 @@ export function ServerHeader({
       )}
       {host && (
         <>
-          <button type="button" className="btn head-edit" onClick={onEdit}>
+          <button
+            type="button"
+            className={`btn head-edit${section === "details" ? " is-needed" : ""}`}
+            onClick={onEdit}
+          >
             Edit
           </button>
           <button
