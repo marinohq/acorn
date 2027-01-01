@@ -2148,6 +2148,7 @@ mod tests {
         assert_eq!(ring.len(), 0);
         assert!(delete_credential(&state, &name).is_err());
         assert!(update_credential(&state, (&name, 5), "x".into(), None, None).is_err());
+        drop(state);
         std::fs::remove_dir_all(&home).unwrap();
     }
 
