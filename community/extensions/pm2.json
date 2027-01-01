@@ -1,0 +1,65 @@
+{
+  "format": "acorn-extension/1",
+  "id": "pm2",
+  "name": "PM2",
+  "author": "Acorn",
+  "description": "See the Node.js apps PM2 keeps running, follow their logs and restart them.",
+  "views": [
+    {
+      "title": "Apps",
+      "command": "pm2 jlist | grep -E '^\\[(\\{|\\])'",
+      "columns": [
+        "id",
+        "name",
+        "status",
+        "cpu",
+        "restarts"
+      ],
+      "json": [
+        "pm_id",
+        "name",
+        "pm2_env.status",
+        "monit.cpu",
+        "pm2_env.restart_time"
+      ],
+      "actions": [
+        {
+          "title": "Follow logs",
+          "command": "pm2 logs {{id}} --lines 100",
+          "run": "terminal"
+        },
+        {
+          "title": "Details",
+          "command": "pm2 describe {{id}}",
+          "run": "terminal"
+        },
+        {
+          "title": "Restart",
+          "command": "pm2 restart {{id}}",
+          "confirm": true
+        },
+        {
+          "title": "Stop",
+          "command": "pm2 stop {{id}}",
+          "confirm": true
+        }
+      ],
+      "refresh": 15,
+      "status": {
+        "column": "status",
+        "good": [
+          "online"
+        ],
+        "warn": [
+          "launching",
+          "stopping",
+          "waiting"
+        ],
+        "bad": [
+          "errored",
+          "stopped"
+        ]
+      }
+    }
+  ]
+}
