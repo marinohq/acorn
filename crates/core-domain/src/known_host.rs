@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Port, Timestamp, ValidationError};
+use crate::{Newer, Port, Timestamp, ValidationError};
 
 /// What a known-host entry means, mirroring OpenSSH `known_hosts` markers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -32,6 +32,8 @@ pub struct KnownHost {
     pub added_at: Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl KnownHost {
@@ -99,6 +101,8 @@ struct KnownHostRaw {
     added_at: Timestamp,
     #[serde(default)]
     comment: Option<String>,
+    #[serde(flatten)]
+    newer: Newer,
 }
 
 impl TryFrom<KnownHostRaw> for KnownHost {
@@ -112,6 +116,7 @@ impl TryFrom<KnownHostRaw> for KnownHost {
             marker: r.marker,
             added_at: r.added_at,
             comment: r.comment,
+            newer: r.newer,
         };
         k.validate()?;
         Ok(k)
@@ -132,6 +137,7 @@ mod tests {
             marker: KnownHostMarker::Trusted,
             added_at: Timestamp(1),
             comment: None,
+            newer: crate::Newer::default(),
         }
     }
 

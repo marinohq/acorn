@@ -369,6 +369,7 @@ mod tests {
             marker,
             added_at: Timestamp(1),
             comment: None,
+            newer: core_domain::Newer::default(),
         }
     }
 

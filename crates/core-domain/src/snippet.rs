@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Label, Tag, ValidationError};
+use crate::{Label, Newer, Tag, ValidationError};
 
 /// Maximum length of a snippet command template (32 KiB).
 pub const MAX_SNIPPET_COMMAND_LEN: usize = 32 * 1024;
@@ -26,6 +26,8 @@ pub struct Snippet {
     /// appending a newline so the user can review before executing.
     #[serde(default)]
     pub auto_execute: bool,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 impl Snippet {
@@ -40,6 +42,7 @@ impl Snippet {
             description: None,
             tags: BTreeSet::new(),
             auto_execute: false,
+            newer: Newer::default(),
         };
         s.validate()?;
         Ok(s)
@@ -148,6 +151,8 @@ struct SnippetRaw {
     tags: BTreeSet<Tag>,
     #[serde(default)]
     auto_execute: bool,
+    #[serde(flatten)]
+    newer: Newer,
 }
 
 impl TryFrom<SnippetRaw> for Snippet {
@@ -159,6 +164,7 @@ impl TryFrom<SnippetRaw> for Snippet {
             description: r.description,
             tags: r.tags,
             auto_execute: r.auto_execute,
+            newer: r.newer,
         };
         s.validate()?;
         Ok(s)

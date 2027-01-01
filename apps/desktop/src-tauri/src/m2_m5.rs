@@ -119,7 +119,11 @@ pub fn snippets_save(
         let id: ItemId = id_str
             .parse()
             .map_err(|e: core_domain::ValidationError| e.to_string())?;
-        crate::sync::after(active.index.snippet(id).map(|(m, _)| m), input.revision)?
+        let old = active.index.snippet(id);
+        if let Some((_, old)) = old {
+            snippet.newer = old.newer.clone();
+        }
+        crate::sync::after(old.map(|(m, _)| m), input.revision)?
     } else {
         ItemMeta::new(active.info.id, ItemKind::Snippet)
     };
@@ -318,7 +322,11 @@ pub fn tunnels_save(
         let id: ItemId = id_str
             .parse()
             .map_err(|e: core_domain::ValidationError| e.to_string())?;
-        crate::sync::after(active.index.tunnel(id).map(|(m, _)| m), input.revision)?
+        let old = active.index.tunnel(id);
+        if let Some((_, old)) = old {
+            tunnel.newer = old.newer.clone();
+        }
+        crate::sync::after(old.map(|(m, _)| m), input.revision)?
     } else {
         ItemMeta::new(active.info.id, ItemKind::Tunnel)
     };
@@ -1000,6 +1008,7 @@ mod tests {
             description: None,
             tags: Default::default(),
             auto_execute: false,
+            newer: core_domain::Newer::default(),
         };
         let items = [(meta, ItemPayload::Snippet(snippet))];
         let count = |r: RestoreDto| (r.restored, r.unchanged, r.newer_here);

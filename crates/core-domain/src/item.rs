@@ -245,7 +245,50 @@ mod tests {
             secret: CredentialSecret::Password {
                 password: SecretString::from("x"),
             },
+            newer: crate::Newer::default(),
         };
         assert_eq!(ItemPayload::Credential(c).kind(), ItemKind::Credential);
+    }
+
+    /// An older Acorn that saved a host lost what a newer one had put there.
+    #[test]
+    fn what_a_newer_version_saved_is_kept() {
+        let id = ItemId::new();
+        let items = [
+            (
+                ItemKind::Host,
+                r#""label":"a","hostname":"b.example""#.to_owned(),
+            ),
+            (
+                ItemKind::Credential,
+                r#""label":"a","secret":{"type":"password","password":"pw"}"#.to_owned(),
+            ),
+            (ItemKind::Group, r#""label":"a""#.to_owned()),
+            (
+                ItemKind::KnownHost,
+                r#""pattern":"a","algorithm":"ssh-ed25519","public_key":"AAAA","added_at":1"#
+                    .to_owned(),
+            ),
+            (
+                ItemKind::Snippet,
+                r#""label":"a","command":"ls""#.to_owned(),
+            ),
+            (
+                ItemKind::Tunnel,
+                format!(
+                    r#""label":"a","host_id":"{id}","kind":{{"type":"dynamic","bind_host":"localhost","bind_port":1080}}"#
+                ),
+            ),
+        ];
+        for (kind, known) in items {
+            let json = format!(r#"{{{known},"from_2030":{{"deep":["s3cret",1]}}}}"#);
+            let item = ItemPayload::from_json(kind, json.as_bytes()).unwrap();
+            assert!(!format!("{item:?}").contains("s3cret"), "{kind:?}");
+            let saved: serde_json::Value =
+                serde_json::from_slice(&item.to_json().unwrap()).unwrap();
+            assert_eq!(saved["from_2030"]["deep"][0], "s3cret", "{kind:?}");
+            // Nothing is added to an item that has nothing unknown.
+            assert!(saved.get("newer").is_none(), "{kind:?}");
+        }
     }
 }

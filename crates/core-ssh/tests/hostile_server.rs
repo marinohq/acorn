@@ -109,6 +109,7 @@ async fn connected() -> (Session, server::Handle) {
         marker: KnownHostMarker::Trusted,
         added_at: Timestamp(1),
         comment: None,
+        newer: core_domain::Newer::default(),
     };
     let (send, handle) = oneshot::channel();
     tokio::spawn(async move {

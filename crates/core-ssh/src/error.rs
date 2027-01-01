@@ -51,6 +51,7 @@ impl HostKeyRejection {
             marker: KnownHostMarker::Trusted,
             added_at,
             comment: None,
+            newer: core_domain::Newer::default(),
         };
         kh.validate()?;
         Ok(Some(kh))

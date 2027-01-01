@@ -1,7 +1,7 @@
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{Label, Username};
+use crate::{Label, Newer, Username};
 
 /// Login material, stored as its own item so hosts can share it and rotation happens once.
 ///
@@ -14,6 +14,8 @@ pub struct Credential {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<Username>,
     pub secret: CredentialSecret,
+    #[serde(flatten)]
+    pub newer: Newer,
 }
 
 /// How to authenticate.
@@ -88,6 +90,7 @@ mod tests {
             secret: CredentialSecret::Password {
                 password: SecretString::from("hunter2-very-secret"),
             },
+            newer: crate::Newer::default(),
         }
     }
 
@@ -129,6 +132,7 @@ mod tests {
                 passphrase: None,
                 certificate: None,
             },
+            newer: crate::Newer::default(),
         };
         let json = serde_json::to_string(&k).unwrap();
         assert!(!json.contains("passphrase") && !json.contains("certificate"));
