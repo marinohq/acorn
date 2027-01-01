@@ -199,6 +199,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- The `.deb` says that it needs glibc 2.35, so an older system refuses it instead of installing an app that doesn't start.
 - A private key that is damaged, or whose passphrase is missing or wrong, is refused when you add it. Before, only connecting failed.
 - The Linux packages start on Ubuntu 22.04 and Debian 12, as promised. They needed a newer system.
 - **Install on server** works where the login shell is `fish` or `csh`, and sets the SELinux label that servers such as Fedora need.
