@@ -519,7 +519,8 @@ impl Session {
             .iter()
             .filter_map(PresentedHostKey::of_key)
             .find(|k| k.fingerprint == opened_by)?;
-        ProvenUpdate::new(host, port, opened_by, plan, trust).map(Announcement::Update)
+        ProvenUpdate::new(host, port, opened_by, plan, trust)
+            .map(|update| Announcement::Update(Box::new(update)))
     }
 
     /// Open an interactive PTY shell on this session.

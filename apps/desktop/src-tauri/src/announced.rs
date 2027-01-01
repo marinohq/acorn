@@ -91,7 +91,7 @@ pub(crate) fn listen(
             },
             Some(Announcement::Update(update)) if update.worth_asking(&trust) => {
                 let (new, gone) = (shown(update.new_keys()), shown(update.gone_keys()));
-                let Some(id) = kept.offer(update, &locked) else {
+                let Some(id) = kept.offer(*update, &locked) else {
                     return;
                 };
                 TerminalEventDto::HostKeysAnnounced {
