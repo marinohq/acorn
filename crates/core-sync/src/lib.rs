@@ -12,9 +12,7 @@ pub use folder::{
     Accept, FolderContents, Outgoing, SyncComputer, SyncReport, join_contents, join_vault,
     merge_folder, read_folder, sync_vault, vaults_in_folder,
 };
-pub use p2p::{
-    P2pSyncListener, PairingSession, p2p_exchange_with_qr, p2p_recv_frame, p2p_send_frame,
-};
+pub use p2p::{P2pSyncListener, PairingSession, p2p_exchange_with_qr};
 
 /// Errors returned by sync operations. Never contain secret material.
 #[derive(Debug, Error)]

@@ -3,10 +3,14 @@
 //! Uses a 256-bit ephemeral pairing secret exchanged via QR code, derives a 6-digit
 //! Short Authentication String (SAS) for human confirmation, and encrypts sync payloads
 //! with XChaCha20-Poly1305 (`chacha20poly1305` + `hkdf`).
+//!
+//! Each direction has a key of its own, so nobody can send a device its own message back. Whoever
+//! connects proves with a small first frame that they have the secret. Until then they get little
+//! time and no memory, and a stranger doesn't end the pairing.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use chacha20poly1305::aead::{Aead, KeyInit};
@@ -14,13 +18,33 @@ use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use secrecy::{ExposeSecret, SecretBox};
 use sha2::Sha256;
+use zeroize::Zeroizing;
 
 use crate::SyncError;
+
+/// Which of the two devices this is. It decides which key seals and which one opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    /// Shows the QR code and waits.
+    Shows,
+    /// Scanned it and connects.
+    Scans,
+}
+
+impl Side {
+    const fn other(self) -> Self {
+        match self {
+            Self::Shows => Self::Scans,
+            Self::Scans => Self::Shows,
+        }
+    }
+}
 
 /// An ephemeral LAN pairing session (QR code payload + 6-digit SAS + AEAD channel).
 pub struct PairingSession {
     secret: SecretBox<[u8; 32]>,
     sas_code: String,
+    side: Side,
 }
 
 impl PairingSession {
@@ -31,16 +55,16 @@ impl PairingSession {
     pub fn generate() -> Result<Self, SyncError> {
         let mut raw = [0u8; 32];
         getrandom::fill(&mut raw).map_err(|_| SyncError::Crypto)?;
-        Ok(Self::from_secret(raw))
+        Ok(Self::from_secret(raw, Side::Shows))
     }
 
-    /// Reconstruct a pairing session from a scanned QR URI (`acorn-pair://v1/<host:port>/<b64>`).
+    /// Reconstruct a pairing session from a scanned QR URI (`acorn-pair://v2/<host:port>/<b64>`).
     ///
     /// # Errors
     /// Returns [`SyncError::InvalidPairingUri`] if the URI is malformed or key length is wrong.
     pub fn from_qr_uri(uri: &str) -> Result<(String, Self), SyncError> {
         let rest = uri
-            .strip_prefix("acorn-pair://v1/")
+            .strip_prefix("acorn-pair://v2/")
             .ok_or(SyncError::InvalidPairingUri)?;
         let (addr, key_b64) = rest.split_once('/').ok_or(SyncError::InvalidPairingUri)?;
         if addr.is_empty() {
@@ -52,10 +76,10 @@ impl PairingSession {
         let arr: [u8; 32] = decoded
             .try_into()
             .map_err(|_| SyncError::InvalidPairingUri)?;
-        Ok((addr.to_owned(), Self::from_secret(arr)))
+        Ok((addr.to_owned(), Self::from_secret(arr, Side::Scans)))
     }
 
-    fn from_secret(raw: [u8; 32]) -> Self {
+    fn from_secret(raw: [u8; 32], side: Side) -> Self {
         let hk = Hkdf::<Sha256>::new(None, &raw);
         let mut sas_bytes = [0u8; 4];
         let _ = hk.expand(b"acorn/lan-pair/sas/v1", &mut sas_bytes);
@@ -64,15 +88,16 @@ impl PairingSession {
         Self {
             secret: SecretBox::new(Box::new(raw)),
             sas_code,
+            side,
         }
     }
 
-    /// Format a QR-code URI for a peer on the local LAN (`acorn-pair://v1/<addr>/<key>`).
+    /// Format a QR-code URI for a peer on the local LAN (`acorn-pair://v2/<addr>/<key>`).
     #[must_use]
     pub fn to_qr_uri(&self, listen_addr: &str) -> String {
         let b64 =
             base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(self.secret.expose_secret());
-        format!("acorn-pair://v1/{listen_addr}/{b64}")
+        format!("acorn-pair://v2/{listen_addr}/{b64}")
     }
 
     /// 6-digit Short Authentication String for visual verification between devices.
@@ -86,8 +111,8 @@ impl PairingSession {
     /// # Errors
     /// Returns [`SyncError::Crypto`] on AEAD failure.
     pub fn seal_frame(&self, plaintext: &[u8]) -> Result<Vec<u8>, SyncError> {
-        let key = self.derive_aead_key();
-        let cipher = XChaCha20Poly1305::new((&key).into());
+        let key = self.derive_aead_key(self.side);
+        let cipher = XChaCha20Poly1305::new((&*key).into());
         let mut nonce = [0u8; 24];
         getrandom::fill(&mut nonce).map_err(|_| SyncError::Crypto)?;
         let ct = cipher
@@ -102,23 +127,28 @@ impl PairingSession {
     /// Decrypt and authenticate an incoming LAN sync payload frame.
     ///
     /// # Errors
-    /// Returns [`SyncError::Crypto`] if the frame is truncated or tampered.
+    /// Returns [`SyncError::Crypto`] if the frame is truncated, tampered, or this device's own.
     pub fn open_frame(&self, frame: &[u8]) -> Result<Vec<u8>, SyncError> {
         if frame.len() < 24 + 16 {
             return Err(SyncError::Crypto);
         }
-        let key = self.derive_aead_key();
-        let cipher = XChaCha20Poly1305::new((&key).into());
+        let key = self.derive_aead_key(self.side.other());
+        let cipher = XChaCha20Poly1305::new((&*key).into());
         let (nonce, ct) = frame.split_first_chunk::<24>().ok_or(SyncError::Crypto)?;
         cipher
             .decrypt(&XNonce::from(*nonce), ct)
             .map_err(|_| SyncError::Crypto)
     }
 
-    fn derive_aead_key(&self) -> [u8; 32] {
+    /// The key for what `sender` seals.
+    fn derive_aead_key(&self, sender: Side) -> Zeroizing<[u8; 32]> {
         let hk = Hkdf::<Sha256>::new(None, self.secret.expose_secret());
-        let mut key = [0u8; 32];
-        let _ = hk.expand(b"acorn/lan-pair/aead/v1", &mut key);
+        let info: &[u8] = match sender {
+            Side::Shows => b"acorn/lan-pair/aead/v2/shows",
+            Side::Scans => b"acorn/lan-pair/aead/v2/scans",
+        };
+        let mut key = Zeroizing::new([0u8; 32]);
+        let _ = hk.expand(info, &mut *key);
         key
     }
 }
@@ -126,12 +156,48 @@ impl PairingSession {
 /// Maximum encrypted LAN P2P sync frame size (16 MiB).
 pub const MAX_P2P_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
-/// Write a single length-prefixed XChaCha20-Poly1305 encrypted frame to a TCP stream.
-///
-/// # Errors
-/// Returns [`SyncError`] on encryption failure, oversized payload, or I/O error.
-pub fn p2p_send_frame(
-    stream: &mut TcpStream,
+/// The first frame: nothing but the proof that the sender has the secret.
+const HELLO_BYTES: usize = 24 + 16;
+/// How long somebody who connected may take for that proof.
+const HELLO_TIME: Duration = Duration::from_secs(2);
+
+/// A connection that ends at a fixed time. A limit for each read alone would let somebody who
+/// sends one byte now and then hold it for ever.
+struct Until {
+    stream: TcpStream,
+    end: Instant,
+}
+
+impl Until {
+    fn left(&self) -> std::io::Result<Option<Duration>> {
+        match self.end.checked_duration_since(Instant::now()) {
+            Some(left) if !left.is_zero() => Ok(Some(left)),
+            _ => Err(std::io::ErrorKind::TimedOut.into()),
+        }
+    }
+}
+
+impl Read for Until {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.stream.set_read_timeout(self.left()?)?;
+        self.stream.read(buf)
+    }
+}
+
+impl Write for Until {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.stream.set_write_timeout(self.left()?)?;
+        self.stream.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+/// Write one frame with its length in front.
+fn send_frame(
+    to: &mut impl Write,
     session: &PairingSession,
     plaintext: &[u8],
 ) -> Result<(), SyncError> {
@@ -140,28 +206,26 @@ pub fn p2p_send_frame(
         return Err(SyncError::Crypto);
     }
     let len = u32::try_from(sealed.len()).map_err(|_| SyncError::Crypto)?;
-    stream.write_all(&len.to_be_bytes())?;
-    stream.write_all(&sealed)?;
-    stream.flush()?;
+    to.write_all(&len.to_be_bytes())?;
+    to.write_all(&sealed)?;
+    to.flush()?;
     Ok(())
 }
 
-/// Read and authenticate a single length-prefixed XChaCha20-Poly1305 frame from a TCP stream.
-///
-/// # Errors
-/// Returns [`SyncError`] on I/O failure, oversized frame, or AEAD authentication failure.
-pub fn p2p_recv_frame(
-    stream: &mut TcpStream,
+/// Read one frame of at most `most` bytes, and check who sealed it.
+fn recv_frame(
+    from: &mut impl Read,
     session: &PairingSession,
+    most: usize,
 ) -> Result<Vec<u8>, SyncError> {
     let mut len_buf = [0u8; 4];
-    stream.read_exact(&mut len_buf)?;
+    from.read_exact(&mut len_buf)?;
     let len = u32::from_be_bytes(len_buf) as usize;
-    if !(40..=MAX_P2P_FRAME_BYTES).contains(&len) {
+    if !(HELLO_BYTES..=most).contains(&len) {
         return Err(SyncError::Crypto);
     }
     let mut sealed = vec![0u8; len];
-    stream.read_exact(&mut sealed)?;
+    from.read_exact(&mut sealed)?;
     session.open_frame(&sealed)
 }
 
@@ -188,27 +252,55 @@ impl P2pSyncListener {
         self.addr
     }
 
-    /// Accept one peer connection, receive their encrypted vault snapshot, and send ours back.
+    /// Wait up to `wait` for the paired device, receive its encrypted vault snapshot, and send ours
+    /// back within `io_timeout`. Anybody else who connects is sent away, and the wait goes on.
     ///
     /// # Errors
-    /// Returns [`SyncError`] on I/O or AEAD authentication failure.
+    /// Returns [`SyncError::Io`] if no exchange with the paired device was finished in time.
     pub fn exchange_once(
         &self,
         session: &PairingSession,
         outgoing_payload: &[u8],
+        wait: Duration,
         io_timeout: Duration,
     ) -> Result<Vec<u8>, SyncError> {
-        let (mut stream, _) = self.listener.accept()?;
-        stream.set_read_timeout(Some(io_timeout))?;
-        stream.set_write_timeout(Some(io_timeout))?;
-        let incoming = p2p_recv_frame(&mut stream, session)?;
-        p2p_send_frame(&mut stream, session, outgoing_payload)?;
-        Ok(incoming)
+        let end = Instant::now() + wait;
+        self.listener.set_nonblocking(true)?;
+        loop {
+            let now = Instant::now();
+            if now >= end {
+                return Err(SyncError::Io(std::io::ErrorKind::TimedOut.into()));
+            }
+            // Any failure to accept, such as somebody who hung up at once, is theirs and not ours.
+            let Ok((stream, _)) = self.listener.accept() else {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            };
+            stream.set_nonblocking(false)?;
+            let mut peer = Until {
+                stream,
+                end: end.min(now + HELLO_TIME),
+            };
+            if recv_frame(&mut peer, session, HELLO_BYTES).is_err() {
+                continue;
+            }
+            peer.end = Instant::now() + io_timeout;
+            // A connection that breaks here may be tried again: a recorded first frame, sent by a
+            // stranger, must not end the pairing either.
+            let exchange =
+                recv_frame(&mut peer, session, MAX_P2P_FRAME_BYTES).and_then(|incoming| {
+                    send_frame(&mut peer, session, outgoing_payload).map(|()| incoming)
+                });
+            if let Ok(incoming) = exchange {
+                return Ok(incoming);
+            }
+        }
     }
 }
 
-/// Connect to a listening peer using a scanned QR URI (`acorn-pair://v1/...`),
-/// exchange encrypted vault snapshots, and return `(sas_code, peer_payload)`.
+/// Connect to a listening peer using a scanned QR URI (`acorn-pair://v2/...`),
+/// exchange encrypted vault snapshots, and return `(sas_code, peer_payload)`. All of it has to be
+/// done within `io_timeout`.
 ///
 /// # Errors
 /// Returns [`SyncError`] on invalid URI, connection failure, or AEAD failure.
@@ -218,11 +310,14 @@ pub fn p2p_exchange_with_qr(
     io_timeout: Duration,
 ) -> Result<(String, Vec<u8>), SyncError> {
     let (addr, session) = PairingSession::from_qr_uri(qr_uri)?;
-    let mut stream = TcpStream::connect(&addr)?;
-    stream.set_read_timeout(Some(io_timeout))?;
-    stream.set_write_timeout(Some(io_timeout))?;
-    p2p_send_frame(&mut stream, &session, outgoing_payload)?;
-    let incoming = p2p_recv_frame(&mut stream, &session)?;
+    // An address, never a name: a QR code must not make this device ask a name server.
+    let addr: SocketAddr = addr.parse().map_err(|_| SyncError::InvalidPairingUri)?;
+    let end = Instant::now() + io_timeout;
+    let stream = TcpStream::connect_timeout(&addr, io_timeout)?;
+    let mut peer = Until { stream, end };
+    send_frame(&mut peer, &session, b"")?;
+    send_frame(&mut peer, &session, outgoing_payload)?;
+    let incoming = recv_frame(&mut peer, &session, MAX_P2P_FRAME_BYTES)?;
     Ok((session.sas_code().to_owned(), incoming))
 }
 
@@ -230,23 +325,25 @@ pub fn p2p_exchange_with_qr(
 mod tests {
     use super::*;
 
+    const SOON: Duration = Duration::from_secs(5);
+
     /// The expected values come from Python (RFC 5869): both devices have to derive the same.
     #[test]
     fn derived_values_never_change() {
-        let session = PairingSession::from_secret([7; 32]);
+        let session = PairingSession::from_secret([7; 32], Side::Shows);
         assert_eq!(session.sas_code(), "455214");
-        let key = session.derive_aead_key().map(|b| format!("{b:02x}"));
+        let key = |side| {
+            let bytes = session.derive_aead_key(side);
+            bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        };
         assert_eq!(
-            key.concat(),
-            "b9654dc9bd5d430f32cc35b83dce8103158d22b69d33fd9f815dbe2f602123cb"
+            key(Side::Shows),
+            "35d7c2bc6106e5bb8caf4a67e909442b3b78c86b97205034ea78d232baeb4bd1"
         );
-        // Sealed with chacha20poly1305 0.10.
-        let frame = "0fcb2d8873e38386dcef319a538a439390c500e1377dd2be8d9e2ba1810cc7ef109a7339ffdc931ee54f412d7d";
-        let bytes: Vec<u8> = (0..frame.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&frame[i..i + 2], 16).unwrap())
-            .collect();
-        assert_eq!(session.open_frame(&bytes).unwrap(), b"hello");
+        assert_eq!(
+            key(Side::Scans),
+            "df2d5a1ed4136c9cf887832da94a99de9e9f3d332f2c0968f84f9754b0d05abb"
+        );
     }
 
     #[test]
@@ -276,17 +373,97 @@ mod tests {
 
         let server_thread = std::thread::spawn(move || {
             listener
-                .exchange_once(&desktop, b"desktop-encrypted-vault", Duration::from_secs(5))
+                .exchange_once(&desktop, b"desktop-encrypted-vault", SOON, SOON)
                 .expect("server exchange")
         });
 
         let (sas, from_desktop) =
-            p2p_exchange_with_qr(&qr, b"mobile-encrypted-vault", Duration::from_secs(5))
-                .expect("client exchange");
+            p2p_exchange_with_qr(&qr, b"mobile-encrypted-vault", SOON).expect("client exchange");
         let from_mobile = server_thread.join().expect("join server");
 
         assert_eq!(sas, expected_sas);
         assert_eq!(from_desktop, b"desktop-encrypted-vault");
         assert_eq!(from_mobile, b"mobile-encrypted-vault");
+    }
+
+    #[test]
+    fn nobody_can_send_a_device_its_own_message_back() {
+        let desktop = PairingSession::generate().unwrap();
+        let (_, mobile) = PairingSession::from_qr_uri(&desktop.to_qr_uri("127.0.0.1:1")).unwrap();
+        for device in [&desktop, &mobile] {
+            let frame = device.seal_frame(b"mine").unwrap();
+            assert!(device.open_frame(&frame).is_err());
+        }
+    }
+
+    #[test]
+    fn strangers_dont_end_the_pairing() {
+        let desktop = PairingSession::generate().unwrap();
+        let listener = P2pSyncListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr();
+        let qr = desktop.to_qr_uri(&addr.to_string());
+        let waiting = std::thread::spawn(move || {
+            listener.exchange_once(&desktop, b"desktop", Duration::from_secs(20), SOON)
+        });
+
+        // One hangs up, one talks nonsense, one announces 16 MB, one has another secret.
+        drop(TcpStream::connect(addr).unwrap());
+        let mut web = TcpStream::connect(addr).unwrap();
+        web.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+        let mut big = TcpStream::connect(addr).unwrap();
+        big.write_all(&16_000_000u32.to_be_bytes()).unwrap();
+        let other = PairingSession::generate()
+            .unwrap()
+            .to_qr_uri(&addr.to_string());
+        assert!(p2p_exchange_with_qr(&other, b"stranger", SOON).is_err());
+        // And one says nothing at all.
+        let _silent = TcpStream::connect(addr).unwrap();
+
+        let (_, got) = p2p_exchange_with_qr(&qr, b"mobile", Duration::from_secs(10)).unwrap();
+        assert_eq!(got, b"desktop");
+        assert_eq!(waiting.join().unwrap().unwrap(), b"mobile");
+    }
+
+    /// One byte at a time keeps every single read short, but not the whole.
+    #[test]
+    fn a_slow_talker_runs_out_of_time() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut talker = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let talking = std::thread::spawn(move || {
+            while talker.write_all(&[0]).is_ok() {
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        });
+        let start = Instant::now();
+        let mut peer = Until {
+            stream,
+            end: start + Duration::from_millis(300),
+        };
+        assert!(peer.read_exact(&mut [0; 4096]).is_err());
+        assert!(start.elapsed() < Duration::from_secs(3));
+        drop(peer);
+        talking.join().unwrap();
+    }
+
+    #[test]
+    fn waiting_for_nobody_ends() {
+        let listener = P2pSyncListener::bind("127.0.0.1:0").unwrap();
+        let session = PairingSession::generate().unwrap();
+        let wait = Duration::from_millis(100);
+        assert!(listener.exchange_once(&session, b"", wait, SOON).is_err());
+    }
+
+    #[test]
+    fn a_code_with_a_name_or_of_the_old_kind_is_refused() {
+        let session = PairingSession::generate().unwrap();
+        let named = session.to_qr_uri("nas.example.com:22");
+        let old = session.to_qr_uri("127.0.0.1:1").replace("/v2/", "/v1/");
+        for uri in [named, old] {
+            assert!(matches!(
+                p2p_exchange_with_qr(&uri, b"", SOON),
+                Err(SyncError::InvalidPairingUri)
+            ));
+        }
     }
 }
