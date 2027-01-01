@@ -19,10 +19,10 @@ import { AgentChoice } from "./AgentChoice";
 import { Form } from "./Form";
 import { Route } from "./Route";
 import { Select } from "./Select";
+import { SyncComputers } from "./SyncComputers";
 import type { Notify } from "./Toasts";
 import { errorText, Segmented, Spinner, ViewHeader } from "./ui";
 import { VaultPassword } from "./VaultPassword";
-import { SyncComputers } from "./SyncComputers";
 import { passwordProblem } from "./VaultSecrets";
 import { VaultsDialog } from "./VaultsDialog";
 

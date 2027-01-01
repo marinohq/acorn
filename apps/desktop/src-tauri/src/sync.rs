@@ -41,7 +41,7 @@ pub(crate) struct SyncResultDto {
 /// A computer that syncs this vault.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ComputerDto {
+pub(crate) struct SyncComputerDto {
     name: Option<String>,
     /// Milliseconds since 1970, by its own clock.
     wrote_at: Option<i64>,
@@ -50,7 +50,7 @@ pub(crate) struct ComputerDto {
 
 /// Those of the last sync, until the vault is locked. Their names aren't written to this disk.
 #[derive(Default)]
-pub(crate) struct Computers(Mutex<Vec<ComputerDto>>);
+pub(crate) struct Computers(Mutex<Vec<SyncComputerDto>>);
 
 impl Computers {
     pub(crate) fn keep(&self, report: &SyncReport) {
@@ -58,7 +58,7 @@ impl Computers {
             *all = report
                 .computers
                 .iter()
-                .map(|c| ComputerDto {
+                .map(|c| SyncComputerDto {
                     name: c.name.clone(),
                     wrote_at: c.wrote_at.map(|t| t.0),
                     is_this: c.is_this,
@@ -75,7 +75,7 @@ impl Computers {
 }
 
 #[tauri::command]
-pub(crate) fn sync_computers(state: State<'_, AppState>) -> Vec<ComputerDto> {
+pub(crate) fn sync_computers(state: State<'_, AppState>) -> Vec<SyncComputerDto> {
     let all = state.computers.0.lock();
     all.map(|c| c.clone()).unwrap_or_default()
 }

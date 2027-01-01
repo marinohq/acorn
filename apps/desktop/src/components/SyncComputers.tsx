@@ -23,7 +23,6 @@ export function SyncComputers({ client, after }: { client: BackendClient; after:
       <h3 id="sync-computers">Computers</h3>
       <ul aria-labelledby="sync-computers">
         {computers.map((c, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: two computers may have the same name
           <li key={i}>
             <span>
               {c.name ?? "Without a name"} {c.isThis && <span className="muted">(this one)</span>}
