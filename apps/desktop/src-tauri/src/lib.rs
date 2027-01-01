@@ -3,6 +3,7 @@
 //! Security boundary: secrets live only inside [`AppState`] (Rust core) and are
 //! never serialized to the webview. Terminal bytes stream over `tauri::ipc::Channel`.
 
+mod agent_choice;
 mod auth_prompt;
 mod extensions;
 mod files;
@@ -1593,7 +1594,7 @@ pub(crate) fn way_to(
     let ssh = SshConfig {
         proxy: first_proxy(&host, |id| active.index.complete_host(id)),
         env: host.env.clone(),
-        ..SshConfig::default()
+        ..agent_choice::ssh_config()
     };
     Ok((host, target, trust, ssh))
 }
@@ -1949,6 +1950,8 @@ pub fn run() {
             m2_m5::ssh_config_export,
             m2_m5::vault_health_audit,
             m2_m5::agent_status,
+            agent_choice::agent_use,
+            agent_choice::agents_found,
             m2_m5::agent_start,
             m2_m5::agent_stop,
             sync::sync_folder_now,
@@ -2031,7 +2034,7 @@ mod tests {
             tmux: None,
             startup: None,
             mosh: false,
-            ssh: SshConfig::default(),
+            ssh: agent_choice::ssh_config(),
         };
         let connecting = tokio::spawn({
             let state = Arc::clone(&state);

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Sign in with the SSH agent of your password manager, such as Bitwarden or 1Password: **Vault & sync → Agent for signing in**. The keys stay there.
 - [Hosts → Network](docs/network-map.md) draws what is plugged into what: routers, switches, access points and the devices on them, with their ports. Say it per device, or ask a connected server that runs `lldpd`; nothing is saved until you say yes. It syncs with the host and never changes how Acorn connects.
 - Rename a credential, replace its secret, or delete it, in **Keychain**. Before deleting, Acorn names the hosts that use it.
 - The map: your servers by the way that leads to them, from this computer through jump hosts, proxies and groups. Long ways fold, the search works in it, and arrow keys walk it. It is the first thing to see on a new installation; everyone else finds it beside List and Grid.

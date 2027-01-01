@@ -1102,6 +1102,20 @@ class Journeys:
         with open(path, "rb") as f:
             assert f.read(21) == b"age-encryption.org/v1", "the backup isn't an age file"
 
+    def a_device_is_plugged_into_another(self):
+        """The network drawing, saved by the backend and drawn from what it answers."""
+        a = self.app
+        a.nav("Hosts")
+        a.click("//*[@role='radio'][contains(., 'Network')]")
+        a.click("//button[@aria-label='Say where e2e-pw is plugged in']")
+        a.choose("Plugged into", "e2e-bastion")
+        a.fill(field("Port there"), "Gi1/0/3")
+        a.click("//*[@role='dialog']" + button("Save"))
+        a.find("//ul[@aria-label='Devices, by what they are plugged into']"
+               "//*[contains(., 'plugged into e2e-bastion, port Gi1/0/3')]")
+        a.find("//button[@aria-label='e2e-bastion: 1 device behind it']")
+        a.click("//*[@role='radio'][contains(., 'Map')]")
+
     def looks_restyle_the_running_app(self):
         """Changing theme used to abort WebKit when it ran without hardware compositing."""
         a = self.app
@@ -1475,6 +1489,7 @@ class Journeys:
         every_page_can_be_read,
         about_lists_the_software_inside,
         a_backup_needs_the_master_password,
+        a_device_is_plugged_into_another,
         looks_restyle_the_running_app,
         every_theme_and_look_can_be_worn,
         the_layout_changes_without_closing_anything,

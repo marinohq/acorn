@@ -219,6 +219,10 @@ export interface BackendClient {
   auditVaultHealth?(): Promise<{ findings: HealthFinding[] }>;
   agentStatus?(): Promise<AgentStatus>;
   agentStart?(): Promise<AgentStatus>;
+  /** Sign in with the agent at this socket. Empty means the system's. */
+  chooseAgent?(path: string): Promise<void>;
+  /** Agents of password managers on this computer. */
+  agentsFound?(): Promise<{ name: string; path: string }[]>;
   agentStop?(): Promise<AgentStatus>;
   /** What the user has said yes to: a folder that went back in time, and many deletions here. */
   syncFolderNow?(
@@ -658,6 +662,14 @@ class TauriBackendClient implements BackendClient {
 
   agentStart(): Promise<AgentStatus> {
     return invoke("agent_start");
+  }
+
+  chooseAgent(path: string): Promise<void> {
+    return invoke("agent_use", { path: path || null });
+  }
+
+  agentsFound(): Promise<{ name: string; path: string }[]> {
+    return invoke("agents_found");
   }
 
   agentStop(): Promise<AgentStatus> {

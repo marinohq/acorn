@@ -718,6 +718,9 @@ function AppShell({ client }: { client: BackendClient }) {
   useEffect(() => {
     void client.setAutoLock?.(prefs.lockMinutes, prefs.lockWithScreen).catch(() => {});
   }, [client, prefs.lockMinutes, prefs.lockWithScreen]);
+  useEffect(() => {
+    void client.chooseAgent?.(prefs.agentSocket).catch(() => {});
+  }, [client, prefs.agentSocket]);
 
   // Notice when the backend locked by itself, so the page never shows stale, unusable data.
   useEffect(() => {
@@ -2952,6 +2955,10 @@ function AppShell({ client }: { client: BackendClient }) {
                           }}
                           lockMinutes={prefs.lockMinutes}
                           lockWithScreen={prefs.lockWithScreen}
+                          agentSocket={prefs.agentSocket}
+                          onAgentSocket={(agentSocket) =>
+                            updatePrefs((p) => ({ ...p, agentSocket }))
+                          }
                           onAutoLock={(lock) => updatePrefs((p) => ({ ...p, ...lock }))}
                           autoSync={prefs.autoSync}
                           onAutoSync={(autoSync) => updatePrefs((p) => ({ ...p, autoSync }))}
