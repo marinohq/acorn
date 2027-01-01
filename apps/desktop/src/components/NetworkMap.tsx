@@ -17,6 +17,9 @@ interface Props {
   row: (h: HostSummary, lead?: ReactNode, place?: string) => ReactNode;
 }
 
+/** The end of a long port name tells it from the next one: `Gi1/0/10` and `Gi1/0/12`. */
+export const portEnd = (port: string) => (port.length > 9 ? `…${port.slice(-8)}` : port);
+
 /**
  * What is plugged into what: routers, switches and the devices on them, as a tree of rows. The
  * lines are only drawn. Every button says in words where its device hangs.
@@ -93,7 +96,7 @@ export function NetworkMap({ shown, hosts, filtering, row }: Props) {
             title={p.host.uplinkPort ? `Port ${p.host.uplinkPort}` : undefined}
             aria-hidden="true"
           >
-            {p.host.uplinkPort}
+            {p.host.uplinkPort && portEnd(p.host.uplinkPort)}
           </span>
         )}
       </span>,
@@ -116,7 +119,7 @@ export function NetworkMap({ shown, hosts, filtering, row }: Props) {
         !filtering && (
           <EmptyState
             title="Draw your network"
-            body="Say which switch, router or access point each device is plugged into. Point at a device below and choose the plug. A connected server that runs lldpd can tell you too."
+            body="Say which switch, router or access point each device is plugged into. Choose the plug beside a device below. A connected server that runs lldpd can tell you too."
           />
         )
       )}

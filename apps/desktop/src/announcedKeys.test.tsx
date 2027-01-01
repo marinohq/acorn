@@ -43,13 +43,14 @@ it("a new host key is saved only after a yes, and each server asks for itself", 
   const { backend, user } = await connected();
   act(() => backend.tell(announced("a", "db.example", "new")));
   act(() => backend.tell(announced("b", "web.example", "new")));
-  await screen.findByText(/db\.example is getting a new host key.*SHA256:next/);
+  const asked = await screen.findAllByText(/prod-web is getting a new host key.*SHA256:next/);
+  expect(asked).toHaveLength(2);
   expect(backend.taken).toEqual([]);
   const [first] = screen.getAllByRole("button", { name: "Remember key" });
   await user.click(first);
   await waitFor(() => expect(backend.taken).toEqual(["a"]));
   await screen.findByText("New host key saved");
-  expect(screen.getByText(/web\.example is getting/)).toBeTruthy();
+  expect(screen.getByText(/prod-web is getting/)).toBeTruthy();
 
   // The same server again, in a second session: one question, with the newer answer.
   act(() => backend.tell(announced("c", "web.example", "new")));

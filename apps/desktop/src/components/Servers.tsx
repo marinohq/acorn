@@ -331,7 +331,7 @@ export function ServerTree({
         aria-label="Command palette"
         onClick={onPalette}
       >
-        <span>Search everything</span> <kbd className="kbd">{shortcutLabel("palette")}</kbd>
+        <span>Search all</span> <kbd className="kbd">{shortcutLabel("palette")}</kbd>
       </button>
       <PanelHandle
         label="Resize the server list"

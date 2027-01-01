@@ -831,13 +831,15 @@ function AppShell({ client }: { client: BackendClient }) {
         return;
       }
       if (ev.type === "host_keys_announced") {
-        const [text, label, done] = announcedKeys(ev);
+        const hostId = tabsRef.current.find((t) => t.id === tabId)?.hostId;
+        const host = hostsRef.current.find((h) => h.id === hostId);
+        const [text, label, done] = announcedKeys({ ...ev, hostname: host?.label ?? ev.hostname });
         const answer = () =>
           client.takeAnnouncedKeys(ev.id).then(
             () => notify(done, "success"),
             (err) => notify(errorText(err), "error"),
           );
-        notify(text, "keep", { about: ev.hostname, action: { label, run: () => void answer() } });
+        notify(text, "info", { about: ev.hostname, action: { label, run: () => void answer() } });
         return;
       }
       if (ev.type === "host_key_revoked") {

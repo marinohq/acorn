@@ -89,9 +89,9 @@ pub fn audit_vault_health<'a>(
                         item_label: cred.label.as_str().to_owned(),
                         severity: HealthSeverity::Critical,
                         kind: HealthFindingKind::WeakPassword,
-                        message: "Password is short or lacks character variety.".into(),
+                        message: "This password is short or simple, so it can be guessed.".into(),
                         remediation:
-                            "Replace with a 16+ character random passphrase or migrate to an Ed25519 SSH key."
+                            "Use a key instead, or a random password of 16 characters or more."
                                 .into(),
                     });
                 }
@@ -109,10 +109,10 @@ pub fn audit_vault_health<'a>(
                         item_label: cred.label.as_str().to_owned(),
                         severity: HealthSeverity::Info,
                         kind: HealthFindingKind::UnencryptedPrivateKey,
-                        message: "Private key has no OpenSSH passphrase (protected only by the vault)."
+                        message: "This key has no passphrase of its own. Your vault protects it here."
                             .into(),
                         remediation:
-                            "Add a passphrase to the key or use a hardware-backed FIDO2 / SSH agent key."
+                            "If a copy is in ~/.ssh too, anybody who gets that file can use it. Give it a passphrase with ssh-keygen -p."
                                 .into(),
                     });
                 }
@@ -141,8 +141,8 @@ pub fn audit_vault_health<'a>(
                 item_label: host.label.as_str().to_owned(),
                 severity: HealthSeverity::Warning,
                 kind: HealthFindingKind::Osc52EnabledOnProd,
-                message: "OSC 52 remote clipboard writes are enabled on a production host.".into(),
-                remediation: "Disable OSC 52 unless strictly required for this host.".into(),
+                message: "Programs on this production server can change your clipboard.".into(),
+                remediation: "Turn it off in the host's settings, unless you need it.".into(),
             });
         }
         if host.environment.is_protected() && !host.should_confirm_multiline_paste() {
@@ -151,9 +151,9 @@ pub fn audit_vault_health<'a>(
                 item_label: host.label.as_str().to_owned(),
                 severity: HealthSeverity::Warning,
                 kind: HealthFindingKind::MultilinePasteGuardDisabledOnProd,
-                message: "Multi-line paste confirmation is disabled on a production host.".into(),
+                message: "Acorn doesn't ask before it pastes several lines on this production server.".into(),
                 remediation:
-                    "Re-enable multi-line paste guard to prevent accidental command execution."
+                    "Each pasted line runs at once. Turn the question on again in the host's settings."
                         .into(),
             });
         }
@@ -165,8 +165,9 @@ pub fn audit_vault_health<'a>(
                 item_label: host.label.as_str().to_owned(),
                 severity: HealthSeverity::Warning,
                 kind: HealthFindingKind::OrphanedCredentialReference,
-                message: "Host references a credential that no longer exists in this vault.".into(),
-                remediation: "Assign an existing credential or switch to SSH agent auth.".into(),
+                message: "The credential of this host was deleted.".into(),
+                remediation:
+                    "Choose another credential, or your SSH agent, in the host's settings.".into(),
             });
         }
         for &jump_id in &host.jump_hosts {
@@ -176,8 +177,9 @@ pub fn audit_vault_health<'a>(
                     item_label: host.label.as_str().to_owned(),
                     severity: HealthSeverity::Warning,
                     kind: HealthFindingKind::OrphanedJumpHostReference,
-                    message: "Host ProxyJump chain references a missing jump host.".into(),
-                    remediation: "Update the ProxyJump chain in the host editor.".into(),
+                    message: "A jump host on the way to this server was deleted.".into(),
+                    remediation: "Choose another jump host, or none, in the host's settings."
+                        .into(),
                 });
             }
         }
@@ -187,8 +189,9 @@ pub fn audit_vault_health<'a>(
                 item_label: host.label.as_str().to_owned(),
                 severity: HealthSeverity::Critical,
                 kind: HealthFindingKind::JumpHostCycle,
-                message: "Host ProxyJump chain contains a cycle.".into(),
-                remediation: "Remove the circular jump-host reference.".into(),
+                message: "The jump hosts of this server lead back to it, so Acorn can't connect."
+                    .into(),
+                remediation: "Take one of them out of the chain in the host's settings.".into(),
             });
         }
     }
