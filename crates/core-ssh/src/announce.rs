@@ -36,7 +36,7 @@ pub(crate) struct KeyPlan {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Announcement {
     /// Keys to offer to the user.
-    Update(ProvenUpdate),
+    Update(Box<ProvenUpdate>),
     /// The server still has a key that the user revoked.
     HasRevoked {
         /// Fingerprint of that key.
