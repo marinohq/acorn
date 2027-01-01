@@ -231,7 +231,7 @@ class App:
                 return True
             except urllib.error.HTTPError as e:
                 why[0] = e.read().decode(errors="replace")[:300]
-                if "not interactable" in why[0] or "intercepted" in why[0]:
+                if "not interactable" in why[0]:
                     # Messages make the page shorter, and half a button can end up below its
                     # edge. The driver calls that visible; a person would scroll.
                     self.js("arguments[0].scrollIntoView({block: 'center'})", {ELEM: found})
@@ -1534,7 +1534,22 @@ class Journeys:
         assert a.js(points) == {"red": 0, "blue": 0}
         a.nav("Appearance")
         a.click("//button[@role='tab'][normalize-space()='Terminal']")
-        a.click("//label[contains(., 'Pictures in the terminal')]//input")
+        # The row, as a person would: the drawn switch lies over its checkbox.
+        row = "//label[contains(., 'Pictures in the terminal')]"
+        # Bringing something into view moves its list, never the window around it.
+        moved = a.js(
+            "const moved = [];"
+            "for (let e = arguments[0]; e; e = e.parentElement) {"
+            "  if (['auto', 'scroll'].includes(getComputedStyle(e).overflowY)) continue;"
+            "  const was = e.scrollTop; e.scrollTop = was + 50;"
+            "  if (e.scrollTop !== was) moved.push(`${e.tagName}.${e.className} ${e.scrollHeight}/${e.clientHeight}`);"
+            "  e.scrollTop = was;"
+            "}"
+            "return moved;",
+            {ELEM: a.find(row)},
+        )
+        assert not moved, f"the window itself can be moved: {moved}"
+        a.click(row)
         a.nav("Terminals")
         time.sleep(1)
         a.terminal_has_keyboard()
