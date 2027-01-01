@@ -29,7 +29,8 @@ pub use credential::{Credential, CredentialSecret};
 pub use error::ValidationError;
 pub use extension::{
     EXTENSION_FORMAT, Extension, ExtensionAction, ExtensionError, ExtensionInput, ExtensionStatus,
-    ExtensionView, MAX_EXTENSION_BYTES, RunIn, parse_json_rows, parse_rows, render_command,
+    ExtensionView, MAX_COLUMNS, MAX_EXTENSION_BYTES, RunIn, parse_json_rows, parse_rows,
+    render_command,
 };
 pub use fields::{CustomEnvironment, Environment, Hostname, Label, Port, Tag, Username};
 pub use health::{

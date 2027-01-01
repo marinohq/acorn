@@ -12,7 +12,7 @@ use core_sftp::SftpClient;
 use core_ssh::{
     AuthMethod, ConnectError, ConnectTarget, HostKeyDecision, Session, TrustSnapshot, connect,
 };
-use core_store::VaultIndex;
+use core_store::{VaultIndex, VaultStore};
 use core_sync::{Accept, SyncError, join_contents};
 use core_sync_ssh::{RemoteError, RemoteFolder};
 use secrecy::SecretString;
@@ -75,11 +75,14 @@ pub(crate) async fn sync_server_now(
     let mut locked = state.locks.subscribe();
     let vault = open_vault_id(&state)?;
     let way = {
-        let guard = state
+        let mut guard = state
             .active
             .lock()
             .map_err(|_| "state lock poisoned".to_owned())?;
-        what_leads_to(&guard.as_ref().ok_or_else(not_open)?.index, host)
+        let active = guard.as_mut().ok_or_else(not_open)?;
+        // What `acorn-tui` changed counts too, such as a revoked key.
+        crate::sync::reload_if_changed(&state, active)?;
+        what_leads_to(&active.index, host)
     };
     let kept = match slot.take() {
         Some(link) if link.host == host && link.typed == folder && link.way == way => Some(link),
@@ -365,6 +368,8 @@ pub(crate) async fn sync_server_join(
     .map_err(|e| e.to_string())?;
     let (info, unlocked, outgoing) = {
         let store = state.open_store()?;
+        // Again: another one may have been made while the server was read.
+        no_vault_in(&store)?;
         join_contents(&store, contents, id, &master).map_err(|e| e.to_string())?
     };
     // From here on the vault is here, whatever the server says.
@@ -393,7 +398,10 @@ fn hang_up(session: Session) {
 }
 
 fn without_vault(state: &AppState) -> Result<(), String> {
-    let store = state.open_store()?;
+    no_vault_in(&*state.open_store()?)
+}
+
+fn no_vault_in(store: &VaultStore) -> Result<(), String> {
     if store.list_vaults().map_err(|e| e.to_string())?.is_empty() {
         Ok(())
     } else {

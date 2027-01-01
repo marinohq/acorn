@@ -264,6 +264,7 @@ fn mark_known<'a>(devices: &mut [NetworkDevice], hosts: impl Iterator<Item = &'a
 /// Devices in the networks this computer is in. Nothing is saved.
 #[tauri::command(async)]
 pub(crate) fn network_devices(state: State<'_, AppState>) -> Result<NetworkDevicesDto, String> {
+    crate::remote::must_be_open(&state)?;
     // Before taking the lock: the programs may need seconds.
     let mut found = look_around();
     let guard = state
@@ -282,6 +283,7 @@ pub(crate) fn network_import(
     state: State<'_, AppState>,
     addresses: Vec<String>,
 ) -> Result<usize, String> {
+    crate::remote::must_be_open(&state)?;
     save(&state, look_around().devices, &addresses)
 }
 

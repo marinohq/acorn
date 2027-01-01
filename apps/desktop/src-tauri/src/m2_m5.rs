@@ -364,6 +364,8 @@ pub fn tunnels_delete(state: State<'_, AppState>, id: String) -> Result<(), Stri
     Ok(())
 }
 
+const RUNS_ALREADY: &str = "this tunnel is already running";
+
 #[tauri::command]
 pub async fn tunnel_start(
     state: State<'_, AppState>,
@@ -392,6 +394,19 @@ pub async fn tunnel_start(
             .map(|h| Arc::clone(&h.session))
             .ok_or_else(|| "active SSH session not found; connect to the host first".to_owned())?
     };
+    // Started twice, the first one would end and take the port of the second with it. One whose
+    // session is gone makes room.
+    let running = state.active_tunnels.lock().await;
+    let on = running.get(&tunnel_id).map(|m| m.session_id.clone());
+    drop(running);
+    if let Some(on) = on {
+        if state.sessions.lock().await.contains_key(&on) {
+            return Err(RUNS_ALREADY.to_owned());
+        }
+        if let Some(old) = state.active_tunnels.lock().await.remove(&tunnel_id) {
+            old.tunnel.stop();
+        }
+    }
 
     let active_tunnel = match tunnel.kind {
         TunnelKind::Local {
@@ -450,6 +465,10 @@ pub async fn tunnel_start(
     // Locked meanwhile: dropping the tunnel stops it.
     if locked.has_changed().unwrap_or(true) {
         return Err("the vault was locked".to_owned());
+    }
+    // Dropping the new one would also cancel the first, if the server named the same port.
+    if tunnels.contains_key(&tunnel_id) {
+        return Err(RUNS_ALREADY.to_owned());
     }
     tunnels.insert(
         tunnel_id,
@@ -962,6 +981,7 @@ pub fn vault_backup_import(
     passphrase: String,
     input_path: String,
 ) -> Result<RestoreDto, String> {
+    crate::remote::must_be_open(&state)?;
     let bytes = read_backup(Path::new(&input_path))?;
     let pw = SecretString::from(passphrase);
     let (_info, items) = import_encrypted(&bytes, &pw).map_err(|e| e.to_string())?;

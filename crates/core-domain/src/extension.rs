@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Of a view.
+pub const MAX_COLUMNS: usize = 8;
+
 pub const EXTENSION_FORMAT: &str = "acorn-extension/1";
 /// Largest extension file that is accepted.
 pub const MAX_EXTENSION_BYTES: usize = 64 * 1024;
@@ -207,7 +210,7 @@ fn is_name(s: &str) -> bool {
 }
 
 fn check_columns(view: &ExtensionView) -> Result<(), ExtensionError> {
-    if view.columns.len() > 8 {
+    if view.columns.len() > MAX_COLUMNS {
         return Err(invalid(&view.title, "there can be 8 columns at most"));
     }
     for (i, c) in view.columns.iter().enumerate() {

@@ -48,6 +48,8 @@ const COPY_PREFIX: &[u8] = b"acorn/sync-copy/v3";
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// The same for many planted files.
 const MAX_FOLDER_BYTES: u64 = 256 * 1024 * 1024;
+/// The same for how many files: empty ones have no size.
+const MAX_FILES: usize = 100_000;
 
 /// From this many on, and if it is at least half of the vault, deletions from another computer need
 /// a yes. Fewer are everyday tidying.
@@ -1118,6 +1120,9 @@ fn json_files(dir: &Path) -> Result<Vec<PathBuf>, SyncError> {
         if path.extension().is_some_and(|e| e == "json") {
             files.push(path);
         }
+        if files.len() > MAX_FILES {
+            return Err(SyncError::TooBig);
+        }
     }
     Ok(files)
 }
@@ -1148,7 +1153,13 @@ fn read_counted(path: &Path, total: &mut u64) -> Result<Option<Vec<u8>>, SyncErr
     let bytes = match read_file(path) {
         Ok(bytes) => bytes,
         Err(SyncError::Io(_)) => return Ok(None),
-        Err(_) => Vec::new(),
+        // What was read before it turned out to be too big counts all the same.
+        Err(_) => {
+            *total += path
+                .symlink_metadata()
+                .map_or(0, |m| m.len().min(MAX_FILE_BYTES));
+            Vec::new()
+        }
     };
     *total += bytes.len() as u64;
     if *total > MAX_FOLDER_BYTES {
@@ -1241,6 +1252,23 @@ mod tests {
         assert_eq!(finish(mac.clone()), hex);
         assert!(verify(mac.clone(), hex).is_ok());
         assert!(verify(mac, &hex.replace("af02", "af03")).is_err());
+    }
+
+    /// Each was read up to its limit for nothing, and counted as nothing.
+    #[test]
+    fn files_that_are_too_big_count_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.json");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_FILE_BYTES + 1).unwrap();
+        let mut total = 0;
+        assert!(read_counted(&path, &mut total).unwrap().unwrap().is_empty());
+        assert_eq!(total, MAX_FILE_BYTES);
+        total = MAX_FOLDER_BYTES;
+        assert!(matches!(
+            read_counted(&path, &mut total),
+            Err(SyncError::TooBig)
+        ));
     }
 
     /// A folder on a server gives the same result as one on the disk.

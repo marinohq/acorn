@@ -348,6 +348,7 @@ pub(crate) fn other_app_read(
 }
 
 fn look_into(state: &AppState, path: &str) -> Result<OtherAppDto, String> {
+    crate::remote::must_be_open(state)?;
     let found = read_list(path)?;
     let guard = state
         .active
@@ -379,6 +380,7 @@ pub(crate) fn other_app_import(state: State<'_, AppState>, path: String) -> Resu
 }
 
 fn save_list(state: &AppState, path: &str) -> Result<usize, String> {
+    crate::remote::must_be_open(state)?;
     let found = read_list(path)?;
     let mut guard = state
         .active
@@ -432,6 +434,23 @@ pub(crate) mod tests {
             AutoLock::new(Duration::from_secs(60), Instant::now()),
         ));
         state
+    }
+
+    /// Otherwise a locked Acorn would still tell which files there are.
+    #[test]
+    fn a_locked_vault_looks_into_no_file() {
+        let home = std::env::temp_dir().join(format!("acorn-locked-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&home).unwrap();
+        let state = open_state(&home);
+        *state.active.lock().unwrap() = None;
+        for result in [
+            look_into(&state, "/no/such/file").map(|_| ()),
+            save_list(&state, "/no/such/file").map(|_| ()),
+        ] {
+            assert_eq!(result.unwrap_err(), "vault is locked");
+        }
+        drop(state);
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

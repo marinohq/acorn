@@ -202,6 +202,7 @@ pub(crate) struct AppState {
     pub(crate) auth_prompts: auth_prompt::PendingPrompts,
     pub(crate) offered_keys: guard::OfferedKeys,
     pub(crate) computers: sync::Computers,
+    pub(crate) recordings: recording::Recordings,
     pub(crate) announced_keys: announced::AnnouncedKeys,
     pub(crate) message: message::Message,
     /// Counts how often the vault was locked, and wakes whoever has to stop then.
@@ -226,6 +227,7 @@ impl AppState {
             auth_prompts: auth_prompt::PendingPrompts::default(),
             offered_keys: guard::OfferedKeys::default(),
             computers: sync::Computers::default(),
+            recordings: recording::Recordings::default(),
             announced_keys: announced::AnnouncedKeys::default(),
             message: message::Message::default(),
             locks: watch::Sender::new(0),
@@ -951,6 +953,7 @@ pub(crate) async fn lock_now(state: &AppState) -> Result<(), String> {
     state.auth_prompts.cancel_all();
     state.offered_keys.clear();
     state.computers.clear();
+    state.recordings.stop_all();
     state.announced_keys.clear();
     state.message.clear();
     sync_server::drop_link(state);
@@ -1722,11 +1725,13 @@ async fn ssh_connect_host(
         .parse()
         .map_err(|e: core_domain::ValidationError| e.to_string())?;
     let (target, trust, terminal, locked) = {
-        let guard = state
+        let mut guard = state
             .active
             .lock()
             .map_err(|_| "state lock poisoned".to_owned())?;
-        let active = guard.as_ref().ok_or_else(|| "vault is locked".to_owned())?;
+        let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+        // A key may have been revoked or a password changed in `acorn-tui`.
+        sync::reload_if_changed(&state, active)?;
         let (host, target, trust, ssh) = way_to(active, item_id)?;
         let terminal = TerminalOptions {
             tmux: host
@@ -1785,11 +1790,13 @@ async fn ssh_quick_connect(
         })
         .ok_or_else(|| "username required".to_owned())?;
     let (trust, locked) = {
-        let guard = state
+        let mut guard = state
             .active
             .lock()
             .map_err(|_| "state lock poisoned".to_owned())?;
-        let active = guard.as_ref().ok_or_else(|| "vault is locked".to_owned())?;
+        let active = guard.as_mut().ok_or_else(|| "vault is locked".to_owned())?;
+        // A key may have been revoked or a password changed in `acorn-tui`.
+        sync::reload_if_changed(&state, active)?;
         let vault_kh: Vec<KnownHost> = active.index.known_hosts().map(|(_, k)| k.clone()).collect();
         let trust = TrustSnapshot::new(vault_kh, load_user_known_hosts());
         (trust, state.locks.subscribe())
@@ -2025,7 +2032,6 @@ pub fn run() {
             let _ = window;
             Ok(())
         })
-        .manage(recording::Recordings::default())
         .invoke_handler(tauri::generate_handler![
             fonts::fonts_list,
             graphics::graphics_chip,

@@ -130,6 +130,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- A recording of a terminal ends when the vault locks.
+- The Files page can't copy Acorn's own files, such as the vault, to a server or replace them.
+- A server key revoked or a password changed in `acorn-tui` counts at once for the next connection and sync in the window.
+- A server can't give the port of one tunnel to another, and a tunnel can't be started twice.
+- A synced folder filled with files that are far too big, or with far too many, is refused sooner.
 - Text you paste can no longer hide a sign that ends the paste early and runs the rest at once. Control characters are taken out first.
 - Extensions: a `{{placeholder}}` is refused in a command with `$(…)`, backquotes or `${…:…}` inside double quotes, where a name from the server could have run as a command.
 - The SSH agent drops its keys and open connections when it stops or starts again.

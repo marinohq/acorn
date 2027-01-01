@@ -68,6 +68,13 @@ impl Recordings {
         file.write_all(text.as_bytes()).map_err(|e| e.to_string())
     }
 
+    /// When the vault locks: nothing is written from then on.
+    pub(crate) fn stop_all(&self) {
+        if let Ok(mut open) = self.0.lock() {
+            open.1.clear();
+        }
+    }
+
     fn stop(&self, id: u32) {
         if let Ok(mut open) = self.0.lock() {
             open.1.remove(&id);
@@ -79,7 +86,6 @@ impl Recordings {
 #[tauri::command]
 pub(crate) fn recording_start(
     app: AppHandle,
-    recordings: State<'_, Recordings>,
     state: State<'_, crate::AppState>,
     title: String,
 ) -> Result<RecordingDto, String> {
@@ -91,21 +97,21 @@ pub(crate) fn recording_start(
         .filter(|d| d.is_dir())
         .map_or_else(|| app.path().home_dir(), Ok)
         .map_err(|e| e.to_string())?;
-    recordings.start(&folder, &title)
+    state.recordings.start(&folder, &title)
 }
 
 #[tauri::command]
 pub(crate) fn recording_append(
-    recordings: State<'_, Recordings>,
+    state: State<'_, crate::AppState>,
     id: u32,
     text: String,
 ) -> Result<(), String> {
-    recordings.append(id, &text)
+    state.recordings.append(id, &text)
 }
 
 #[tauri::command]
-pub(crate) fn recording_stop(recordings: State<'_, Recordings>, id: u32) {
-    recordings.stop(id);
+pub(crate) fn recording_stop(state: State<'_, crate::AppState>, id: u32) {
+    state.recordings.stop(id);
 }
 
 #[cfg(test)]
@@ -127,6 +133,9 @@ mod tests {
         assert!(r.append(one.id, "c\n").is_err());
         assert_eq!(std::fs::read_to_string(&one.path).unwrap(), "a\nb\n");
         assert_eq!(std::fs::read_to_string(&two.path).unwrap(), "");
+        // As when the vault locks.
+        r.stop_all();
+        assert!(r.append(two.id, "late\n").is_err());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
