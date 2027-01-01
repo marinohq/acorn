@@ -83,7 +83,8 @@ pub(crate) fn is_password_challenge(fields: &[AuthPromptField]) -> bool {
 
 /// Make server-supplied text safe to show: no control or bidi-override characters,
 /// bounded length.
-pub(crate) fn clean_text(text: &str) -> String {
+#[must_use]
+pub fn clean_text(text: &str) -> String {
     text.chars()
         .filter(|c| {
             *c == '\n'

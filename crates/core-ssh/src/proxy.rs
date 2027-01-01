@@ -3,12 +3,16 @@
 //! The proxy only carries bytes. Host keys are checked on the inside as always, so it can't
 //! read or change a session. Names are resolved by the proxy, not here.
 
+use std::future::Future;
 use std::net::IpAddr;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
 use core_domain::{Hostname, Port, Proxy, ProxyKind};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf},
     net::TcpStream,
+    sync::oneshot,
 };
 
 /// Longest answer accepted from an HTTP proxy.
@@ -43,6 +47,71 @@ pub(crate) async fn dial(
     }
     .map_err(|why| format!("the proxy {proxy} {why}"))?;
     Ok(tcp)
+}
+
+/// A connection that ends when `Keep` is dropped without a word. russh goes on in the background
+/// when nobody waits for it any more, for as long as the server sends something or just stays.
+pub(crate) struct Line<S> {
+    stream: S,
+    given_up: Option<oneshot::Receiver<()>>,
+    over: bool,
+}
+
+pub(crate) struct Keep(oneshot::Sender<()>);
+
+impl Keep {
+    pub(crate) fn it(self) {
+        let _ = self.0.send(());
+    }
+}
+
+impl<S> Line<S> {
+    pub(crate) fn new(stream: S) -> (Self, Keep) {
+        let (keep, given_up) = oneshot::channel();
+        let line = Self {
+            stream,
+            given_up: Some(given_up),
+            over: false,
+        };
+        (line, Keep(keep))
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Line<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        if let Some(given_up) = &mut self.given_up
+            && let Poll::Ready(said) = Pin::new(given_up).poll(cx)
+        {
+            self.given_up = None;
+            self.over = said.is_err();
+        }
+        if self.over {
+            return Poll::Ready(Ok(())); // nothing read: the end
+        }
+        Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Line<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
 }
 
 fn broken(e: std::io::Error) -> String {

@@ -133,6 +133,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- A server that stops answering, or floods Acorn, in the middle of connecting is really left: the connection stayed open in the background. Signing in and opening a channel have time limits now.
 - Connections prefer AES to ChaCha20. With an older server that has no strict key exchange, somebody on the line could otherwise remove its first message unnoticed (Terrapin, CVE-2023-48795).
 - A recording of a terminal ends when the vault locks.
 - The Files page can't copy Acorn's own files, such as your vaults, to a server or replace them. A folder that contains them, such as your whole home folder, can't be copied there either: copy what is in it.

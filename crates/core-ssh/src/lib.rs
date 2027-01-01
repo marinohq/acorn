@@ -34,7 +34,9 @@ pub use known_hosts::{
     HostMatcher, HostPattern, ImportReport, KnownHostEntry, KnownHostsFile, ParseWarning,
     fingerprint_sha256, fingerprint_sha256_base64,
 };
-pub use prompt::{AuthPromptField, AuthPromptKind, AuthPromptRequest, AuthPrompter, PromptFuture};
+pub use prompt::{
+    AuthPromptField, AuthPromptKind, AuthPromptRequest, AuthPrompter, PromptFuture, clean_text,
+};
 pub use prove::{ProofError, prove_key};
 pub use reconnect::{ReconnectPolicy, reconnect_with, reconnect_with_sleeper};
 pub use session::{
