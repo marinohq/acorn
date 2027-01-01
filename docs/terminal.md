@@ -9,6 +9,7 @@ All keys are written for Linux and Windows here. For macOS, see [Keyboard shortc
 ## Copy, paste and find
 
 - `Ctrl+Shift+C` copies the selected text and `Ctrl+Shift+V` pastes.
+- A right click offers Copy, Paste, Find, **Select all** and Split.
 - `Ctrl+Shift+F` opens the find bar. It can match case and use regular expressions.
 - `Ctrl+Shift+K` clears the scrollback, which is the output you can scroll back to.
 - `Ctrl` with `+`, `-`, `0` or the mouse wheel changes the text size.
@@ -129,6 +130,7 @@ The question about commands catches a slip on the wrong server. It is not a lock
 
 - **Slow connection.** From 100 ms on, the status bar shows the delay. Acorn can draw your typing before the server answers. The setting is **Show typing at once on slow connections**. It only works where the server has already shown that it prints typing back, so passwords stay hidden.
 - **Dropped connection.** Acorn tries again after 1, 2, 4, 8 and 15 seconds, then every 30 seconds, ten times in all, and at once when your network is back. **Try now** and **Stop trying** are above the terminal. A refused sign-in is not repeated.
+- **Silent connection.** Acorn asks the server for a sign of life every 15 seconds. After three without an answer, the connection counts as dropped.
 - **After a session ends**, press any key to reconnect.
 
 A new connection starts a new shell. To keep programs running on the server, turn on **Keep programs running in tmux** for the host, or use [Mosh](sync-and-mosh.md#mosh). To stop automatic tries, turn off **Appearance → Interface → Reconnect by itself**.

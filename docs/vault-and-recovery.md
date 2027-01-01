@@ -63,7 +63,17 @@ Keep work and home apart, each with its own password. Work can stay locked while
 
 Each has a label, and a username if you want one. A credential can be used by many hosts, and its details list them under **Used by**.
 
-**Security keys** such as a YubiKey (`sk-ssh-ed25519` and `sk-ecdsa`) don't work as a credential yet. Whether they work through the SSH agent of your computer hasn't been tried. Until then, use `ssh` for such a server.
+Acorn checks a key before it saves it: whether the file is complete, and whether the passphrase opens it.
+
+### Use a hardware security key
+
+A security key such as a YubiKey keeps the secret part inside itself, so it can't be copied into the vault. Acorn signs in with it through the SSH agent of your computer:
+
+1. Give the key to the agent: `ssh-add ~/.ssh/id_ed25519_sk`.
+2. Edit the host and choose **System SSH agent** as its **Credential**.
+3. Connect, and touch the security key when it blinks.
+
+Both kinds work, `ed25519-sk` and `ecdsa-sk`. This is tested against OpenSSH with a simulated key, not yet with real hardware.
 
 ### Make a new key
 

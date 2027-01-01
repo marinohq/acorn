@@ -46,7 +46,7 @@ use core_domain::{
 };
 use core_sftp::TransferQueue;
 use core_ssh::{
-    ActiveTunnel, AuthMethod, ConnectError, ConnectTarget, HostKeyDecision, JumpHop,
+    ActiveTunnel, AuthMethod, ConnectError, ConnectTarget, HostKeyDecision, JumpHop, KeyProblem,
     KnownHostsFile, PtyRequest, Session, SshConfig, TrustSnapshot, connect_interactive_at,
     fingerprint_sha256_base64,
 };
@@ -1217,6 +1217,21 @@ fn credential_from(input: NewCredentialInputDto) -> Result<Credential, String> {
             let certificate = certificate
                 .map(|c| c.trim().to_owned())
                 .filter(|c| !c.is_empty());
+            // Said now, not when a server is needed.
+            core_ssh::check_private_key(&private_key, passphrase.as_ref()).map_err(
+                |problem| match problem {
+                    KeyProblem::NeedsPassphrase => "This key has a passphrase. Enter it too.",
+                    KeyProblem::WrongPassphrase => "The passphrase doesn't open this key.",
+                    KeyProblem::SecurityKey => {
+                        "This file belongs to a hardware security key. Add the key to the SSH agent \
+                         of this computer, and choose SSH agent here."
+                    }
+                    KeyProblem::Unreadable => {
+                        "This is not a private key Acorn can read. Copy the whole file, from the \
+                         first line with BEGIN to the last with END."
+                    }
+                },
+            )?;
             if let Some(c) = &certificate {
                 core_ssh::check_certificate(c, &private_key, passphrase.as_ref())?;
             }
@@ -2338,6 +2353,26 @@ mod tests {
         assert!(update_credential(&state, (&name, 5), "x".into(), None, None).is_err());
         drop(state);
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_key_that_could_never_sign_in_is_not_saved() {
+        let save = |private_key: &str, passphrase: Option<&str>| {
+            credential_from(NewCredentialInputDto::PrivateKey {
+                label: "k".into(),
+                username: None,
+                private_key: private_key.into(),
+                passphrase: passphrase.map(Into::into),
+                certificate: None,
+            })
+            .err()
+        };
+        let good = core_ssh::generate_ed25519("k").unwrap().private_key;
+        let good = good.expose_secret();
+        assert_eq!(save(good, None), None);
+        let half = &good[..good.len() / 2];
+        assert!(save(half, None).unwrap().contains("whole file"));
+        assert!(save("ssh-ed25519 AAAA", None).is_some(), "a public key");
     }
 
     #[test]

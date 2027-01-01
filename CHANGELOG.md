@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Hardware security keys, such as a YubiKey, sign in through the SSH agent of your computer. [How](docs/vault-and-recovery.md#use-a-hardware-security-key).
 - **Choose…** beside every path opens the window of your system: for a backup, a sync folder, or the file of another app.
 - `acorn-tui connect --address` uses another saved address of a host. A server opened in another terminal now goes to the address you chose in Acorn.
 - Import servers from WindTerm: choose its `user.sessions` file under **Import hosts → From another app**.
@@ -198,6 +199,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- A private key that is damaged, or whose passphrase is missing or wrong, is refused when you add it. Before, only connecting failed.
 - The Linux packages start on Ubuntu 22.04 and Debian 12, as promised. They needed a newer system.
 - **Install on server** works where the login shell is `fish` or `csh`, and sets the SELinux label that servers such as Fedora need.
 - A changed master password was not sent to your sync server until the next sync. It is now sent at once, as it was with a sync folder.
