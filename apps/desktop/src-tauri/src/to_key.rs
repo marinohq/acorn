@@ -289,10 +289,26 @@ mod tests {
     use super::*;
     use crate::import::tests::open_state;
 
-    fn temp_home() -> std::path::PathBuf {
+    /// Gone again after the test, also when it fails.
+    struct TempHome(std::path::PathBuf);
+
+    impl std::ops::Deref for TempHome {
+        type Target = std::path::Path;
+        fn deref(&self) -> &Self::Target {
+            &self.0
+        }
+    }
+
+    impl Drop for TempHome {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_home() -> TempHome {
         let home = std::env::temp_dir().join(format!("acorn-key-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&home).unwrap();
-        home
+        TempHome(home)
     }
 
     /// A host that has its password from its group, and the username from that password.
