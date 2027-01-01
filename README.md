@@ -108,7 +108,7 @@ App shortcuts never steal keys a shell needs. On Linux and Windows they all use 
 |---|---|---|
 | **Windows 10/11** | `Acorn.SSH_<version>_x64-setup.exe` | One installer, per-user (no admin prompt). Downloads WebView2 if it is missing (rare on Windows 10/11). |
 | **macOS 10.15+** | `Acorn.SSH_<version>_universal.dmg` | One app for Apple silicon and Intel. Drag to Applications. |
-| **Linux** | `.AppImage` · `.deb` · `.rpm` | AppImage is portable. Needs WebKitGTK 4.1. |
+| **Linux** | `.AppImage` · `.deb` · `.rpm` | For Intel/AMD and 64-bit ARM. AppImage is portable. Needs WebKitGTK 4.1. |
 | **Android / iOS** | Not yet | See [Mobile](#mobile). |
 
 Unsigned builds trigger SmartScreen on Windows and Gatekeeper on macOS until code signing is set up. See [docs/packaging.md](docs/packaging.md).
