@@ -1810,6 +1810,17 @@ function AppShell({ client }: { client: BackendClient }) {
     [client, refreshVaultData, notify],
   );
 
+  const handlePlaceHost = useCallback(
+    async (h: HostSummary, uplink: string | null, port: string | null) => {
+      try {
+        await client.placeHost?.(h.id, h.revision, uplink, port);
+      } finally {
+        await refreshVaultData().catch(() => {});
+      }
+    },
+    [client, refreshVaultData],
+  );
+
   const handleSaveGroup = useCallback(
     async (input: GroupInput) => {
       const saved = await client.saveGroup?.(input).catch(async (err) => {
@@ -2851,6 +2862,8 @@ function AppShell({ client }: { client: BackendClient }) {
                             client.networkDevices ? () => setFindingDevices(true) : undefined
                           }
                           onQuickConnect={(t) => void quickConnect(t)}
+                          client={client}
+                          onPlace={client.placeHost ? handlePlaceHost : undefined}
                           onLaunchExternal={
                             client.launchExternalTerminal
                               ? (h) => void handleLaunchExternal(h)

@@ -3255,6 +3255,127 @@ h3 {
   padding-top: var(--space-6);
 }
 
+/* ---------- the network (NetworkMap.tsx) ----------
+   Each step to the right is one cable. The lines belong to the rows, so nothing is measured. */
+.net-rows {
+  --net-row: 3.25rem;
+  --net-step: 1.5rem;
+  margin: 0;
+  padding: 0;
+  max-width: 62rem;
+  list-style: none;
+}
+.net-rows > .host {
+  height: var(--net-row);
+  display: flex;
+  align-items: center;
+}
+.net-rows .host-main {
+  flex: 1;
+  min-width: 0;
+  height: calc(var(--net-row) - var(--space-2));
+}
+.net-lead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+}
+.net-line {
+  position: relative;
+  width: var(--net-step);
+  align-self: stretch;
+}
+.net-line.goes-on::before,
+.net-line.is-end::before,
+.net-line.is-end::after {
+  content: "";
+  position: absolute;
+  left: 0.75rem;
+  background: var(--hc-blue);
+}
+.net-line.goes-on::before {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+.net-line.is-end:not(.goes-on)::before {
+  top: 0;
+  height: 50%;
+  width: 2px;
+}
+.net-line.is-end::after {
+  top: calc(50% - 1px);
+  right: 0;
+  height: 2px;
+}
+.net-slot,
+.net-port {
+  flex: none;
+  font-size: var(--text-xs);
+}
+/* Each column is as wide in every row, so that what hangs on one switch lines up. */
+.net-slot {
+  width: 2.5rem;
+}
+.net-cable {
+  height: 2px;
+  background: var(--hc-blue);
+}
+.net-fold {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 1.5rem;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.net-fold:hover:not(:disabled) {
+  background: var(--bg-elevated);
+}
+.net-fold > svg {
+  transition: transform var(--dur) var(--ease);
+}
+.net-fold[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+.net-port {
+  width: 5rem;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+.net > section {
+  margin-top: var(--space-6);
+}
+.net-ask {
+  margin: 0 0 var(--space-3);
+}
+.neighbour {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+@container map (max-width: 34rem) {
+  .net-rows {
+    --net-step: 1rem;
+  }
+  .net-port {
+    width: 4rem;
+    padding: 0 var(--space-1);
+  }
+}
+
 /* ---------- responsive ---------- */
 @media (max-width: 860px) {
   .tree {

@@ -63,11 +63,20 @@ pub struct Host {
     /// Sent to the shell. Servers ignore the names their `AcceptEnv` doesn't list.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// The device it is plugged into, such as a switch: another `Host` item. Only drawn, and
+    /// never part of the way a connection takes; that is `jump_hosts`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uplink: Option<ItemId>,
+    /// The port there, as it is written on the device (`Gi1/0/3`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uplink_port: Option<String>,
 }
 
 const MAX_STARTUP_COMMAND: usize = 1024;
 const MAX_ENV: usize = 32;
 const MAX_ICON: usize = 40;
+/// Longest name of a port in [`Host::uplink_port`].
+pub const MAX_PORT_NAME: usize = 64;
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_false(v: &bool) -> bool {
@@ -99,6 +108,8 @@ impl Host {
             icon: None,
             proxy: None,
             env: BTreeMap::new(),
+            uplink: None,
+            uplink_port: None,
         }
     }
 
@@ -159,6 +170,19 @@ impl Host {
             if c.chars().any(char::is_control) {
                 return Err(ValidationError::InvalidChar {
                     field: "startup command",
+                });
+            }
+        }
+        if let Some(p) = &self.uplink_port {
+            if p.len() > MAX_PORT_NAME {
+                return Err(ValidationError::TooLong {
+                    field: "port on the device",
+                    max: MAX_PORT_NAME,
+                });
+            }
+            if p.is_empty() || p.chars().any(char::is_control) {
+                return Err(ValidationError::InvalidChar {
+                    field: "port on the device",
                 });
             }
         }
@@ -228,6 +252,10 @@ struct HostRaw {
     proxy: Option<Proxy>,
     #[serde(default)]
     env: BTreeMap<String, String>,
+    #[serde(default)]
+    uplink: Option<ItemId>,
+    #[serde(default)]
+    uplink_port: Option<String>,
 }
 
 impl TryFrom<HostRaw> for Host {
@@ -254,6 +282,8 @@ impl TryFrom<HostRaw> for Host {
             icon: r.icon,
             proxy: r.proxy,
             env: r.env,
+            uplink: r.uplink,
+            uplink_port: r.uplink_port,
         };
         h.validate()?;
         Ok(h)
@@ -384,6 +414,19 @@ mod tests {
             serde_json::from_str::<Host>(r#"{"label":"a","hostname":"b"}"#)
                 .is_ok_and(|h| h.icon.is_none())
         );
+    }
+
+    #[test]
+    fn a_place_in_the_network_is_a_device_and_a_port() {
+        let mut h = host();
+        h.uplink = Some(ItemId::new());
+        h.uplink_port = Some("Gi1/0/3".into());
+        let json = serde_json::to_string(&h).unwrap();
+        assert_eq!(serde_json::from_str::<Host>(&json).unwrap(), h);
+        for bad in ["", "a\nb", "\u{1b}[31m", &"a".repeat(65)] {
+            h.uplink_port = Some(bad.into());
+            assert!(h.validate().is_err(), "{bad:?}");
+        }
     }
 
     #[test]
