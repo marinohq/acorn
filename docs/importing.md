@@ -1,12 +1,13 @@
 # Coming from another app
 
-You can bring your servers from OpenSSH, PuTTY, KiTTY, MobaXterm, Termius, Tailscale and NetBird, or from any table. Open **Hosts → Import hosts** in the desktop app.
+You can bring your servers from OpenSSH, PuTTY, KiTTY, MobaXterm, WindTerm, Termius, Tailscale and NetBird, or from any table. Open **Hosts → Import hosts** in the desktop app.
 
 | You come from | Choose | What Acorn reads |
 |---|---|---|
 | OpenSSH | **From ~/.ssh/config** | Your existing configuration |
 | PuTTY, KiTTY | **From another app** | A `.reg` file |
 | MobaXterm | **From another app** | A `.mxtsessions` file |
+| WindTerm | **From another app** | Its `user.sessions` file |
 | Termius, or a spreadsheet | **From another app** | A `.csv` file |
 | Tailscale, NetBird | **From Tailscale or NetBird** | The program on this computer |
 
@@ -48,6 +49,12 @@ For KiTTY, export `HKCU\Software\9bis.com\KiTTY\Sessions` instead. Then choose t
 ## MobaXterm
 
 Export your sessions from MobaXterm to a `.mxtsessions` file, then choose it under **From another app**.
+
+## WindTerm
+
+WindTerm keeps its sessions in `.wind/profiles/default.v10/terminal/user.sessions`, inside the folder where its profiles are. Choose that file under **From another app**. It is only read, never changed.
+
+Shells of the computer itself are left out, and so are sessions that aren't SSH. WindTerm stores sign-in details encrypted for itself, so add usernames and passwords in Acorn.
 
 ## Termius, or any table
 

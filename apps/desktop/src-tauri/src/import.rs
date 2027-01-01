@@ -251,7 +251,8 @@ fn read_key(path: &Path) -> Result<SecretString, &'static str> {
 
 /// Bigger than any list of servers.
 const MAX_LIST_BYTES: u64 = 8 * 1024 * 1024;
-const LIST_KINDS: [&str; 3] = ["reg", "mxtsessions", "csv"];
+/// WindTerm calls its file `user.sessions`.
+const LIST_KINDS: [&str; 4] = ["reg", "mxtsessions", "sessions", "csv"];
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -308,7 +309,7 @@ fn read_list(path: &str) -> Result<OtherApp, String> {
         _ => PathBuf::from(path.trim()),
     };
     if !is_list(&path) {
-        return Err("choose a .reg, .mxtsessions or .csv file".to_owned());
+        return Err("choose a .reg, .mxtsessions, .sessions or .csv file".to_owned());
     }
     let meta = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !meta.is_file() || meta.len() > MAX_LIST_BYTES {

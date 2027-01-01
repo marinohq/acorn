@@ -2084,7 +2084,7 @@ function AppShell({ client }: { client: BackendClient }) {
               group: "Commands" as const,
               label: "Import from another app",
               icon: <FileDown size={16} />,
-              keywords: "putty kitty mobaxterm termius csv sessions",
+              keywords: "putty kitty mobaxterm windterm termius csv sessions",
               run: () => setImportingOther(true),
             },
           ]

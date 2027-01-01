@@ -1,5 +1,5 @@
-//! Servers saved by other SSH apps: PuTTY and KiTTY (`.reg`), MobaXterm (`.mxtsessions`), and
-//! any table with headers (`.csv`, which Termius and most password managers write).
+//! Servers saved by other SSH apps: PuTTY and KiTTY (`.reg`), MobaXterm (`.mxtsessions`),
+//! WindTerm (`user.sessions`), and any table with headers (`.csv`, which Termius and most password managers write).
 //!
 //! Only names, addresses, ports, users and folders are read. Passwords and keys in such a file
 //! are counted and left alone.
@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use core_domain::{Host, Hostname, Label, Port, Tag, Username};
+use serde::Deserialize;
 
 /// Far more servers than anyone exports, and a stop for a file that isn't what it claims.
 const MAX_HOSTS: usize = 10_000;
@@ -103,8 +104,11 @@ pub fn read_other_app(text: &str) -> Result<OtherApp, String> {
     {
         return Ok(mobaxterm(text));
     }
+    if let Some(found) = windterm(text) {
+        return Ok(found);
+    }
     csv(text).ok_or_else(|| {
-        "this file isn't from PuTTY or MobaXterm, and isn't a table with a host column".to_owned()
+        "this file isn't from PuTTY, MobaXterm or WindTerm, and isn't a table with a host column".to_owned()
     })
 }
 
@@ -231,6 +235,59 @@ fn mobaxterm(text: &str) -> OtherApp {
         });
     }
     found
+}
+
+#[derive(Deserialize)]
+struct WindTerm {
+    #[serde(rename = "session.protocol")]
+    protocol: String,
+    #[serde(rename = "session.target")]
+    target: String,
+    #[serde(default, rename = "session.label")]
+    label: String,
+    #[serde(default, rename = "session.group")]
+    group: String,
+    #[serde(default, rename = "session.port")]
+    port: Option<u32>,
+    /// What it signs in with, encrypted for WindTerm.
+    #[serde(default, rename = "session.autoLogin")]
+    auto_login: String,
+}
+
+/// A list of sessions as JSON. The shells of the computer itself are in it too.
+fn windterm(text: &str) -> Option<OtherApp> {
+    let sessions: Vec<WindTerm> = serde_json::from_str(text).ok()?;
+    if sessions.is_empty() {
+        return None;
+    }
+    let mut found = OtherApp::new("WindTerm");
+    for s in sessions {
+        match s.protocol.as_str() {
+            "SSH" => {}
+            "Shell" => continue,
+            other => {
+                let name = if s.label.is_empty() {
+                    &s.target
+                } else {
+                    &s.label
+                };
+                found.skipped.push(format!("{name}: uses {other}, not SSH"));
+                continue;
+            }
+        }
+        if !s.auto_login.is_empty() {
+            found.secrets_ignored += 1;
+        }
+        found.add(Entry {
+            name: s.label,
+            address: s.target,
+            port: s.port.map(|p| p.to_string()).unwrap_or_default(),
+            user: String::new(),
+            folder: s.group.replace('>', "/"),
+            tags: Vec::new(),
+        });
+    }
+    Some(found)
 }
 
 fn csv(text: &str) -> Option<OtherApp> {
@@ -372,6 +429,48 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn windterm_sessions_become_hosts_and_local_shells_are_left_out() {
+        let found = read_other_app(
+            r#"[
+              {"session.label": "web 1", "session.group": "Work>Web", "session.port": 2222,
+               "session.protocol": "SSH", "session.target": "deploy@web1.example.com",
+               "session.autoLogin": "bm90IHJlYWw=", "session.uuid": "a"},
+              {"session.label": "", "session.port": 22, "session.protocol": "SSH",
+               "session.target": "192.0.2.7", "session.autoLogin": ""},
+              {"session.label": "switch", "session.protocol": "Telnet",
+               "session.target": "192.0.2.8", "session.port": 23},
+              {"session.label": "bash", "session.protocol": "Shell",
+               "session.target": "/bin/bash"}
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!((found.source, found.hosts.len()), ("WindTerm", 2));
+        let web = &found.hosts[0];
+        assert_eq!(web.label.as_str(), "web 1");
+        assert_eq!(web.hostname.as_str(), "web1.example.com");
+        assert_eq!(web.port.get(), 2222);
+        assert_eq!(web.username.as_ref().unwrap().as_str(), "deploy");
+        let tags: Vec<_> = web.tags.iter().map(|t| t.as_str()).collect();
+        assert_eq!(tags, ["web", "work"]);
+        assert_eq!(found.hosts[1].label.as_str(), "192.0.2.7");
+        assert_eq!(found.skipped, ["switch: uses Telnet, not SSH"]);
+        assert_eq!(found.secrets_ignored, 1);
+    }
+
+    #[test]
+    fn json_from_elsewhere_is_no_windterm_file() {
+        for text in [
+            "[]",
+            "[1, 2]",
+            r#"[{"a": 1}]"#,
+            r#"{"session.target": "x"}"#,
+            "[{",
+        ] {
+            assert!(read_other_app(text).is_err(), "{text}");
+        }
     }
 
     #[test]
