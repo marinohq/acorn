@@ -9,6 +9,8 @@ Thanks for helping. Acorn is free for everyone, with no paid tiers, and contribu
 - **Code of conduct:** see [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - **AI coding agents** follow [AGENTS.md](AGENTS.md). Humans should read it too: it is the short version of every rule below.
 
+New to the code? [How Acorn is built](docs/architecture.md) shows the parts in pictures.
+
 ## Setup
 
 You need podman (default) or docker. Everything else runs in the dev container.
