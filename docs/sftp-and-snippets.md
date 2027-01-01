@@ -8,7 +8,7 @@ The Files page shows this computer on the left and a connected server on the rig
 
 1. Connect to a host, then open **Files**.
 2. Drag files or folders from one side to the other, or select them and click **Upload** or **Download**. A double-click on a file copies it too. Folders are copied whole; symbolic links inside them are skipped.
-3. Follow the speed and the time left at the bottom of the page, or cancel a transfer there.
+3. Follow the speed and the time left at the bottom of the page, or cancel a transfer there. A cancelled or broken transfer starts from the beginning the next time.
 
 Acorn asks before it replaces anything.
 

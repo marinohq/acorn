@@ -374,7 +374,7 @@ async fn an_agent_full_of_wrong_keys_still_reaches_the_password_prompt() {
 fn passphrase_protected_keys_are_told_apart_from_garbage() {
     let dir = std::env::temp_dir().join(format!("acorn-keycheck-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let check = |name: &str, pass: &str| {
+    let check = |name: &str, pass: &str, given: Option<&str>| {
         let path = dir.join(name);
         let ok = std::process::Command::new("ssh-keygen")
             .args(["-q", "-t", "ed25519", "-N", pass, "-f"])
@@ -382,14 +382,20 @@ fn passphrase_protected_keys_are_told_apart_from_garbage() {
             .status()
             .unwrap();
         assert!(ok.success());
-        core_ssh::check_private_key(&SecretString::from(std::fs::read_to_string(path).unwrap()))
+        let pem = SecretString::from(std::fs::read_to_string(path).unwrap());
+        core_ssh::check_private_key(&pem, given.map(SecretString::from).as_ref())
     };
-    let (plain, locked) = (check("plain", ""), check("locked", "a passphrase"));
+    let plain = check("plain", "", None);
+    let locked = check("locked", "a passphrase", None);
+    let opened = check("opened", "a passphrase", Some("a passphrase"));
+    let wrong = check("wrong", "a passphrase", Some("another one"));
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(plain, Ok(()));
     assert_eq!(locked, Err(core_ssh::KeyProblem::NeedsPassphrase));
+    assert_eq!(opened, Ok(()));
+    assert_eq!(wrong, Err(core_ssh::KeyProblem::WrongPassphrase));
     assert_eq!(
-        core_ssh::check_private_key(&SecretString::from("nope")),
+        core_ssh::check_private_key(&SecretString::from("nope"), None),
         Err(core_ssh::KeyProblem::Unreadable)
     );
 }

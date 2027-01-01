@@ -242,9 +242,10 @@ fn read_key(path: &Path) -> Result<SecretString, &'static str> {
     let key = std::fs::read_to_string(path)
         .map(SecretString::from)
         .map_err(|_| "could not be read")?;
-    check_private_key(&key).map_err(|problem| match problem {
+    check_private_key(&key, None).map_err(|problem| match problem {
         KeyProblem::NeedsPassphrase => "has a passphrase; add it in Keychain",
-        KeyProblem::Unreadable => "is not a supported private key",
+        KeyProblem::SecurityKey => "belongs to a hardware security key; sign in with the SSH agent",
+        KeyProblem::WrongPassphrase | KeyProblem::Unreadable => "is not a supported private key",
     })?;
     Ok(key)
 }

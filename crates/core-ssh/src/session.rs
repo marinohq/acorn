@@ -1437,6 +1437,10 @@ async fn keyboard_interactive(
 pub enum KeyProblem {
     /// The key is protected by a passphrase that was not given.
     NeedsPassphrase,
+    /// The given passphrase doesn't open the key.
+    WrongPassphrase,
+    /// The file of a hardware security key, which only points to the key inside the hardware.
+    SecurityKey,
     /// Not a private key in a supported format.
     Unreadable,
 }
@@ -1463,15 +1467,33 @@ pub fn check_certificate(
     Ok(())
 }
 
-/// Check that a private key can be used without a passphrase.
+/// Check that a private key can be used with this passphrase, or without one.
 ///
 /// # Errors
 /// Returns the [`KeyProblem`]; never any key material.
-pub fn check_private_key(pem: &SecretString) -> Result<(), KeyProblem> {
-    match decode_secret_key(pem.expose_secret(), None) {
-        Ok(_) => Ok(()),
-        Err(russh::keys::Error::KeyIsEncrypted) => Err(KeyProblem::NeedsPassphrase),
-        Err(_) => Err(KeyProblem::Unreadable),
+pub fn check_private_key(
+    pem: &SecretString,
+    passphrase: Option<&SecretString>,
+) -> Result<(), KeyProblem> {
+    // Its kind can be read without the passphrase.
+    if PrivateKey::from_openssh(pem.expose_secret().trim()).is_ok_and(|key| {
+        matches!(
+            key.algorithm(),
+            Algorithm::SkEd25519 | Algorithm::SkEcdsaSha2NistP256
+        )
+    }) {
+        return Err(KeyProblem::SecurityKey);
+    }
+    let open = |with: Option<&SecretString>| {
+        decode_secret_key(pem.expose_secret(), with.map(ExposeSecret::expose_secret))
+    };
+    match (open(passphrase), passphrase) {
+        (Ok(_), _) => Ok(()),
+        (Err(russh::keys::Error::KeyIsEncrypted), _) => Err(KeyProblem::NeedsPassphrase),
+        (Err(_), Some(_)) if matches!(open(None), Err(russh::keys::Error::KeyIsEncrypted)) => {
+            Err(KeyProblem::WrongPassphrase)
+        }
+        (Err(_), _) => Err(KeyProblem::Unreadable),
     }
 }
 
