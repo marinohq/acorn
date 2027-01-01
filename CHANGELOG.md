@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- If Acorn crashes, it keeps a short note on your computer: version, system, and the place in its code. Nothing is sent. Read, copy or delete it in **Appearance → About**. `acorn-tui` now also leaves the terminal usable after a crash.
 - A right click opens a menu: on a server, a session, or in the terminal (Copy, Paste, Find, Select all, Split). Programs that use the mouse, such as `htop`, still get the click; hold `Shift` for the menu. `Shift+F10` works too.
 - **Open all** beside a group connects to every server in it. Acorn asks first for production and for more than eight.
 - After a server didn't answer, **Try** connects to one of its other addresses.

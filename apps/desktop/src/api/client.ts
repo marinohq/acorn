@@ -101,6 +101,9 @@ export interface BackendClient {
   /** Servers in the copied text. `null`: here only the page can read the clipboard. */
   messageRead?(text?: string): Promise<FoundServer[] | null>;
   messageTake?(chosen: TakenServer[], clearClipboard: boolean): Promise<number>;
+  /** What is left of the last crash, or null. It stays on this computer. */
+  crashNote?(): Promise<string | null>;
+  crashNoteForget?(): Promise<void>;
   /** Whether this is still the message, for where only the page can clear the clipboard. */
   messageCopied?(text: string): Promise<boolean>;
   messageForget?(): Promise<void>;
@@ -410,6 +413,12 @@ class TauriBackendClient implements BackendClient {
     return invoke("vault_window", { name });
   }
 
+  crashNote(): Promise<string | null> {
+    return invoke("crash_note");
+  }
+  crashNoteForget(): Promise<void> {
+    return invoke("crash_note_forget");
+  }
   messageCopied(text: string): Promise<boolean> {
     return invoke("message_copied", { text });
   }
