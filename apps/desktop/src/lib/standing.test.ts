@@ -17,7 +17,7 @@ describe("how a session stands", () => {
         "closed",
       ).text,
     ).toBe("Connection lost, trying again");
-    expect(standingOf(tab("a"), "attention")).toEqual({ is: "needs", text: "Rang for you" });
+    expect(standingOf(tab("a"), "attention")).toEqual({ is: "needs", text: "Terminal bell" });
     expect(
       standingOf(tab("a"), "attention", { last: { ms: 12_000, exitCode: 2 }, unseen: true }),
     ).toEqual({ is: "needs", text: "Command failed after 12 s (exit code 2)" });
@@ -122,6 +122,14 @@ describe("the commands of all sessions", () => {
     expect(now()).toMatchObject({ last: BAD, unseen: true });
     c.done("a", { ms: 100, exitCode: 0 }, true);
     expect(now()).toBeUndefined();
+  });
+
+  it("leaves no timer behind when the app goes", () => {
+    const { c } = setup();
+    c.started("a");
+    c.done("b", BAD, false);
+    c.stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("draws a flood of marks a few times a second, not once each", () => {

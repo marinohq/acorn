@@ -27,6 +27,8 @@ export class ShellMarks implements IDisposable {
     private readonly onChange: (exitCode: number | undefined) => void = () => {},
     private readonly onDone: (done: CommandDone) => void = () => {},
     private readonly onStart: () => void = () => {},
+    /** A prompt came although the command before it never said that it ended. */
+    private readonly onLeft: () => void = () => {},
   ) {
     this.sub = term.parser.registerOscHandler(133, (data) => {
       this.mark(data);
@@ -48,6 +50,8 @@ export class ShellMarks implements IDisposable {
         last.prompt.dispose();
         this.commands.pop();
       }
+      // A prompt without an end before it: the shell was left, or the mark was lost.
+      if (last?.output && !last.end) this.onLeft();
       this.commands.push({ prompt: this.term.registerMarker(0) });
       while (this.commands.length > MAX_COMMANDS) {
         const old = this.commands.shift();

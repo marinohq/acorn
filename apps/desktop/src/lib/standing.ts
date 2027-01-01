@@ -33,7 +33,7 @@ export function standingOf(
   const last = ran?.last && commandText(ran.last);
   if (ran?.unseen && ran.last && last)
     return { is: failed(ran.last) ? "needs" : "done", text: last };
-  if (activity === "attention") return { is: "needs", text: "Rang for you" };
+  if (activity === "attention") return { is: "needs", text: "Terminal bell" };
   // No clock that counts: it would draw the list again every second.
   if (ran?.since) return { is: "running", text: `Running since ${clock(ran.since)}` };
   return { is: "quiet", text: last ?? "Connected" };
@@ -166,6 +166,13 @@ export class Commands {
   keep(ids: ReadonlySet<string>) {
     for (const id of this.starting.keys()) if (!ids.has(id)) this.stopWaiting(id);
     for (const id of this.ran.keys()) if (!ids.has(id)) this.change(id, null);
+  }
+
+  /** The app is going. Nothing may still be waiting after it. */
+  stop() {
+    for (const id of this.starting.keys()) this.stopWaiting(id);
+    clearTimeout(this.telling);
+    this.telling = undefined;
   }
 
   /** A failure stays until somebody has looked, whatever the shell does after it. */

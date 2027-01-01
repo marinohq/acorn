@@ -98,7 +98,13 @@ import { findGraphicsChip } from "./lib/graphics";
 import { completeHosts } from "./lib/groups";
 import { formatAgo } from "./lib/hostColor";
 import { FILES_WIDTH, type Layout, tabsOnTop } from "./lib/layout";
-import { legibleTheme, lightnessLimit } from "./lib/legible";
+import {
+  LINE_NAMES,
+  legibleAccent,
+  legibleLines,
+  legibleTheme,
+  lightnessLimit,
+} from "./lib/legible";
 import { modalHasFocus } from "./lib/modal";
 import {
   ACORN,
@@ -226,6 +232,7 @@ import {
   type HostInput,
   type HostKeyIssue,
   type HostSummary,
+  hexToRgb,
   type ImportReport,
   type NewCredentialInput,
   rgbToHex,
@@ -577,7 +584,13 @@ function AppShell({ client }: { client: BackendClient }) {
     root.setAttribute("data-theme", settings.theme);
     root.setAttribute("data-motion", settings.animationLevel ?? "full");
     const ui = settings.uiTheme;
-    const colours = ui && legibleTheme(ui);
+    const dark = settings.theme === "dark";
+    const colours = ui && legibleTheme(ui, dark);
+    const lines = ui && legibleLines(ui);
+    for (const name of LINE_NAMES) {
+      if (lines) root.style.setProperty(`--hc-${name}`, rgbToHex(lines[name]));
+      else root.style.removeProperty(`--hc-${name}`);
+    }
     if (ui && colours) {
       const map: Record<(typeof UI_THEME_VARS)[number], string> = {
         "--bg-canvas": rgbToHex(ui.background),
@@ -594,15 +607,17 @@ function AppShell({ client }: { client: BackendClient }) {
         "--warn": rgbToHex(colours.warn),
         "--info": rgbToHex(colours.info),
         "--violet": rgbToHex(colours.violet),
-        "--own-limit": lightnessLimit(ui).toFixed(3),
+        "--own-limit": lightnessLimit(ui, dark).toFixed(3),
       };
       for (const k of UI_THEME_VARS) root.style.setProperty(k, map[k]);
     } else {
       for (const k of UI_THEME_VARS) root.style.removeProperty(k);
     }
     const style = settings.style ?? DEFAULT_STYLE;
-    const accent = style.accent ?? (colours ? rgbToHex(colours.accent) : null);
-    if (style.accent) root.style.setProperty("--accent", style.accent);
+    const own = style.accent && hexToRgb(style.accent);
+    const picked = own ? rgbToHex(legibleAccent(own, ui ?? null, dark)) : style.accent;
+    const accent = picked ?? (colours ? rgbToHex(colours.accent) : null);
+    if (picked) root.style.setProperty("--accent", picked);
     if (accent) root.style.setProperty("--on-accent", readableOn(accent));
     else root.style.removeProperty("--on-accent");
     root.style.setProperty("--radius", `${style.radius}px`);
@@ -1401,6 +1416,8 @@ function AppShell({ client }: { client: BackendClient }) {
       setView("terminal");
       setPanes((p) => showIn(p, focusedId, id));
       setFocusedId(id);
+      // Nothing changes for the terminal then, so it wouldn't take the focus by itself.
+      if (viewRef.current === "terminal" && id === focusedId) backToTyping();
     },
     [focusedId],
   );
@@ -1780,11 +1797,18 @@ function AppShell({ client }: { client: BackendClient }) {
   );
 
   const handleCommandStart = useCallback((id: string) => running.started(id), [running]);
+  const handleCommandLeft = useCallback((id: string) => running.ended(id), [running]);
   useEffect(() => running.keep(new Set(tabs.map((t) => t.id))), [running, tabs]);
-  useEffect(() => () => running.keep(new Set()), [running]);
+  useEffect(() => () => running.stop(), [running]);
   useEffect(() => {
     const look = () => {
-      if (view === "terminal" && document.hasFocus()) for (const id of visibleIds) running.seen(id);
+      if (view !== "terminal" || !document.hasFocus()) return;
+      let rang = false;
+      for (const id of visibleIds) {
+        running.seen(id);
+        rang = bellRef.current.delete(id) || rang;
+      }
+      if (rang) recomputeActivityRef.current();
     };
     look();
     window.addEventListener("focus", look);
@@ -2815,7 +2839,7 @@ function AppShell({ client }: { client: BackendClient }) {
       focusedId={focusedId}
       inTerminalView={onTerminal}
       activity={activity}
-      tools={headerOnTerminal ? undefined : paneTools}
+      tools={layout.way || headerOnTerminal ? undefined : paneTools}
       onSelect={selectTab}
       onClose={closeTab}
       onReorder={(ids) =>
@@ -3054,6 +3078,7 @@ function AppShell({ client }: { client: BackendClient }) {
                               onTitle={handleTitle}
                               onCommandDone={handleCommandDone}
                               onCommandStart={handleCommandStart}
+                              onCommandLeft={handleCommandLeft}
                               onFolder={handleFolder}
                               onPutFile={client.putFile ? putFile : undefined}
                               onNotify={notify}

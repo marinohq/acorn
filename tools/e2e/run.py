@@ -1376,7 +1376,7 @@ class Journeys:
         a.find("//aside[starts-with(@aria-label, 'Files on')]//section[@aria-label='Server']")
         a.nav("Appearance")
         a.click("//button[@role='tab'][normalize-space()='Interface']")
-        for choice in ("Tabs on top", "On their own page", "A prompt with every server"):
+        for choice in ("Tabs on top", "On their own page", "Prompt"):
             a.click(button(choice))
         alive("switches")
         a.nav("Appearance")

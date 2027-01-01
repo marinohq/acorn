@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RgbColor, UiTheme } from "../types";
-import { contrast, legibleTheme, lightnessLimit } from "./legible";
+import { contrast, legibleAccent, legibleLines, legibleTheme, lightnessLimit } from "./legible";
 
 const c = (r: number, g: number, b: number): RgbColor => ({ r, g, b });
 const theme = (more: Partial<UiTheme>): UiTheme => ({
@@ -83,5 +83,24 @@ describe("colours that can be read", () => {
         theme({ is_dark: true, background: black, surface: black, surface_elevated: black }),
       ),
     ).toBe(0.72);
+  });
+
+  it("moves an accent somebody picked, on our own themes too", () => {
+    const pale = c(240, 208, 96);
+    const white = c(255, 255, 255);
+    expect(contrast(pale, white)).toBeLessThan(2);
+    expect(contrast(legibleAccent(pale, null, false), white)).toBeGreaterThanOrEqual(4.5);
+    expect(legibleAccent(pale, null, true)).toEqual(pale);
+  });
+
+  it("keeps the lines of a map visible on any ground", () => {
+    const t = theme({ background: c(221, 165, 138), surface: c(240, 205, 186) });
+    for (const line of Object.values(legibleLines(t)))
+      expect(worst(t, line)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("goes by the mode of the page when a look says something else about its colours", () => {
+    const t = theme({ is_dark: true });
+    expect(lightnessLimit(t, false)).toBeLessThanOrEqual(0.48);
   });
 });

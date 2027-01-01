@@ -239,4 +239,12 @@ describe("Watch", () => {
     await user.keyboard("{Delete}");
     await waitFor(() => expect(screen.queryByRole("tablist", { name: "Quiet" })).toBeNull());
   });
+
+  it("gives the keyboard back when the session in front is chosen again", async () => {
+    const { user } = await open(preset("watch"));
+    await user.click(await screen.findByRole("button", { name: "Connect to web" }));
+    const row = within(await screen.findByRole("tablist", { name: "Quiet" })).getByRole("tab");
+    await user.click(row);
+    expect(row).not.toHaveFocus();
+  });
 });
