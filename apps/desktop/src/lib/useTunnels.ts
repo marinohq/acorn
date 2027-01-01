@@ -26,16 +26,18 @@ export function useTunnels({
 }: TunnelOptions) {
   const [tunnels, setTunnels] = useState<TunnelSummary[]>([]);
   const [active, setActive] = useState<ActiveTunnel[]>([]);
+  const [failed, setFailed] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       if (client.listTunnels) setTunnels(await client.listTunnels());
+      setFailed(null);
       if (client.activeTunnels) setActive(await client.activeTunnels());
     } catch (err) {
-      notify(errorText(err), "error");
+      setFailed(errorText(err));
     }
-  }, [client, notify]);
+  }, [client]);
 
   // Connecting for a tunnel can replace the page that started it, so every page hears of it.
   useEffect(() => {
@@ -91,5 +93,5 @@ export function useTunnels({
   }
 
   const runOf = (t: TunnelSummary) => active.find((a) => a.tunnelId === t.id);
-  return { tunnels, runOf, busyId, load, start, stop };
+  return { tunnels, failed, runOf, busyId, load, start, stop };
 }

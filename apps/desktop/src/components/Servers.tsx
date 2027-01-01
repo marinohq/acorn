@@ -111,6 +111,7 @@ export function PanelHandle({
 
 export function ServerTree({
   hosts,
+  unread,
   groups,
   tabs,
   activity,
@@ -131,6 +132,8 @@ export function ServerTree({
   onPalette,
 }: {
   hosts: readonly HostSummary[];
+  /** The vault hasn't been read, so that there are none says nothing. */
+  unread?: boolean;
   groups: readonly GroupSummary[];
   tabs: SessionTabState[];
   activity: ReadonlyMap<string, SessionActivity>;
@@ -320,7 +323,9 @@ export function ServerTree({
             <p className="tree-none">
               {hosts.length > 0
                 ? `No server matches “${query}”.`
-                : "Your servers will be listed here."}
+                : unread
+                  ? ""
+                  : "Your servers will be listed here."}
             </p>
           )}
         </InTurn>

@@ -148,6 +148,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - One name for each thing: **No group**, **Direct** on the map, and **From Tailscale or NetBird** for importing devices.
 - The health check's findings open the host they are about, and say in plain words what is wrong and where to change it.
 - On the network map, devices without a place show the button that gives them one, and long port names keep their end.
+- If your hosts, snippets, tunnels or credentials can't be read, Acorn says so and offers to try again. Before, it looked as if you had none.
+- Settings found with **Search all** open at the right place, with the keyboard on them. `edit nas` and `files nas` work there too, and more words find something, such as "tunnel" and "theme".
+- **Open a terminal to run this** brings you back to the snippet once you are connected.
+- File names are readable in a small window, and hosts show their full address when you point at them.
+- Fields have a visible outline, and example text in them is easier to read.
+- New tunnel: plain words for the three types and the fields, and the details show an option that `ssh` accepts.
+- **Cancel** and **Save** stay in sight when you add a credential in a small window.
 - On a computer with one or two processor cores, a sync or an unlock no longer holds up typing. A sync folder on a drive that stopped answering no longer freezes the open sessions.
 - The window's content could slide up and leave an empty strip at the bottom, for example when moving through a long page.
 - A click on **Terminals** while a terminal is open no longer takes the keyboard away from it.

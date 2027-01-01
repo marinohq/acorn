@@ -29,3 +29,36 @@ it.each([
     ])
       expect(ratio(token(text), token(back)), `${text} on ${back}`).toBeGreaterThanOrEqual(4.5);
 });
+
+/** `a` over `b`, with so much of `a`. */
+const mix = (a: string, b: string, part: number) =>
+  `#${[1, 3, 5]
+    .map((i) => {
+      const [x, y] = [a, b].map((c) => Number.parseInt(c.slice(i, i + 2), 16)) as [number, number];
+      return Math.round(x * part + y * (1 - part))
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`;
+
+// Regression: nobody could see where a field began, and its example text was too pale in light.
+it("fields can be seen, and their example text read", () => {
+  const light = css.slice(css.indexOf('[data-theme="light"] {'));
+  const dark = css.slice(0, css.indexOf('[data-theme="light"] {'));
+  const borders = [
+    ...css.matchAll(/--field-border: color-mix\(in srgb, var\(--text-primary\) (\d+)%/g),
+  ];
+  const faded = /::placeholder \{\s*color: color-mix\(in srgb, var\(--text-muted\) (\d+)%/.exec(
+    css,
+  );
+  expect(borders).toHaveLength(2);
+  [dark, light].forEach((block, i) => {
+    const token = (name: string) => new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(block)?.[1] ?? "";
+    for (const back of ["bg-canvas", "bg-surface", "bg-elevated"].map(token)) {
+      const border = mix(token("text-primary"), back, Number(borders[i]?.[1]) / 100);
+      expect(ratio(border, back)).toBeGreaterThanOrEqual(3);
+      const example = mix(token("text-muted"), back, Number(faded?.[1]) / 100);
+      expect(ratio(example, back)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

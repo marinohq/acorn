@@ -19,6 +19,7 @@ import {
   errorText,
   Facts,
   Found,
+  NotRead,
   PickRow,
   SEARCH_FROM,
   SearchField,
@@ -27,6 +28,9 @@ import {
 } from "./ui";
 
 interface Props {
+  /** Set while the vault hasn't been read, with the reason if that failed. */
+  unread?: { error: string | null } | null;
+  onReadAgain?: () => void;
   client: BackendClient;
   credentials: CredentialSummary[];
   onCreateCredential: (input: NewCredentialInput) => Promise<CredentialSummary>;
@@ -49,6 +53,8 @@ const NO_HOSTS: HostSummary[] = [];
 const addressOf = (k: KnownHostSummary) => `${k.pattern}${k.port !== 22 ? `:${k.port}` : ""}`;
 
 export function KeychainView({
+  unread,
+  onReadAgain,
   client,
   credentials,
   onCreateCredential,
@@ -140,7 +146,9 @@ export function KeychainView({
             <h2 id="cred-title" className="group-title">
               Credentials <span className="group-count">{credentials.length}</span>
             </h2>
-            {credentials.length === 0 ? (
+            {credentials.length === 0 && unread ? (
+              <NotRead what="credentials" error={unread.error} onRetry={() => onReadAgain?.()} />
+            ) : credentials.length === 0 ? (
               <p className="muted">
                 No credentials yet. Hosts without one use your system SSH agent.
               </p>

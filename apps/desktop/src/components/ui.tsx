@@ -317,6 +317,38 @@ export function EmptyState({
   );
 }
 
+/** In place of a list that is still being read, or couldn't be: never the page for an empty one. */
+export function NotRead({
+  what,
+  error,
+  onRetry,
+}: {
+  what: string;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  if (error === null)
+    return (
+      <div className="empty not-read" role="status">
+        <Spinner size={20} />
+        <span className="sr-only">Reading your {what}</span>
+      </div>
+    );
+  return (
+    <div role="alert" className="not-read">
+      <EmptyState
+        title={`Couldn't read your ${what}`}
+        body={error}
+        actions={
+          <button type="button" className="btn" onClick={onRetry}>
+            Try again
+          </button>
+        }
+      />
+    </div>
+  );
+}
+
 interface SegmentedProps<T extends string> {
   label: string;
   value: T;

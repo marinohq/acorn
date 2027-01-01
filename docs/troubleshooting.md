@@ -97,7 +97,7 @@ Nothing on this computer is lost while Acorn waits for you. More in [Sync](sync-
 
 ## Tunnels
 
-- **The tunnel doesn't start:** another program may use the port on this computer. Make a new tunnel with another **Bind port**.
+- **The tunnel doesn't start:** another program may use the port on this computer. Make a new tunnel with another **Port here**.
 - **It starts, but nothing answers:** the target is seen from the server, not from you. `127.0.0.1` there means the server itself.
 
 ## Slow computers

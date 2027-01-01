@@ -24,9 +24,9 @@ Open **Port forwarding** and choose **New tunnel**. There are three types:
 
 | Type | What it does | Use it for |
 |---|---|---|
-| **Local -L** | A port on this computer leads to the server's side | A database or web page only the server can reach |
-| **Remote -R** | A port on the server leads to this computer | Showing something that runs here to the server |
-| **SOCKS -D** | A SOCKS5 proxy on this computer sends everything through the server | Browsing as if you sat at the server |
+| **Server to here** (`ssh -L`) | A port on this computer leads to the server's side | A database or web page only the server can reach |
+| **Here to server** (`ssh -R`) | A port on the server leads to this computer | Showing something that runs here to the server |
+| **SOCKS proxy** (`ssh -D`) | A SOCKS5 proxy on this computer sends everything through the server | Browsing as if you sat at the server |
 
 **Start** and **Stop** are on each tunnel, with its open connections and traffic. If its host isn't connected, **Connect and start** does both. With **Start when the host connects**, a tunnel starts by itself, also after a reconnect. All tunnels stop when the vault locks.
 
@@ -38,11 +38,11 @@ The database `db.internal.example.com` can only be reached from `bastion.example
 
 | Field | Value |
 |---|---|
-| Tunnel type | Local -L |
+| Tunnel type | Server to here |
 | Tunnel label | `Orders database` |
 | Through host | `bastion` |
-| Bind address, Bind port | `127.0.0.1`, `5432` |
-| Target host (seen from server), Target port | `db.internal.example.com`, `5432` |
+| Address here, Port here | `127.0.0.1`, `5432` |
+| Goes to (seen from the server), Its port | `db.internal.example.com`, `5432` |
 
 Start it, then connect on your own computer:
 
@@ -50,7 +50,7 @@ Start it, then connect on your own computer:
 psql -h 127.0.0.1 -p 5432 -U orders
 ```
 
-If a database already runs on your computer, port 5432 is taken. Use another **Bind port**, such as `15432`, and the same number in the command.
+If a database already runs on your computer, port 5432 is taken. Use another **Port here**, such as `15432`, and the same number in the command.
 
 The target is seen from the server. If the database runs on the bastion itself, the target host is `127.0.0.1`.
 
@@ -58,7 +58,7 @@ The target is seen from the server. If the database runs on the bastion itself, 
 
 You want to open web pages that only exist in the network of `office`.
 
-1. Make a tunnel of the type **SOCKS -D** through `office`, with the bind address `127.0.0.1` and the port `1080`.
+1. Make a tunnel of the type **SOCKS proxy** through `office`, with `127.0.0.1` as **Address here** and `1080` as **Port here**.
 2. Start it and try it:
 
    ```sh
@@ -71,7 +71,7 @@ Only programs that you set to use the proxy go through it.
 
 ### Example: show your work to a server
 
-A web app runs on your computer on port 3000, and `staging` should reach it. Make a tunnel of the type **Remote -R** through `staging`: listen on the server address `127.0.0.1`, port `8080`, and forward to `127.0.0.1`, port `3000`. Then on the server:
+A web app runs on your computer on port 3000, and `staging` should reach it. Make a tunnel of the type **Here to server** through `staging`: **Address on the server** `127.0.0.1`, port `8080`, and **Goes to** `127.0.0.1`, port `3000`. Then on the server:
 
 ```sh
 curl http://127.0.0.1:8080

@@ -52,7 +52,11 @@ export function TerminalPanel({ client, settings: s, onUpdate, notify }: Props) 
     <div className="settings-split">
       <div className="set-column">
         <SettingGroup title="Text">
-          <SettingRow label="Font" note="Nerd Fonts add the symbols that prompts use.">
+          <SettingRow
+            id="set-font"
+            label="Font"
+            note="Nerd Fonts add the symbols that prompts use."
+          >
             <FontSelect
               label="Font"
               kind="mono"
@@ -184,6 +188,7 @@ export function TerminalPanel({ client, settings: s, onUpdate, notify }: Props) 
             onChange={set("gpuDrawing")}
           />
           <SwitchRow
+            id="set-pictures"
             label="Pictures in the terminal"
             note="For programs such as chafa, yazi or img2sixel. A server can then make this computer draw pictures, so it is off at first."
             checked={s.pictures === true}
