@@ -9,6 +9,7 @@
 //! computer that lost its connection while writing may have left items without saying so.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use core_domain::{VaultId, VaultInfo};
 use core_sftp::{EntryKind, RemoteEntry, SftpClient, SftpError};
@@ -338,31 +339,27 @@ async fn fetch(
         .iter()
         .map(|(name, entry)| (name.clone(), entry.clone()))
         .collect();
+    // What came counts, whatever the server says and whether or not it is of use.
+    let total = &AtomicU64::new(0);
     let mut reading = stream::iter(files)
         .map(|(name, entry)| async move {
-            // What was read counts, whatever the server says and whether or not it is of use.
-            let (bytes, read) = match sftp.read_small(&entry.path, MAX_FILE_BYTES).await {
-                Ok(bytes) => {
-                    let read = bytes.len() as u64;
-                    (Some(bytes), read)
-                }
+            let bytes = match sftp.read_counted(&entry.path, MAX_FILE_BYTES, total).await {
+                Ok(bytes) => Some(bytes),
                 // No file of ours. Kept as rubbish, so that it is reported.
-                Err(SftpError::TooLarge) => (Some(Vec::new()), MAX_FILE_BYTES),
-                Err(_) => (None, 0),
+                Err(SftpError::TooLarge) => Some(Vec::new()),
+                Err(_) => None,
             };
             let seen = bytes.map(|bytes| Seen {
                 size: entry.size,
                 modified: entry.modified_at,
                 bytes,
             });
-            (name, seen, read)
+            (name, seen)
         })
         .buffer_unordered(AT_ONCE);
     let mut found = BTreeMap::new();
-    let mut size = 0u64;
-    while let Some((name, seen, read)) = reading.next().await {
-        size = size.saturating_add(read);
-        if size > MAX_FOLDER_BYTES {
+    while let Some((name, seen)) = reading.next().await {
+        if total.load(Ordering::Relaxed) > MAX_FOLDER_BYTES {
             return Err(SyncError::TooBig.into());
         }
         found.insert(name, seen);

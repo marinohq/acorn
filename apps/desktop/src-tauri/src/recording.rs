@@ -52,10 +52,22 @@ fn create(folder: &Path, title: &str) -> std::io::Result<(File, PathBuf)> {
 }
 
 impl Recordings {
-    fn start(&self, folder: &Path, title: &str) -> Result<RecordingDto, String> {
+    /// `still_open` says whether the vault is. Asked while the list is held: locking first says
+    /// that it is locked, and then empties the list.
+    fn start(
+        &self,
+        folder: &Path,
+        title: &str,
+        still_open: impl Fn() -> bool,
+    ) -> Result<RecordingDto, String> {
         let (file, path) = create(folder, title)
             .map_err(|e| format!("couldn't create a file in {}: {e}", folder.display()))?;
         let mut open = self.0.lock().map_err(|e| e.to_string())?;
+        if !still_open() {
+            drop((open, file));
+            let _ = std::fs::remove_file(&path);
+            return Err("vault is locked".to_owned());
+        }
         open.0 += 1;
         let id = open.0;
         open.1.insert(id, file);
@@ -89,6 +101,7 @@ pub(crate) fn recording_start(
     state: State<'_, crate::AppState>,
     title: String,
 ) -> Result<RecordingDto, String> {
+    let locks = state.lock_count();
     crate::remote::must_be_open(&state)?;
     let folder = app
         .path()
@@ -97,7 +110,9 @@ pub(crate) fn recording_start(
         .filter(|d| d.is_dir())
         .map_or_else(|| app.path().home_dir(), Ok)
         .map_err(|e| e.to_string())?;
-    state.recordings.start(&folder, &title)
+    state
+        .recordings
+        .start(&folder, &title, || state.lock_count() == locks)
 }
 
 #[tauri::command]
@@ -123,8 +138,8 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("acorn-rec-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let r = Recordings::default();
-        let one = r.start(&folder, "../../etc/x y").unwrap();
-        let two = r.start(&folder, "../../etc/x y").unwrap();
+        let one = r.start(&folder, "../../etc/x y", || true).unwrap();
+        let two = r.start(&folder, "../../etc/x y", || true).unwrap();
         assert_eq!(one.path.parent(), Some(folder.as_path()));
         assert_ne!(one.path, two.path);
         r.append(one.id, "a\n").unwrap();
@@ -133,6 +148,11 @@ mod tests {
         assert!(r.append(one.id, "c\n").is_err());
         assert_eq!(std::fs::read_to_string(&one.path).unwrap(), "a\nb\n");
         assert_eq!(std::fs::read_to_string(&two.path).unwrap(), "");
+        // Locked while the file was made: nothing stays behind.
+        let files = || std::fs::read_dir(&folder).unwrap().count();
+        let before = files();
+        assert!(r.start(&folder, "late", || false).is_err());
+        assert_eq!(files(), before);
         // As when the vault locks.
         r.stop_all();
         assert!(r.append(two.id, "late\n").is_err());

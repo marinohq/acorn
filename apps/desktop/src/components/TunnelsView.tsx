@@ -43,7 +43,7 @@ export function TunnelsView({
   onAddHost,
   notify,
 }: Props) {
-  const { tunnels, failed, runOf, busyId, load, start, stop } = useTunnels({
+  const { tunnels, loaded, failed, runOf, busyId, load, start, stop } = useTunnels({
     client,
     hosts,
     sessionForHost,
@@ -97,7 +97,7 @@ export function TunnelsView({
         <div className="view-body">
           {!supported ? (
             <EmptyState title="Tunnels unavailable" body="This backend does not support tunnels." />
-          ) : failed !== null && tunnels.length === 0 ? (
+          ) : (failed !== null || !loaded) && tunnels.length === 0 ? (
             <NotRead what="tunnels" error={failed} onRetry={() => void load()} />
           ) : tunnels.length === 0 ? (
             <EmptyState

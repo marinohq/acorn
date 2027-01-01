@@ -43,6 +43,16 @@ function setup({ session = null as string | null, opened = "new" as string | nul
   return { client, connectForTunnel, notify, result };
 }
 
+it("says when a list on screen couldn't be read again", async () => {
+  const { client, notify, result } = setup();
+  expect(result.current.loaded).toBe(false);
+  await waitFor(() => expect(result.current.loaded).toBe(true));
+  client.listTunnels.mockRejectedValueOnce(new Error("no luck"));
+  await act(() => result.current.load());
+  expect(result.current.tunnels).toEqual([tunnel]);
+  expect(notify).toHaveBeenCalledWith("no luck", "error");
+});
+
 it("starts through a session that is open, and stops again", async () => {
   const { client, connectForTunnel, notify, result } = setup({ session: "s" });
   await waitFor(() => expect(result.current.tunnels).toEqual([tunnel]));

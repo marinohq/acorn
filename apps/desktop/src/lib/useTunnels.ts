@@ -26,6 +26,7 @@ export function useTunnels({
 }: TunnelOptions) {
   const [tunnels, setTunnels] = useState<TunnelSummary[]>([]);
   const [active, setActive] = useState<ActiveTunnel[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -33,11 +34,23 @@ export function useTunnels({
     try {
       if (client.listTunnels) setTunnels(await client.listTunnels());
       setFailed(null);
-      if (client.activeTunnels) setActive(await client.activeTunnels());
     } catch (err) {
       setFailed(errorText(err));
+    } finally {
+      setLoaded(true);
     }
-  }, [client]);
+    try {
+      if (client.activeTunnels) setActive(await client.activeTunnels());
+    } catch (err) {
+      notify(errorText(err), "error");
+    }
+  }, [client, notify]);
+
+  // With a list on screen nothing else would say that it is an old one.
+  const some = tunnels.length > 0;
+  useEffect(() => {
+    if (failed !== null && some) notify(failed, "error");
+  }, [failed, some, notify]);
 
   // Connecting for a tunnel can replace the page that started it, so every page hears of it.
   useEffect(() => {
@@ -93,5 +106,5 @@ export function useTunnels({
   }
 
   const runOf = (t: TunnelSummary) => active.find((a) => a.tunnelId === t.id);
-  return { tunnels, failed, runOf, busyId, load, start, stop };
+  return { tunnels, loaded, failed, runOf, busyId, load, start, stop };
 }

@@ -70,10 +70,11 @@ fn list_local(path: &Path) -> std::io::Result<(String, Option<String>, Vec<Local
     ))
 }
 
-/// Acorn's own files: the vault and what lies beside it. The Files page has no business there, and
-/// a page that was taken over must not be able to send them away or put others in their place.
-fn is_our_own(path: &Path, database: &Path) -> bool {
-    let (Ok(path), Some(ours)) = (std::path::absolute(path), database.parent()) else {
+/// Acorn's own files: every vault and what lies beside it, and each folder they are in, because a
+/// folder is copied whole. The Files page has no business there, and a page that was taken over
+/// must not be able to send them away or put others in their place.
+fn is_our_own(path: &Path, database: &Path, shared: Option<&Path>) -> bool {
+    let (Ok(path), Some(beside)) = (std::path::absolute(path), database.parent()) else {
         return true;
     };
     // As the disk sees it, without links. What doesn't exist yet goes by the folder it will be in.
@@ -81,19 +82,28 @@ fn is_our_own(path: &Path, database: &Path) -> bool {
         let rest = path.strip_prefix(a).ok()?;
         Some(a.canonicalize().ok()?.join(rest))
     });
-    let (Some(real), Ok(ours)) = (real, ours.canonicalize()) else {
+    let Some(real) = real else {
+        return true;
+    };
+    let touches = |ours: &Path| real.starts_with(ours) || ours.starts_with(&real);
+    if shared
+        .and_then(|s| s.canonicalize().ok())
+        .is_some_and(|s| touches(&s))
+    {
+        return true;
+    }
+    let Ok(beside) = beside.canonicalize() else {
         return false;
     };
-    let Ok(inside) = real.strip_prefix(&ours) else {
-        return false;
+    // Someone may keep the vault in a folder with other things. Then only its own files count:
+    // the database and what SQLite puts next to it, in any case, as Windows and macOS see them.
+    let small = |p: &Path| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default()
     };
-    // Someone may keep the vault in a folder with other things. Then only its own files count.
-    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-    ours.ends_with(core_platform::DATA_DIR_NAME)
-        || match (name(inside), name(database)) {
-            (Some(file), Some(db)) => inside.components().count() == 1 && file.starts_with(&db),
-            _ => false,
-        }
+    beside.starts_with(&real)
+        || (real.parent() == Some(beside.as_path()) && small(&real).starts_with(&small(database)))
 }
 
 /// Copy a file or folder to or from the server. Progress shows up in `sftp_transfers`.
@@ -105,9 +115,13 @@ pub(crate) async fn sftp_transfer(
     local_path: String,
     remote_path: String,
 ) -> Result<TransferJob, String> {
-    if is_our_own(Path::new(&local_path), &state.db_path) {
+    if is_our_own(
+        Path::new(&local_path),
+        &state.db_path,
+        core_platform::own_dir().as_deref(),
+    ) {
         return Err(
-            "Acorn keeps your vault there. To copy it, make a backup on the page Vault & sync."
+            "Acorn keeps your vault there. To copy the vault, make a backup on the page Vault & sync."
                 .to_owned(),
         );
     }
@@ -286,31 +300,43 @@ mod tests {
     #[test]
     fn the_vault_is_never_copied_as_a_file() {
         let base = std::env::temp_dir().join(format!("acorn-own-{}", Uuid::now_v7()));
-        let ours = base.join(core_platform::DATA_DIR_NAME);
-        std::fs::create_dir_all(ours.join("edits")).unwrap();
-        let db = ours.join("vault.db");
-        std::fs::write(&db, "").unwrap();
-        for own in [
-            db.clone(),
-            ours.clone(),
-            ours.join("vault.db-wal"),
-            ours.join("new/file"),
-            ours.join("edits/../vault.db"),
-        ] {
-            assert!(is_our_own(&own, &db), "{}", own.display());
-        }
-        assert!(!is_our_own(&base.join("notes.txt"), &db));
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&ours, base.join("link")).unwrap();
-            assert!(is_our_own(&base.join("link/vault.db"), &db));
+        let shared = base.join("share").join("acorn-ssh");
+        let work = shared.join("vaults").join("work");
+        std::fs::create_dir_all(work.join("edits")).unwrap();
+        let usual = shared.join("vault.db");
+        std::fs::write(&usual, "").unwrap();
+        // In the window of one vault, the others count too.
+        for db in [&usual, &work.join("vault.db")] {
+            let ours = |p: &Path| is_our_own(p, db, Some(&shared));
+            for own in [
+                usual.clone(),
+                shared.clone(),
+                shared.join("vault.db-wal"),
+                shared.join("new/file"),
+                shared.join("vaults/other/vault.db"),
+                work.join("edits/../vault.db"),
+                work.join("edits/a.txt"),
+                // A folder is copied with all that is in it.
+                base.join("share"),
+                base.clone(),
+            ] {
+                assert!(ours(&own), "{}", own.display());
+            }
+            assert!(!ours(&base.join("notes.txt")) && !ours(&base.join("share/other")));
+            #[cfg(unix)]
+            {
+                let _ = std::os::unix::fs::symlink(&shared, base.join("link"));
+                assert!(ours(&base.join("link/vault.db")));
+            }
         }
 
         // A vault of one's own choice, among other files.
         let db = base.join("my.db");
         std::fs::write(&db, "").unwrap();
-        assert!(is_our_own(&db, &db) && is_our_own(&base.join("my.db-wal"), &db));
-        assert!(!is_our_own(&base.join("notes.txt"), &db));
+        for own in ["my.db", "my.db-wal", "MY.DB-wal", "."] {
+            assert!(is_our_own(&base.join(own), &db, None), "{own}");
+        }
+        assert!(!is_our_own(&base.join("notes.txt"), &db, None));
         std::fs::remove_dir_all(&base).unwrap();
     }
 

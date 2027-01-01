@@ -34,6 +34,8 @@ export function PathField({ client, what, label, quiet, value, onChange, ...rest
         <input
           {...rest}
           id={id}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? `${id}-problem` : undefined}
           aria-label={quiet ? label : undefined}
           spellCheck={false}
           autoCapitalize="off"
@@ -42,13 +44,18 @@ export function PathField({ client, what, label, quiet, value, onChange, ...rest
           onChange={(e) => onChange(e.target.value)}
         />
         {client.choosePath && (
-          <button type="button" className="btn" onClick={() => void choose()}>
+          <button
+            type="button"
+            className="btn"
+            aria-label={`Choose… ${label}`}
+            onClick={() => void choose()}
+          >
             Choose…
           </button>
         )}
       </div>
       {problem && (
-        <span className="field-error" role="alert">
+        <span id={`${id}-problem`} className="field-error" role="alert">
           {problem}
         </span>
       )}

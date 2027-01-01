@@ -60,7 +60,8 @@ impl VaultStore {
         self.settle(vault_id, None, decide)
     }
 
-    /// [`VaultStore::sync_transaction`] for a vault that isn't here yet. If anything fails, it
+    /// [`VaultStore::sync_transaction`] for a vault that isn't here yet, in a
+    /// database that has none. If anything fails, it
     /// still isn't.
     ///
     /// # Errors
@@ -82,6 +83,10 @@ impl VaultStore {
     ) -> Result<T, E> {
         let tx = self.exclusive_and_lasting()?;
         if let Some((info, header)) = new {
+            // Another program may have made one since the caller looked. Only the first is opened.
+            if !self.list_vaults()?.is_empty() {
+                return Err(StoreError::AlreadyHasVault.into());
+            }
             self.create_vault(info, header)?;
         }
         let (changes, out) = decide(self.sync_snapshot(vault_id)?)?;
