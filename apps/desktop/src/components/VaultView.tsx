@@ -17,6 +17,7 @@ import { DEFAULT_SERVER_FOLDER } from "../lib/syncServer";
 import type { AgentStatus, HealthFinding, HostSummary, SyncResult } from "../types";
 import { AgentChoice } from "./AgentChoice";
 import { Form } from "./Form";
+import { PathField } from "./PathField";
 import { Route } from "./Route";
 import { Select } from "./Select";
 import { SyncComputers } from "./SyncComputers";
@@ -382,12 +383,15 @@ export function VaultView({
                     />
                   </>
                 ) : (
-                  <input
-                    aria-label="Sync folder path"
+                  <PathField
+                    client={client}
+                    what="sync_folder"
+                    label="Sync folder path"
+                    quiet
                     placeholder="/home/you/Sync/vault"
                     value={syncFolder}
-                    onChange={(e) => {
-                      setSyncFolder(e.target.value);
+                    onChange={(path) => {
+                      setSyncFolder(path);
                       changed();
                     }}
                   />
@@ -727,15 +731,15 @@ export function BackupPanel({
         ))}
       </div>
       <Form className="form-stack" onSubmit={submit}>
-        <label className="field">
-          <span>Backup file path (absolute)</span>
-          <input
-            value={path}
-            placeholder="/home/you/vault-backup.age"
-            onChange={(e) => setPath(e.target.value)}
-            required
-          />
-        </label>
+        <PathField
+          client={client}
+          what={mode === "export" ? "new_backup" : "backup"}
+          label="Backup file"
+          value={path}
+          placeholder="/home/you/acorn-backup.age"
+          onChange={setPath}
+          required
+        />
         <label className="field">
           <span>Backup passphrase</span>
           <input

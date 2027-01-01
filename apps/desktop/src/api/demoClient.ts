@@ -33,7 +33,7 @@ import type {
   UnsentCopy,
   VaultStatus,
 } from "../types";
-import type { BackendClient } from "./client";
+import type { BackendClient, WantedPath } from "./client";
 import { DemoShell } from "./demoShell";
 
 function hexRgb(h: number) {
@@ -917,6 +917,9 @@ export class DemoBackendClient implements BackendClient {
   }
   async editRemote(_: string, _path: string, onEvent: (e: { type: "saved" }) => void) {
     setTimeout(() => onEvent({ type: "saved" }), 2500);
+  }
+  async choosePath(what: WantedPath) {
+    return what === "sync_folder" ? "/home/demo/Sync/vault" : "/home/demo/acorn-backup.age";
   }
   async otherAppFiles() {
     return ["/home/demo/Downloads/putty-sessions.reg", "/home/demo/Downloads/termius.csv"];

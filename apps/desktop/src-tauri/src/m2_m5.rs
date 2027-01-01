@@ -700,7 +700,7 @@ pub fn terminal_launch_external(
     let id: ItemId = host_id
         .parse()
         .map_err(|e: core_domain::ValidationError| e.to_string())?;
-    let (title, color) = {
+    let (title, color, address) = {
         let guard = state
             .active
             .lock()
@@ -710,7 +710,11 @@ pub fn terminal_launch_external(
             .index
             .host(id)
             .ok_or_else(|| "host not found".to_owned())?;
-        (host.label.to_string(), host.environment.tab_color())
+        (
+            host.label.to_string(),
+            host.environment.tab_color(),
+            crate::addresses::address_of(id, host),
+        )
     };
     let program = core_platform::helper_program("acorn-tui").ok_or_else(|| {
         "acorn-tui is missing. It comes with Acorn's installers, and connects in other terminals."
@@ -723,6 +727,8 @@ pub fn terminal_launch_external(
             "--vault".into(),
             state.db_path.clone().into_os_string(),
             "connect".into(),
+            "--address".into(),
+            address.as_str().into(),
             id.to_string().into(),
         ],
         color,

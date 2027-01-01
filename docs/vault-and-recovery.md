@@ -120,9 +120,9 @@ If your organisation signs SSH keys, add the private key and paste the text of i
 
 A backup is one file, encrypted in the [age](https://age-encryption.org) format with a passphrase you choose. Syncing doesn't replace it, because a deletion reaches every computer.
 
-**Make one:** open **Vault & sync → Encrypted backup → Export**, enter a full path such as `/home/you/acorn-backup.age`, the passphrase twice, and your master password.
+**Make one:** open **Vault & sync → Encrypted backup → Export**, choose where to keep it, the passphrase twice, and your master password.
 
-**Get it back:** choose **Restore** and enter the path and the passphrase. Items that are newer in your vault stay. If both sides differ, the older version is put next to the newer one as "… (from backup)".
+**Get it back:** choose **Restore**, the file and the passphrase. Items that are newer in your vault stay. If both sides differ, the older version is put next to the newer one as "… (from backup)".
 
 - The passphrase needs at least 8 characters. Without it nobody can open the backup, so don't keep it only in this vault.
 - The master password is asked because a backup holds every key and password. If you forgot it, set a new one with the recovery key first.

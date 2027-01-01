@@ -8,6 +8,7 @@ mod agent_choice;
 mod announced;
 mod auth_prompt;
 mod extensions;
+mod file_window;
 mod files;
 mod fonts;
 mod graphics;
@@ -2004,6 +2005,8 @@ pub fn run() {
         // Not the usual vault instead: the user asked for another one.
         Err(e) => {
             eprintln!("acorn: {e}");
+            // Started from a shortcut, nobody reads that.
+            file_window::say(&e);
             std::process::exit(2);
         }
     };
@@ -2033,6 +2036,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            file_window::path_choose,
             fonts::fonts_list,
             graphics::graphics_chip,
             vault_status,

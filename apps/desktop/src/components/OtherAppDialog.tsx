@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { BackendClient } from "../api/client";
 import type { OtherApp } from "../types";
 import { Form } from "./Form";
+import { PathField } from "./PathField";
 import { SkippedLines } from "./SkippedLines";
 import { errorText, Modal, Spinner } from "./ui";
 
@@ -99,11 +100,14 @@ export function OtherAppDialog({ client, onClose, onImported }: Props) {
             if (path.trim()) void read(path.trim());
           }}
         >
-          <input
-            aria-label="Path of the file"
+          <PathField
+            client={client}
+            what="other_app"
+            label="Path of the file"
+            quiet
             placeholder="~/Downloads/sessions.reg"
             value={path}
-            onChange={(e) => setPath(e.target.value)}
+            onChange={setPath}
           />
           <button type="submit" className="btn" disabled={busy || !path.trim()}>
             Read

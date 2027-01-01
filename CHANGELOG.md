@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Choose…** beside every path opens the window of your system: for a backup, a sync folder, or the file of another app.
+- `acorn-tui connect --address` uses another saved address of a host. A server opened in another terminal now goes to the address you chose in Acorn.
 - Import servers from WindTerm: choose its `user.sessions` file under **Import hosts → From another app**.
 - Extensions for PM2, systemd timers, and who signed in on a server.
 - **Vault & sync → Sync** lists the computers that sync your vault, by name and with their last change. The names are encrypted in the sync folder. Also in `acorn-tui sync`.
@@ -159,6 +161,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - File names are readable in a small window, and hosts show their full address when you point at them.
 - Fields have a visible outline, and example text in them is easier to read.
 - New tunnel: plain words for the three types and the fields, and the details show an option that `ssh` accepts.
+- Started with a vault name that doesn't work, Acorn says so in a window instead of ending silently.
 - **Cancel** and **Save** stay in sight when you add a credential in a small window.
 - On a computer with one or two processor cores, a sync or an unlock no longer holds up typing. A sync folder on a drive that stopped answering no longer freezes the open sessions.
 - The window's content could slide up and leave an empty strip at the bottom, for example when moving through a long page.

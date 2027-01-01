@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 
 use core_domain::{
-    Host, ItemId, ItemKind, ItemMeta, ItemPayload, KnownHost, QuickConnect, Timestamp, Username,
-    first_proxy,
+    Host, Hostname, ItemId, ItemKind, ItemMeta, ItemPayload, KnownHost, QuickConnect, Timestamp,
+    Username, first_proxy,
 };
 use core_ssh::{
     AuthMethod, AuthPromptRequest, AuthPrompter, ConnectError, ConnectTarget, HostKeyDecision,
@@ -90,8 +90,12 @@ pub async fn sign_in(
     unlocked: &UnlockedVault,
     index: &mut VaultIndex,
     target_str: &str,
+    address: Option<&str>,
 ) -> Result<Session, String> {
-    let (target, config, on_the_way) = resolve_target(index, target_str)?;
+    let (mut target, config, on_the_way) = resolve_target(index, target_str)?;
+    if let Some(address) = address {
+        target.host = address_of(&target.host, &on_the_way, address)?;
+    }
     loop {
         let known = index.known_hosts().map(|(_, k)| k.clone()).collect();
         let trust = TrustSnapshot::new(known, user_known_hosts()).with_addresses_of(&on_the_way);
@@ -193,8 +197,9 @@ pub async fn run_connect(
     unlocked: &UnlockedVault,
     index: &mut VaultIndex,
     target_str: &str,
+    address: Option<&str>,
 ) -> Result<i32, String> {
-    let session = sign_in(store, unlocked, index, target_str).await?;
+    let session = sign_in(store, unlocked, index, target_str, address).await?;
 
     let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
     #[cfg(not(unix))]
@@ -280,6 +285,22 @@ pub async fn run_connect(
     let _ = session.disconnect().await;
     loop_result?;
     Ok(exit_code)
+}
+
+/// Another address of the host whose main one is `main`. Only one that is saved with it: what it
+/// signs in with goes there.
+fn address_of(
+    main: &Hostname,
+    on_the_way: &[(ItemId, Host)],
+    wanted: &str,
+) -> Result<Hostname, String> {
+    on_the_way
+        .iter()
+        .filter(|(_, host)| host.hostname == *main)
+        .flat_map(|(_, host)| host.addresses())
+        .find(|a| a.as_str().eq_ignore_ascii_case(wanted))
+        .cloned()
+        .ok_or_else(|| format!("'{wanted}' is not an address of this host"))
 }
 
 /// Where to, how, and the saved hosts on the way there.
@@ -400,7 +421,7 @@ fn default_username() -> Option<Username> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use core_domain::{Credential, CredentialSecret, Group, Hostname, Label, Port, VaultId};
+    use core_domain::{Credential, CredentialSecret, Group, Label, Port, VaultId};
     use core_ssh::{AuthPromptField, AuthPromptKind};
 
     use super::*;
@@ -461,6 +482,24 @@ mod tests {
         // The jump host itself is reached directly.
         let (target, _, _) = resolve_target(&index, "bastion").unwrap();
         assert!(target.jump_chain.is_empty());
+    }
+
+    #[test]
+    fn only_a_saved_address_takes_the_place_of_the_main_one() {
+        let mut index = VaultIndex::default();
+        let name = |n: &str| Hostname::new(n).unwrap();
+        let mut host = Host::new(Label::new("nas").unwrap(), name("nas.lan"));
+        host.username = Some(Username::new("me").unwrap());
+        host.other_addresses = vec![name("100.64.0.7")];
+        index.insert(
+            ItemMeta::new(VaultId::new(), ItemKind::Host),
+            ItemPayload::Host(host),
+        );
+        let (target, _, way) = resolve_target(&index, "nas").unwrap();
+        let other = |a| address_of(&target.host, &way, a);
+        assert_eq!(other("100.64.0.7").unwrap(), name("100.64.0.7"));
+        assert_eq!(other("NAS.lan").unwrap(), name("nas.lan"));
+        assert!(other("evil.example").is_err());
     }
 
     #[test]

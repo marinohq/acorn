@@ -226,8 +226,10 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
             }
             Ok(())
         }
-        Command::Connect { target } => {
-            let code = connect::run_connect(&store, &unlocked, &mut index, &target).await?;
+        Command::Connect { target, address } => {
+            let code =
+                connect::run_connect(&store, &unlocked, &mut index, &target, address.as_deref())
+                    .await?;
             if code != 0 {
                 std::process::exit(code);
             }
@@ -240,7 +242,8 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
                     sync_vault(&store, &unlocked, &folder, accept).map_err(|e| sync_failed(&e))?
                 }
                 Place::Server { target, folder } => {
-                    let session = connect::sign_in(&store, &unlocked, &mut index, &target).await?;
+                    let session =
+                        connect::sign_in(&store, &unlocked, &mut index, &target, None).await?;
                     let done = sync_server(&store, &unlocked, &session, &folder, accept).await;
                     let _ = session.disconnect().await;
                     done?
@@ -669,7 +672,8 @@ async fn run_tui(
         match action {
             TuiAction::Quit | TuiAction::Lock => return Ok(()),
             TuiAction::ConnectHost(id) => {
-                if let Err(e) = connect::run_connect(store, unlocked, index, &id.to_string()).await
+                if let Err(e) =
+                    connect::run_connect(store, unlocked, index, &id.to_string(), None).await
                 {
                     app.status_message = format!("Error: {e}");
                 } else {

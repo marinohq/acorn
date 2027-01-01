@@ -19,7 +19,11 @@ pub enum Command {
     /// Launch the interactive Ratatui host/snippet/tunnel/health browser.
     Tui,
     /// Connect directly to a host (by UUID, label, or `user@host:port`) with raw TTY passthrough.
-    Connect { target: String },
+    Connect {
+        target: String,
+        /// One of the saved addresses of the host, instead of its main one.
+        address: Option<String>,
+    },
     /// Export vault hosts and tunnels as OpenSSH `ssh_config(5)` (zero secrets).
     ExportConfig,
     /// Run the vault security & hygiene audit and print findings.
@@ -82,6 +86,13 @@ where
             }
             "connect" => {
                 i += 1;
+                let address = if args.get(i).is_some_and(|a| a == "--address") {
+                    i += 2;
+                    let given = args.get(i - 1).cloned();
+                    Some(given.ok_or("--address requires one of the addresses of the host")?)
+                } else {
+                    None
+                };
                 let Some(target) = args.get(i) else {
                     return Err("connect requires a host ID, label, or user@host[:port]".into());
                 };
@@ -89,6 +100,7 @@ where
                     vault_path,
                     command: Command::Connect {
                         target: target.clone(),
+                        address,
                     },
                 });
             }
@@ -234,6 +246,7 @@ acorn-tui — Local-first SSH client & vault TUI/CLI
 USAGE:
   acorn-tui [--vault <path>]                     Launch interactive Ratatui browser
   acorn-tui [--vault <path>] connect <target>    Connect via raw TTY passthrough
+                                                 (--address A: another saved address of the host)
   acorn-tui [--vault <path>] export-config       Export OpenSSH ssh_config(5) (no secrets)
   acorn-tui [--vault <path>] health              Run vault security & hygiene audit
   acorn-tui [--vault <path>] agent [--socket P]  Run built-in vault SSH agent (0600 socket)
@@ -297,6 +310,7 @@ mod tests {
                 vault_path: Some(PathBuf::from("/tmp/v.db")),
                 command: Command::Connect {
                     target: "prod-api".into(),
+                    address: None,
                 },
             }
         );
