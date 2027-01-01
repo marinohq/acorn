@@ -1,0 +1,44 @@
+{
+  "format": "acorn-extension/1",
+  "id": "timers",
+  "name": "Timers",
+  "author": "Acorn",
+  "description": "What systemd runs on a schedule, and how the last run went.",
+  "views": [
+    {
+      "title": "Timers",
+      "command": "systemctl list-units --type=timer --all --plain --no-legend --no-pager | awk '{u=$1; s=$4; $1=$2=$3=$4=\"\"; sub(/^ +/,\"\"); print u \"\\t\" s \"\\t\" $0}'",
+      "columns": [
+        "timer",
+        "state",
+        "description"
+      ],
+      "actions": [
+        {
+          "title": "When it runs",
+          "command": "systemctl list-timers --all --no-pager {{timer}}",
+          "run": "terminal"
+        },
+        {
+          "title": "Status",
+          "command": "systemctl status --no-pager {{timer}}",
+          "run": "terminal"
+        }
+      ],
+      "status": {
+        "column": "state",
+        "good": [
+          "waiting",
+          "running"
+        ],
+        "warn": [
+          "elapsed"
+        ],
+        "bad": [
+          "failed",
+          "dead"
+        ]
+      }
+    }
+  ]
+}

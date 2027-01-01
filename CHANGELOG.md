@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Extensions for PM2, systemd timers, and who signed in on a server.
 - **Vault & sync → Sync** lists the computers that sync your vault, by name and with their last change. The names are encrypted in the sync folder. Also in `acorn-tui sync`.
 - Pictures in the terminal (Sixel and iTerm's format), for programs such as `chafa` and `yazi`: **Appearance → Terminal → Pictures in the terminal**. Off at first, and limited in size.
 - Linux packages for 64-bit ARM, such as a Raspberry Pi 4 or 5 with a 64-bit system. Built, but not yet tried on a real one.

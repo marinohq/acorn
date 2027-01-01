@@ -1,0 +1,30 @@
+{
+  "format": "acorn-extension/1",
+  "id": "sign-ins",
+  "name": "Sign-ins",
+  "author": "Acorn",
+  "description": "Who is signed in now, and who was before.",
+  "views": [
+    {
+      "title": "Now",
+      "command": "who | awk '{u=$1; t=$2; $1=$2=\"\"; sub(/^ +/,\"\"); print u \"\\t\" t \"\\t\" $0}'",
+      "columns": [
+        "user",
+        "terminal",
+        "since"
+      ],
+      "refresh": 30
+    },
+    {
+      "title": "Before",
+      "command": "if command -v last >/dev/null; then last -n 50; else journalctl -q --no-pager -n 50 -t systemd-logind; fi"
+    }
+  ],
+  "actions": [
+    {
+      "title": "Failed tries",
+      "command": "sudo journalctl --no-pager -n 50 -t sshd -t sshd-session -g 'Failed|Invalid'",
+      "run": "terminal"
+    }
+  ]
+}
