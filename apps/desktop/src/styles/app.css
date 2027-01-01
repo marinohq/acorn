@@ -7688,3 +7688,20 @@ input[type="range"]:active::-webkit-slider-thumb {
   display: block;
   margin-top: var(--space-2);
 }
+/* A button within a line of text, for what opens something and isn't the main thing to do. */
+.link-btn {
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 0.2em;
+  color: var(--text-primary);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.link-btn:hover {
+  text-decoration-color: currentcolor;
+}
