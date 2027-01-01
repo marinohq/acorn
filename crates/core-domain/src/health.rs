@@ -25,6 +25,10 @@ pub enum HealthFindingKind {
     OrphanedCredentialReference,
     OrphanedJumpHostReference,
     JumpHostCycle,
+    /// This host could sign in with a key.
+    SignsInWithPassword,
+    /// A key took its place, and no host uses it any more.
+    PasswordNoLongerUsed,
 }
 
 /// A single actionable security health finding (secret-free).
@@ -61,10 +65,23 @@ pub fn audit_vault_health<'a>(
         credentials.into_iter().map(|(m, c)| (m.id, c)).collect();
 
     let mut findings = Vec::new();
+    let used: BTreeSet<ItemId> = host_map.values().filter_map(|h| h.credential).collect();
+    let replaced: BTreeSet<ItemId> = cred_map.values().filter_map(|c| c.replaces).collect();
 
     for (&id, cred) in &cred_map {
         match &cred.secret {
             CredentialSecret::Password { password } => {
+                if replaced.contains(&id) && !used.contains(&id) {
+                    findings.push(HealthFinding {
+                        item_id: id,
+                        item_label: cred.label.as_str().to_owned(),
+                        severity: HealthSeverity::Info,
+                        kind: HealthFindingKind::PasswordNoLongerUsed,
+                        message: "No server here signs in with this password any more.".into(),
+                        remediation: "Keep it if you need it for sudo, or delete it in Keychain."
+                            .into(),
+                    });
+                }
                 let pw = password.expose_secret();
                 if is_weak_password(pw) {
                     findings.push(HealthFinding {
@@ -85,7 +102,8 @@ pub fn audit_vault_health<'a>(
                 ..
             } => {
                 let pem = private_key.expose_secret();
-                if passphrase.is_none() && !pem.contains("ENCRYPTED") {
+                // Acorn made this one for the vault, which is what protects it.
+                if cred.replaces.is_none() && passphrase.is_none() && !pem.contains("ENCRYPTED") {
                     findings.push(HealthFinding {
                         item_id: id,
                         item_label: cred.label.as_str().to_owned(),
@@ -104,6 +122,19 @@ pub fn audit_vault_health<'a>(
     }
 
     for (&id, host) in &host_map {
+        if let Some(cred) = host.credential.and_then(|c| cred_map.get(&c))
+            && matches!(cred.secret, CredentialSecret::Password { .. })
+        {
+            findings.push(HealthFinding {
+                item_id: id,
+                item_label: host.label.as_str().to_owned(),
+                severity: HealthSeverity::Info,
+                kind: HealthFindingKind::SignsInWithPassword,
+                message: "Signs in with a saved password.".into(),
+                remediation: "A key can't be guessed, and the server never sees its secret half."
+                    .into(),
+            });
+        }
         if host.environment.is_protected() && host.osc52_clipboard {
             findings.push(HealthFinding {
                 item_id: id,
@@ -244,6 +275,7 @@ mod tests {
             secret: CredentialSecret::Password {
                 password: SecretString::from("password123"),
             },
+            replaces: None,
             newer: crate::Newer::default(),
         };
         let cred_meta = ItemMeta::new(vid, ItemKind::Credential);
@@ -275,6 +307,62 @@ mod tests {
                 .findings
                 .iter()
                 .any(|f| f.kind == HealthFindingKind::JumpHostCycle)
+        );
+    }
+
+    #[test]
+    fn hosts_with_a_password_can_switch_to_a_key_and_what_is_left_over_is_named() {
+        let vault = crate::VaultId::new();
+        let credential = |label: &str, secret, replaces| {
+            (
+                ItemMeta::new(vault, crate::ItemKind::Credential),
+                Credential {
+                    label: crate::Label::new(label).unwrap(),
+                    username: None,
+                    secret,
+                    replaces,
+                    newer: crate::Newer::default(),
+                },
+            )
+        };
+        let password = || CredentialSecret::Password {
+            password: "Correct-Horse-Battery-9".into(),
+        };
+        let old = credential("root password", password(), None);
+        let key = credential(
+            "web key",
+            CredentialSecret::PrivateKey {
+                private_key: "PEM".into(),
+                passphrase: None,
+                certificate: None,
+            },
+            Some(old.0.id),
+        );
+        let host = |label: &str, credential| {
+            let mut h = Host::new(
+                crate::Label::new(label).unwrap(),
+                crate::Hostname::new("web.example").unwrap(),
+            );
+            h.credential = Some(credential);
+            (ItemMeta::new(vault, crate::ItemKind::Host), h)
+        };
+        let kinds = |hosts: &[(ItemMeta, Host)]| -> Vec<(HealthFindingKind, ItemId)> {
+            let report = audit_vault_health(hosts, &[old.clone(), key.clone()]);
+            assert!(!serde_json::to_string(&report).unwrap().contains("Horse"));
+            report
+                .findings
+                .iter()
+                .map(|f| (f.kind, f.item_id))
+                .collect()
+        };
+        let (a, b) = (host("a", old.0.id), host("b", key.0.id));
+        assert_eq!(
+            kinds(&[a.clone(), b.clone()]),
+            [(HealthFindingKind::SignsInWithPassword, a.0.id)]
+        );
+        assert_eq!(
+            kinds(&[b]),
+            [(HealthFindingKind::PasswordNoLongerUsed, old.0.id)]
         );
     }
 }

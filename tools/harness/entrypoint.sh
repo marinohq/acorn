@@ -16,6 +16,15 @@ extra_opts=""
 case "${AUTH:-key}" in
   password) pw=yes pk=no ;;
   key) pw=no pk=yes ;;
+  both)
+    # Password and key. `cshell` has a login shell that isn't POSIX; others may write to the home
+    # folder of `opendoor`, so its keys don't count.
+    pw=yes pk=yes
+    for u in cshell opendoor; do
+      echo "$u:${TEST_PASSWORD:-harness-password}" | chpasswd >/dev/null 2>&1
+    done
+    chmod g+w /home/opendoor
+    ;;
   cert)
     pw=no pk=yes
     rm -f /home/tester/.ssh/authorized_keys

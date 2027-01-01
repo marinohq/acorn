@@ -229,6 +229,7 @@ fn password_items(
                 label,
                 username: Some(username),
                 secret: CredentialSecret::Password { password },
+                replaces: None,
                 newer: core_domain::Newer::default(),
             }),
         ),

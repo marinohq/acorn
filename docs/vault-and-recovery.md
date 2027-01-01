@@ -72,6 +72,27 @@ Each has a label, and a username if you want one. A credential can be used by ma
 
 To see the public half again, select the key and choose **Show public key**.
 
+### From a password to a key
+
+A key can't be guessed, and the server never sees its secret half. Acorn can move a server over for you:
+
+1. Open **Vault & sync**. Under **Vault health** you find the servers that sign in with a saved password.
+2. Choose **Switch to a key** beside one, and again in the dialog.
+
+Acorn makes a key, adds its public half to `~/.ssh/authorized_keys` on the server, and signs in a second time with nothing but the key. Only if that works does the server use the key from now on. If anything fails, it keeps its password.
+
+- Servers that share a password also share the new key. Each switches only when you say so.
+- The password stays in your vault, and still works on the server. You may need it for `sudo`. To turn off password sign-in, set `PasswordAuthentication no` in the server's `/etc/ssh/sshd_config`. Before that, connect with the key and keep the session open, so you can't lock yourself out.
+- To go back, edit the host and choose the password as its **Credential**.
+
+| Acorn says | What it means |
+|---|---|
+| The server ignores the key because others may change your home folder | Run the `chmod` line that Acorn shows, on the server, and try again |
+| The server doesn't accept the key by itself | It wants a second factor too, or its administrator keeps keys elsewhere or doesn't allow them |
+| The key couldn't be put on the server | There is no normal shell, as on many routers, or the disk is full or read-only. Copy the public key from **Keychain** and add it in the way the device wants |
+
+**An encrypted home folder** that only your password opens, such as with ecryptfs or systemd-homed, hides the key until you are signed in. Keep the password for such a server.
+
 ### Change or delete a credential
 
 You can rename a credential, replace its secret, or delete it.
@@ -88,6 +109,7 @@ If your organisation signs SSH keys, add the private key and paste the text of i
 
 **Vault & sync → Vault health** looks for weak spots, such as:
 
+- servers that sign in with a password and could [use a key](#from-a-password-to-a-key), and passwords that no server uses any more
 - a weak password, or a private key without a passphrase
 - a production host with its paste question off, or with clipboard access on
 - a credential or jump host that no longer exists, and jump hosts that lead in a circle

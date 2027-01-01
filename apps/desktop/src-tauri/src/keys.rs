@@ -33,6 +33,7 @@ pub(crate) fn keys_generate(
             passphrase: None,
             certificate: None,
         },
+        replaces: None,
         newer: core_domain::Newer::default(),
     };
     let mut guard = state
@@ -102,5 +103,6 @@ pub(crate) async fn keys_install(
         .ok_or_else(|| "session not found".to_owned())?;
     install_public_key(&session, &public_key)
         .await
+        .map(|i| i.added)
         .map_err(|e| e.to_string())
 }

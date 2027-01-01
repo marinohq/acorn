@@ -5,9 +5,11 @@ FROM docker.io/library/alpine:3@sha256:deacde40308b959536d03736c06b3d40e09018915
 # hadolint ignore=DL3017
 RUN apk upgrade --no-cache \
   && apk add --no-cache openssh-server openssh-server-pam openssh-sftp-server google-authenticator \
-    mosh-server \
+    mosh-server tcsh \
   && adduser -D -s /bin/sh tester \
-  && adduser -D -s /bin/sh twofactor
+  && adduser -D -s /bin/sh twofactor \
+  && adduser -D -s /bin/tcsh cshell \
+  && adduser -D -s /bin/sh opendoor
 
 COPY entrypoint.sh /entrypoint.sh
 EXPOSE 22

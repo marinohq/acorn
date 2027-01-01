@@ -44,6 +44,7 @@ fn sample_credential(name: &str, secret: &str) -> ItemPayload {
         secret: CredentialSecret::Password {
             password: pw(secret),
         },
+        replaces: None,
         newer: core_domain::Newer::default(),
     })
 }

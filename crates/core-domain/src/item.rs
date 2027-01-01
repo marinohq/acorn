@@ -245,6 +245,7 @@ mod tests {
             secret: CredentialSecret::Password {
                 password: SecretString::from("x"),
             },
+            replaces: None,
             newer: crate::Newer::default(),
         };
         assert_eq!(ItemPayload::Credential(c).kind(), ItemKind::Credential);

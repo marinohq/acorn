@@ -36,7 +36,7 @@ python3 tools/e2e/squeeze.py …same… --gpu   # ten sessions while the memory 
 python3 tools/e2e/oldpc.py --app <bin> [--memory 512] [--exact]  # the app on a virtual old computer: 1 GB, one slow core, no graphics chip
 ./dev windows         # lint the core crates and acorn-tui for Windows, as strictly as CI (nothing is run)
 ./dev shell           # shell inside the dev container
-./dev up | down       # OpenSSH test harness (proj-pw, proj-key, proj-otp = password + TOTP, proj-legacy = SHA-1 only, proj-bastion -> proj-internal)
+./dev up | down       # OpenSSH test harness (proj-pw, proj-key, proj-both = password or key, proj-otp = password + TOTP, proj-legacy = SHA-1 only, proj-bastion -> proj-internal)
 ./dev coverage        # lines of the vault and SSH crates that no test reaches (fails under 90%)
 ./dev bench           # timings of the core crates (criterion). Memory limits run in ./dev test (tools/bench)
 ./dev scan            # known holes in the two container images (Trivy)

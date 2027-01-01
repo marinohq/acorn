@@ -127,6 +127,7 @@ fn another_device_joins_with_the_password_and_gets_every_kind_of_item() {
         secret: CredentialSecret::Password {
             password: SecretString::from("hunter2-secret"),
         },
+        replaces: None,
         newer: core_domain::Newer::default(),
     };
     let meta = ItemMeta::new(a.vault.vault_id(), ItemKind::Credential);

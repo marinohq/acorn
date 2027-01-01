@@ -209,6 +209,7 @@ fn items_of(
             secret: CredentialSecret::Password {
                 password: password.clone(),
             },
+            replaces: None,
             newer: core_domain::Newer::default(),
         };
         items.push((meta, ItemPayload::Credential(credential)));

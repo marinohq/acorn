@@ -425,8 +425,8 @@ async fn an_installed_key_signs_in_and_is_added_only_once() {
         .await
         .unwrap();
 
-    assert!(first.unwrap());
-    assert!(!second.unwrap());
+    assert!(first.unwrap().added);
+    assert!(!second.unwrap().added);
     assert_eq!(
         String::from_utf8(check.stdout).unwrap(),
         format!("# mine\n{}\n", key.public_key)
@@ -454,4 +454,124 @@ async fn a_server_with_only_sha1_signatures_is_refused() {
     );
     let text = err.to_string().to_lowercase();
     assert!(text.contains("algorithm"), "should say why: {text}");
+}
+
+/// Sign in with the password, install a new key, and hand over what a proof needs.
+async fn with_new_key(
+    host: &str,
+    user: &str,
+) -> (
+    core_ssh::Session,
+    core_ssh::GeneratedKey,
+    core_ssh::Installed,
+    TrustSnapshot,
+) {
+    let trust = trust(host).await;
+    let auth = vec![AuthMethod::password(SecretString::from(password()))];
+    let session = connect(&target(host, user, auth), &trust, &config())
+        .await
+        .unwrap();
+    let key = core_ssh::generate_ed25519("proof").unwrap();
+    let installed = core_ssh::install_public_key(&session, &key.public_key)
+        .await
+        .unwrap();
+    (session, key, installed, trust)
+}
+
+/// Would answer with the right password, which must never count as a proof.
+fn knows_the_password() -> Scripted {
+    Scripted::new(|_| Some(vec![password()]))
+}
+
+async fn prove(
+    host: &str,
+    user: &str,
+    session: &core_ssh::Session,
+    key: &core_ssh::GeneratedKey,
+    trust: &TrustSnapshot,
+) -> Result<(), core_ssh::ProofError> {
+    let user_asked = knows_the_password();
+    let result = core_ssh::prove_key(
+        &target(host, user, vec![]),
+        &key.private_key,
+        &session.negotiated_info().unwrap(),
+        trust,
+        &config(),
+        &user_asked,
+    )
+    .await;
+    assert!(user_asked.seen().is_empty(), "nobody is asked");
+    result
+}
+
+#[tokio::test]
+async fn a_new_key_is_proven_over_a_second_connection() {
+    let host = harness!("HARNESS_BOTH_HOST");
+    // Also where the login shell is csh, which reads no POSIX script.
+    for user in ["tester", "cshell"] {
+        let (session, key, installed, trust) = with_new_key(&host, user).await;
+        assert!(installed.added);
+        assert!(!installed.writable_by_others);
+        prove(&host, user, &session, &key, &trust).await.unwrap();
+
+        // Another key proves nothing, though the password would open the server.
+        let other = core_ssh::generate_ed25519("other").unwrap();
+        let refused = prove(&host, user, &session, &other, &trust).await;
+        assert!(
+            matches!(refused, Err(core_ssh::ProofError::Refused)),
+            "{refused:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_home_folder_that_others_may_write_to_is_named_as_the_reason() {
+    let host = harness!("HARNESS_BOTH_HOST");
+    let (session, key, installed, trust) = with_new_key(&host, "opendoor").await;
+    assert!(installed.writable_by_others);
+    let refused = prove(&host, "opendoor", &session, &key, &trust).await;
+    assert!(
+        matches!(refused, Err(core_ssh::ProofError::Refused)),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_server_that_takes_only_passwords_keeps_its_password() {
+    let host = harness!("HARNESS_PW_HOST");
+    let trust = trust(&host).await;
+    let auth = vec![AuthMethod::password(SecretString::from(password()))];
+    let session = connect(&target(&host, "tester", auth), &trust, &config())
+        .await
+        .unwrap();
+    let key = core_ssh::generate_ed25519("unused").unwrap();
+    let refused = prove(&host, "tester", &session, &key, &trust).await;
+    assert!(
+        matches!(refused, Err(core_ssh::ProofError::Refused)),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_key_that_needs_a_code_too_is_no_proof() {
+    let host = harness!("HARNESS_OTP_HOST");
+    let trust = trust(&host).await;
+    let auth = vec![AuthMethod::private_key(key_pem(), None)];
+    let session = connect_interactive(
+        &target(&host, "twofactor", auth),
+        &trust,
+        &config(),
+        &pam_user(),
+    )
+    .await
+    .unwrap();
+    let key = core_ssh::GeneratedKey {
+        private_key: key_pem(),
+        public_key: String::new(),
+    };
+    let refused = prove(&host, "twofactor", &session, &key, &trust).await;
+    assert!(
+        matches!(refused, Err(core_ssh::ProofError::Refused)),
+        "{refused:?}"
+    );
 }

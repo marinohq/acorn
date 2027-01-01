@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- From a password to a key: **Vault & sync → Vault health** lists servers that sign in with a saved password. **Switch to a key** makes a key, puts it on the server and tests it over a second connection. Only then does the server use it.
 - If Acorn crashes, it keeps a short note on your computer: version, system, and the place in its code. Nothing is sent. Read, copy or delete it in **Appearance → About**. `acorn-tui` now also leaves the terminal usable after a crash.
 - A right click opens a menu: on a server, a session, or in the terminal (Copy, Paste, Find, Select all, Split). Programs that use the mouse, such as `htop`, still get the click; hold `Shift` for the menu. `Shift+F10` works too.
 - **Open all** beside a group connects to every server in it. Acorn asks first for production and for more than eight.
@@ -171,6 +172,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Install on server** works where the login shell is `fish` or `csh`, and sets the SELinux label that servers such as Fedora need.
 - A changed master password was not sent to your sync server until the next sync. It is now sent at once, as it was with a sync folder.
 - On the map, long names are no longer cut short, and labels no longer lie on the lines.
 - **Edit** was missing on a server's details page in a small window.

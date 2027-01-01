@@ -25,6 +25,9 @@ import { VaultPassword } from "./VaultPassword";
 import { passwordProblem } from "./VaultSecrets";
 import { VaultsDialog } from "./VaultsDialog";
 
+/** More servers than this would push the rest of the page away. */
+const FEW = 5;
+
 interface Props {
   client: BackendClient;
   notify: Notify;
@@ -34,6 +37,8 @@ interface Props {
   onSyncServer?: (server: SyncServer) => void;
   /** Show a host or a credential that the health check names. */
   onOpenItem?: (id: string) => void;
+  /** Switch a host from its password to a key. Settles when its dialog is closed. */
+  onToKey?: (hostId: string) => Promise<void>;
   syncFolder: string;
   onSyncFolder: (path: string) => void;
   autoSync: boolean;
@@ -61,6 +66,7 @@ export function VaultView({
   syncServer: savedServer = null,
   onSyncServer,
   onOpenItem,
+  onToKey,
   syncFolder: savedFolder,
   onSyncFolder,
   autoSync,
@@ -75,6 +81,7 @@ export function VaultView({
 }: Props) {
   const [choosingVault, setChoosingVault] = useState(false);
   const [findings, setFindings] = useState<HealthFinding[] | null>(null);
+  const [allPasswords, setAllPasswords] = useState(false);
   const [health, setHealth] = useState<{ busy: boolean; at?: string; error?: string }>({
     busy: true,
   });
@@ -173,6 +180,12 @@ export function VaultView({
             ? "ready"
             : "idle";
 
+  // Not a fault, but something to do, so these stand by themselves.
+  const withPassword = onToKey
+    ? (findings ?? []).filter((f) => f.kind === "signs_in_with_password" && f.item_id)
+    : [];
+  const issues = findings?.filter((f) => !withPassword.includes(f)) ?? null;
+
   return (
     <div className="view">
       <ViewHeader
@@ -209,15 +222,15 @@ export function VaultView({
                 <div className="alert alert-error" role="alert">
                   Couldn't check the vault: {health.error}
                 </div>
-              ) : findings === null ? (
+              ) : issues === null ? (
                 <p className="muted">Checking…</p>
-              ) : findings.length === 0 ? (
+              ) : issues.length === 0 ? (
                 <p className="health-ok">
                   <CircleCheck size={16} aria-hidden="true" /> No issues found.
                 </p>
               ) : (
                 <ul className="finding-list">
-                  {findings.map((f, i) => (
+                  {issues.map((f, i) => (
                     <li key={i} className={`finding sev-${f.severity}`}>
                       {f.severity === "critical" ? (
                         <CircleAlert size={15} aria-hidden="true" />
@@ -247,6 +260,43 @@ export function VaultView({
                     </li>
                   ))}
                 </ul>
+              )}
+              {withPassword.length > 0 && (
+                <div className="to-key">
+                  <h3>
+                    {withPassword.length === 1
+                      ? "1 server signs in with a password"
+                      : `${withPassword.length} servers sign in with a password`}
+                  </h3>
+                  <p className="muted small">
+                    A key can't be guessed, and it never leaves your vault. Acorn makes one, puts it
+                    on the server and tests it. Only then does the server use it.
+                  </p>
+                  <ul>
+                    {withPassword.slice(0, allPasswords ? undefined : FEW).map((f) => (
+                      <li key={f.item_id}>
+                        <span className="tree-name">{f.item_label}</span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          aria-label={`Switch ${f.item_label} to a key`}
+                          onClick={() => void onToKey?.(f.item_id as string).then(audit)}
+                        >
+                          Switch to a key
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {withPassword.length > FEW && (
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => setAllPasswords((all) => !all)}
+                    >
+                      {allPasswords ? "Show fewer" : `Show all ${withPassword.length}`}
+                    </button>
+                  )}
+                </div>
               )}
             </section>
           )}

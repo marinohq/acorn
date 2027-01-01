@@ -38,6 +38,7 @@ import type {
   TerminalEvent,
   TerminalTheme,
   ThemePreset,
+  ToKeyResult,
   TransferJob,
   TunnelInput,
   TunnelSummary,
@@ -199,6 +200,11 @@ export interface BackendClient {
   publicKey?(credentialId: string): Promise<string>;
   /** Add the key to `authorized_keys` on a connected server; false if it was already there. */
   installKey?(credentialId: string, sessionId: string): Promise<boolean>;
+  /**
+   * Make a key, put it on the host, test it over a second connection, and only then let the host
+   * use it. Jump hosts may ask over `onEvent`.
+   */
+  hostToKey?(hostId: string, onEvent: (event: TerminalEvent) => void): Promise<ToKeyResult>;
   /** Download a look or a list of looks as text. HTTPS only, and only when the user asks. */
   fetchLooks?(url: string): Promise<string>;
   sftpTransfers?(): Promise<TransferJob[]>;
@@ -623,6 +629,10 @@ class TauriBackendClient implements BackendClient {
 
   installKey(credentialId: string, sessionId: string): Promise<boolean> {
     return invoke("keys_install", { credentialId, sessionId });
+  }
+
+  hostToKey(hostId: string, onEvent: (event: TerminalEvent) => void): Promise<ToKeyResult> {
+    return invoke("hosts_to_key", { hostId, onEvent: eventChannel(onEvent) });
   }
 
   fetchLooks(url: string): Promise<string> {
