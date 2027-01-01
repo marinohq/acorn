@@ -10,10 +10,13 @@ dependencies = [
  "core-mosh",
  "core-ssh",
  "core-sshconfig",
+ "core-store",
+ "core-sync",
  "core-vault",
  "criterion",
  "dhat",
  "secrecy",
+ "tempfile",
 ]
 
 [[package]]

@@ -148,6 +148,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - One name for each thing: **No group**, **Direct** on the map, and **From Tailscale or NetBird** for importing devices.
 - The health check's findings open the host they are about, and say in plain words what is wrong and where to change it.
 - On the network map, devices without a place show the button that gives them one, and long port names keep their end.
+- On a computer with one or two processor cores, a sync or an unlock no longer holds up typing. A sync folder on a drive that stopped answering no longer freezes the open sessions.
 - The window's content could slide up and leave an empty strip at the bottom, for example when moving through a long page.
 - A click on **Terminals** while a terminal is open no longer takes the keyboard away from it.
 - A dialog starts at the first thing to fill in, so that `Enter` no longer closes it.
