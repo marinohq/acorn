@@ -12,8 +12,8 @@ use core_domain::{Credential, CredentialSecret, Hostname, MAX_JUMP_HOSTS, Port, 
 use russh::client::{self, AuthResult, Handle, Handler, KeyboardInteractiveAuthResponse, Msg};
 use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::{
-    Algorithm, Certificate, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
-    decode_secret_key,
+    Algorithm, Certificate, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey,
+    PublicKeyOrCertificate, decode_secret_key,
 };
 use russh::{
     Channel, ChannelMsg, ChannelOpenFailure, ChannelStream, Disconnect, MethodKind, MethodSet,
@@ -21,8 +21,13 @@ use russh::{
 };
 use secrecy::{ExposeSecret, SecretString};
 use tokio::net::TcpStream;
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 
+use crate::announce::{
+    Announcement, LIST_TIMEOUT, MOST_KEYS, PROOF_TIMEOUT, ProvenUpdate, is_loopback,
+    plan_key_update,
+};
 use crate::error::{ConnectError, HostKeyRejection, SshError};
 use crate::hostkey::{HostKeyDecision, PresentedHostKey, TrustSnapshot, evaluate_host_key};
 use crate::prompt::{
@@ -287,6 +292,7 @@ struct ClientHandler {
     host_fingerprint: Arc<Mutex<Option<String>>>,
     negotiated: NegotiatedSlot,
     remote_forwards: RemoteForwardTable,
+    announced: watch::Sender<Option<Announced>>,
 }
 
 impl ClientHandler {
@@ -294,7 +300,14 @@ impl ClientHandler {
         host: Hostname,
         port: Port,
         trust: Arc<TrustSnapshot>,
-    ) -> (Self, RejectionSlot, NegotiatedSlot, RemoteForwardTable) {
+    ) -> (
+        Self,
+        RejectionSlot,
+        NegotiatedSlot,
+        RemoteForwardTable,
+        watch::Receiver<Option<Announced>>,
+    ) {
+        let (announced, list) = watch::channel(None);
         let rejection = Arc::new(Mutex::new(None));
         let host_fingerprint = Arc::new(Mutex::new(None));
         let negotiated = Arc::new(Mutex::new(None));
@@ -307,8 +320,9 @@ impl ClientHandler {
             host_fingerprint,
             negotiated: Arc::clone(&negotiated),
             remote_forwards: Arc::clone(&remote_forwards),
+            announced,
         };
-        (handler, rejection, negotiated, remote_forwards)
+        (handler, rejection, negotiated, remote_forwards, list)
     }
 }
 
@@ -396,6 +410,26 @@ impl Handler for ClientHandler {
         Ok(())
     }
 
+    /// Only kept. Proving them in here would wait for itself. A second list is ignored, and so is
+    /// one that is too long.
+    async fn openssh_ext_host_keys_announced(
+        &mut self,
+        mut keys: Vec<PublicKey>,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        if keys.len() > MOST_KEYS {
+            keys.clear();
+        }
+        self.announced.send_if_modified(|slot| {
+            let first = slot.is_none();
+            if first {
+                *slot = Some(keys.into());
+            }
+            first
+        });
+        Ok(())
+    }
+
     /// Accepted only for a port we asked the server to listen on, and only once the target here
     /// has answered. Dropping `reply` refuses the channel. russh refuses every other kind of
     /// channel by itself, and more than `Config::max_channels` of this one.
@@ -427,6 +461,7 @@ pub struct Session {
     jump_handles: Vec<Handle<ClientHandler>>,
     negotiated: Arc<Mutex<Option<NegotiatedInfo>>>,
     remote_forwards: RemoteForwardTable,
+    announced: watch::Receiver<Option<Announced>>,
     shell_channel_capacity: usize,
     env: BTreeMap<String, String>,
 }
@@ -445,6 +480,47 @@ impl Session {
     #[must_use]
     pub fn negotiated_info(&self) -> Option<NegotiatedInfo> {
         self.negotiated.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// Wait a moment for the server's list of host keys, and let it prove those that are new.
+    /// `host` and `port` are those that were dialled, `trust` what the connection was made with.
+    ///
+    /// `None` if there is nothing to say: no list, nothing new on it, or one that breaks a rule.
+    /// A proof that fails is `None` too, and the connection goes on.
+    pub async fn announced_keys(
+        &self,
+        host: &Hostname,
+        port: Port,
+        trust: &TrustSnapshot,
+    ) -> Option<Announcement> {
+        let host = host.as_str();
+        if !self.jump_handles.is_empty() && is_loopback(host) {
+            return None;
+        }
+        let mut list = self.announced.clone();
+        let listed = tokio::time::timeout(LIST_TIMEOUT, list.wait_for(Option::is_some)).await;
+        let keys = listed.ok()?.ok()?.clone()?;
+        let opened_by = self.negotiated_info()?.host_fingerprint;
+        let plan = match plan_key_update(host, port, &opened_by, &keys, trust) {
+            Ok(plan) => plan?,
+            Err(fingerprint) => return Some(Announcement::HasRevoked { fingerprint }),
+        };
+        if !plan.new.is_empty() {
+            let proof = self.handle.hostkeys_prove(plan.new.clone());
+            match tokio::time::timeout(PROOF_TIMEOUT, proof).await {
+                Ok(Ok(())) => {}
+                _ => {
+                    tracing::warn!("the server didn't prove the host keys it announced");
+                    return None;
+                }
+            }
+        }
+        let opened_by = keys
+            .iter()
+            .filter_map(PresentedHostKey::of_key)
+            .find(|k| k.fingerprint == opened_by)?;
+        ProvenUpdate::new(host, port, opened_by, plan, trust)
+            .map(|update| Announcement::Update(Box::new(update)))
     }
 
     /// Open an interactive PTY shell on this session.
@@ -803,7 +879,7 @@ async fn connect_all(
         )
         .await;
         match res {
-            Ok((handle, _, _)) => jump_handles.push(handle),
+            Ok((handle, ..)) => jump_handles.push(handle),
             Err(err) => {
                 disconnect_all(jump_handles).await;
                 return Err(err);
@@ -829,11 +905,12 @@ async fn connect_all(
     .await;
 
     match res {
-        Ok((handle, negotiated, remote_forwards)) => Ok(Session {
+        Ok((handle, negotiated, remote_forwards, announced)) => Ok(Session {
             handle,
             jump_handles,
             negotiated,
             remote_forwards,
+            announced,
             shell_channel_capacity: config.shell_channel_capacity,
             env: config.env.clone(),
         }),
@@ -865,7 +942,15 @@ fn build_russh_config(config: &SshConfig) -> client::Config {
     russh
 }
 
-type HopConnection = (Handle<ClientHandler>, NegotiatedSlot, RemoteForwardTable);
+/// The keys a server listed.
+type Announced = Arc<[PublicKey]>;
+
+type HopConnection = (
+    Handle<ClientHandler>,
+    NegotiatedSlot,
+    RemoteForwardTable,
+    watch::Receiver<Option<Announced>>,
+);
 
 async fn connect_one_hop(
     via: Option<&Handle<ClientHandler>>,
@@ -876,7 +961,7 @@ async fn connect_one_hop(
 ) -> Result<HopConnection, ConnectError> {
     let mut skip_agent = false;
     loop {
-        let (mut handle, negotiated, remote_forwards) =
+        let (mut handle, negotiated, remote_forwards, announced) =
             handshake(via, hop, Arc::clone(&trust), config).await?;
         match authenticate(
             &mut handle,
@@ -887,7 +972,7 @@ async fn connect_one_hop(
         )
         .await
         {
-            Ok(()) => return Ok((handle, negotiated, remote_forwards)),
+            Ok(()) => return Ok((handle, negotiated, remote_forwards, announced)),
             // The agent used up the server's MaxAuthTries. Start over without it so
             // the user still gets to sign in another way.
             Err(ConnectError::AgentKeysExhausted { tried })
@@ -920,7 +1005,7 @@ async fn handshake(
         &trust.known_algorithms(host.as_str(), port),
     );
     let russh_cfg = Arc::new(russh_cfg);
-    let (handler, rejection, negotiated, remote_forwards) =
+    let (handler, rejection, negotiated, remote_forwards, announced) =
         ClientHandler::new(host.clone(), port, trust);
 
     let connect_fut = async {
@@ -950,7 +1035,7 @@ async fn handshake(
     let handle = tokio::time::timeout(config.connect_timeout, connect_fut)
         .await
         .map_err(|_| ConnectError::Timeout)??;
-    Ok((handle, negotiated, remote_forwards))
+    Ok((handle, negotiated, remote_forwards, announced))
 }
 
 fn map_handshake_error(

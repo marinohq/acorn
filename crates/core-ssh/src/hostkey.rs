@@ -131,6 +131,11 @@ impl PresentedHostKey {
         }
     }
 
+    /// A plain key, without a certificate.
+    pub(crate) fn of_key(key: &PublicKey) -> Option<Self> {
+        Self::from_public_key(key, None)
+    }
+
     fn from_public_key(
         key: &PublicKey,
         cert_authority: Option<PresentedCertAuthority>,
@@ -401,7 +406,7 @@ fn has_own_key(trust: &TrustSnapshot, host: &str, port: Port) -> bool {
     !trust.known_algorithms(host, port).is_empty()
 }
 
-fn vault_entry_matches(kh: &KnownHost, host_norm: &str, port: Port) -> bool {
+pub(crate) fn vault_entry_matches(kh: &KnownHost, host_norm: &str, port: Port) -> bool {
     let pat_lower = kh.pattern.to_ascii_lowercase();
     // Wildcard `*` matches any host and any port when marker is Revoked or CertAuthority
     // (or if port matches).

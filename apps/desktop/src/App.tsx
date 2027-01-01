@@ -85,6 +85,7 @@ import { VaultsDialog } from "./components/VaultsDialog";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { atChosenAddress } from "./lib/addresses";
 import { afterConnect } from "./lib/afterConnect";
+import { announcedKeys } from "./lib/announcedKeys";
 import { installArrowKeys } from "./lib/arrowKeys";
 import { useAutoSync } from "./lib/autoSync";
 import { type CommandDone, doneText, failed, worthTelling } from "./lib/commandDone";
@@ -829,6 +830,23 @@ function AppShell({ client }: { client: BackendClient }) {
         setAuthPrompts((prev) => [...prev.filter((p) => p.tabId !== tabId), { tabId, prompt }]);
         return;
       }
+      if (ev.type === "host_keys_announced") {
+        const [text, label, done] = announcedKeys(ev);
+        const answer = () =>
+          client.takeAnnouncedKeys(ev.id).then(
+            () => notify(done, "success"),
+            (err) => notify(errorText(err), "error"),
+          );
+        notify(text, "keep", { about: ev.hostname, action: { label, run: () => void answer() } });
+        return;
+      }
+      if (ev.type === "host_key_revoked") {
+        notify(
+          `${ev.hostname} still has a host key that you revoked: ${ev.fingerprint}. Whoever has that key can pretend to be this server. Remove it there.`,
+          "keep",
+        );
+        return;
+      }
       const set = listenersRef.current.get(tabId);
       if (ev.type === "data") {
         // Each recompute may re-render the app; during a flood a few per second is plenty.
@@ -871,7 +889,7 @@ function AppShell({ client }: { client: BackendClient }) {
           scheduleReconnectRef.current(tabId, 1);
       }
     },
-    [recomputeActivity],
+    [client, notify, recomputeActivity],
   );
 
   // ---------- connect ----------

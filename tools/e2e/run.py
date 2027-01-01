@@ -789,6 +789,9 @@ class Journeys:
         a.keys(ENTER)
         a.gone(DIALOG)
         a.find("//*[@role='tab'][contains(., 'e2e-both')]")
+        # This server announces a second key of the same type.
+        a.click(button("Remember keys"))
+        a.see("New host keys saved")
         switch = "//button[@aria-label='Switch {} to a key']"
         # This one takes only passwords, so it keeps its password.
         a.nav("Vault & sync")
@@ -813,6 +816,16 @@ class Journeys:
         self.both.sh("rm -f /tmp/who")
         a.find("(//*[@role='tab'][contains(., 'e2e-both')])[2]")
         assert self.run_in_shell(self.both, "id -un", "/tmp/who") == "tester"
+
+        # Now the server uses the new key, and the old one is gone: no question, no stop.
+        ssh = "/etc/ssh"
+        self.both.sh(f"cd {ssh} && mv next_ed25519_key ssh_host_ed25519_key && kill -HUP 1")
+        time.sleep(1)
+        a.nav("Hosts")
+        a.click("//button[@aria-label='Connect to e2e-both']")
+        a.find("(//*[@role='tab'][contains(., 'e2e-both')])[3]")
+        a.click(button("Forget old key"))
+        a.see("Old host key forgotten")
 
     def a_second_computer_gets_the_vault_through_a_folder(self):
         """Sync used to lose what it received, and no other computer could open the vault."""

@@ -277,10 +277,25 @@ export interface AuthPrompt {
   canSave: boolean;
 }
 
+export interface ShownKey {
+  algorithm: string;
+  fingerprint: string;
+}
+
 export type TerminalEvent =
   | { type: "auth_prompt"; prompt: AuthPrompt }
   /** Something was finished on the way from a password to a key. */
   | { type: "step"; step: "installed" | "proven" }
+  /** The server proved that it has these keys too, or no longer has some that are saved. */
+  | {
+      type: "host_keys_announced";
+      id: string;
+      hostname: string;
+      new: ShownKey[];
+      gone: ShownKey[];
+    }
+  /** The server still has a key that was revoked. */
+  | { type: "host_key_revoked"; hostname: string; fingerprint: string }
   | { type: "data"; bytes: Uint8Array }
   /** Sent by the app itself, before the first output of a session that replaced a lost one. */
   | { type: "reconnected" }

@@ -90,6 +90,8 @@ export interface BackendClient {
 
   listKnownHosts(): Promise<KnownHostSummary[]>;
   trustHostKey(hostname: string, port: number, algorithm: string, publicKey: string): Promise<void>;
+  /** Yes to what a `host_keys_announced` event asked. */
+  takeAnnouncedKeys(id: string): Promise<void>;
   removeKnownHost(hostname: string, port: number): Promise<void>;
 
   importOpenSshDefaults(): Promise<ImportReport>;
@@ -377,6 +379,10 @@ class TauriBackendClient implements BackendClient {
     publicKey: string,
   ): Promise<void> {
     return invoke("known_hosts_trust", { hostname, port, algorithm, publicKey });
+  }
+
+  takeAnnouncedKeys(id: string): Promise<void> {
+    return invoke("known_hosts_take_announced", { id });
   }
 
   removeKnownHost(hostname: string, port: number): Promise<void> {
