@@ -57,6 +57,7 @@ import type { HostColor } from "../lib/hostColor";
 import { modalHasFocus } from "../lib/modal";
 import { motionOn, msUntilRest, whenSettled } from "../lib/motion";
 import { cleanPaste } from "../lib/paste";
+import { showPictures } from "../lib/pictures";
 import { QuickEcho } from "../lib/quickEcho";
 import { quietStyles } from "../lib/quietStyles";
 import { type ReconnectState, reconnectReset } from "../lib/reconnect";
@@ -1040,6 +1041,13 @@ export function TerminalTab({
     findOpen,
     begun,
   ]);
+
+  const pictures = settings.pictures === true;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another tab is another terminal
+  useEffect(() => {
+    const term = termRef.current;
+    if (pictures && term && openedRef.current) return showPictures(term);
+  }, [pictures, tab.id, begun]);
 
   // A canvas isn't redrawn when a font arrives. Setting the font again makes xterm measure its
   // cells and draw its characters again.

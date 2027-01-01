@@ -30,6 +30,18 @@ Open **Appearance → Terminal** for the terminal's font and **Interface** for e
 
 **Add font files** takes TTF, OTF, WOFF and WOFF2 up to 24 MB each. Add the bold and italic files of a family too, and Acorn uses them together. Fonts stay on this device.
 
+## Pictures in the terminal
+
+Turn on **Appearance → Terminal → Pictures in the terminal**. Then programs on a server can draw pictures between the text, for example:
+
+```sh
+chafa --format sixels photo.jpg
+```
+
+Acorn understands Sixel and the format of iTerm2 (PNG, JPEG and GIF, without animation). It doesn't understand the picture format of Kitty. Inside `tmux`, pictures need a `tmux` that was built with Sixel.
+
+It is off at first because a server can then make your computer decode pictures. Each may have up to 4 million points, and a terminal keeps at most 32 MB of them. Older ones disappear first.
+
 ## Terminal colours
 
 A look brings its own colours. To change only those, open **Appearance → Theme** and choose one of 13 presets: Catppuccin Mocha, Macchiato, Frappe and Latte, Tokyo Night, Gruvbox Dark and Light, Nord, Dracula, Rose Pine, Solarized Dark and Light, and One Dark.
