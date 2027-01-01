@@ -1007,6 +1007,13 @@ export class DemoBackendClient implements BackendClient {
       status: "connected",
       sessionId: sid,
       hostFingerprint: "SHA256:demo-fingerprint-preview-only-0001",
+      safety: {
+        keyExchange: "mlkem768x25519-sha256",
+        quantumSafe: true,
+        cipher: "chacha20-poly1305@openssh.com",
+        hostKey: "ssh-ed25519",
+        strict: true,
+      },
     };
   }
 

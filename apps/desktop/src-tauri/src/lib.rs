@@ -503,6 +503,8 @@ enum ConnectResultDto {
     Connected {
         session_id: String,
         host_fingerprint: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        safety: Option<SafetyDto>,
         /// `None` when saving was not requested.
         credential_saved: Option<bool>,
         mosh: bool,
@@ -536,6 +538,18 @@ impl ConnectResultDto {
             needs_user,
         }
     }
+}
+
+/// How a connection to a server is protected, in the names SSH uses.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SafetyDto {
+    key_exchange: String,
+    quantum_safe: bool,
+    cipher: String,
+    host_key: String,
+    /// Nobody in between can drop the first messages unnoticed.
+    strict: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -1513,10 +1527,15 @@ async fn open_session(
         _ => None,
     };
 
-    let host_fingerprint = session
-        .negotiated_info()
-        .map(|i| i.host_fingerprint)
-        .unwrap_or_default();
+    let negotiated = session.negotiated_info();
+    let safety = negotiated.as_ref().map(|i| SafetyDto {
+        key_exchange: i.kex.clone(),
+        quantum_safe: i.quantum_safe(),
+        cipher: i.cipher.clone(),
+        host_key: i.host_key_alg.clone(),
+        strict: i.strict_kex,
+    });
+    let host_fingerprint = negotiated.map(|i| i.host_fingerprint).unwrap_or_default();
     let mut notice = None;
     let mut over_mosh = None;
     if terminal.mosh {
@@ -1592,6 +1611,7 @@ async fn open_session(
     ConnectResultDto::Connected {
         session_id,
         host_fingerprint,
+        safety,
         credential_saved,
         mosh: is_mosh,
         notice,

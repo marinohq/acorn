@@ -1,6 +1,5 @@
 import {
   ArrowLeftRight,
-  Check,
   Code,
   Columns2,
   EyeOff,
@@ -43,6 +42,7 @@ import { InTurn } from "./later";
 import { Marker } from "./Marker";
 import { MascotBadge } from "./MascotBadge";
 import { Menu } from "./Menu";
+import { SafetyDialog } from "./SafetyDialog";
 import type { SessionActivity, SessionTabState } from "./TerminalTab";
 import { IconButton, Modal } from "./ui";
 
@@ -555,14 +555,8 @@ export function StatusBar({
   sessionCount: number;
   onShortcuts?: () => void;
 }) {
-  const [copiedFp, setCopiedFp] = useState(false);
+  const [showSafety, setShowSafety] = useState(false);
   const wait = useSyncExternalStore(onLatency, () => (focused ? latencyOf(focused.id) : null));
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) clearTimeout(timerRef.current);
-    };
-  }, []);
 
   return (
     <footer
@@ -577,21 +571,12 @@ export function StatusBar({
         <button
           type="button"
           className="sb-btn sb-key"
-          title={`Click to copy verified host key: ${focused.hostFingerprint}`}
-          onClick={() => {
-            void navigator.clipboard?.writeText(focused.hostFingerprint);
-            setCopiedFp(true);
-            if (timerRef.current !== null) clearTimeout(timerRef.current);
-            timerRef.current = setTimeout(() => setCopiedFp(false), 1400);
-          }}
+          title="How this connection is protected"
+          onClick={() => setShowSafety(true)}
         >
-          {copiedFp ? (
-            <Check size={12} className="ic-check-morph" aria-hidden="true" />
-          ) : (
-            <ShieldCheck size={12} aria-hidden="true" />
-          )}
-          <span>{copiedFp ? "Fingerprint copied" : "Host key verified"}</span>
-          {!copiedFp && <span className="mono">{shortFingerprint(focused.hostFingerprint)}</span>}
+          <ShieldCheck size={12} aria-hidden="true" />
+          <span>Host key verified</span>
+          <span className="mono">{shortFingerprint(focused.hostFingerprint)}</span>
         </button>
       )}
       {wait !== null && !focused?.disconnectedReason && (
@@ -613,6 +598,7 @@ export function StatusBar({
           <Keyboard size={11} aria-hidden="true" /> Shortcuts
         </button>
       )}
+      {showSafety && focused && <SafetyDialog tab={focused} onClose={() => setShowSafety(false)} />}
     </footer>
   );
 }

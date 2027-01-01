@@ -30,11 +30,12 @@ Acorn offers these, best first, and the server picks from them:
 
 | | Offered |
 |---|---|
-| Key exchange | ML-KEM-768 with X25519, then X25519, then Diffie-Hellman with SHA-256 |
+| Key exchange | ML-KEM-768 with X25519, then sntrup761 with X25519, then X25519, then Diffie-Hellman with SHA-256 |
 | Encryption | ChaCha20-Poly1305, AES-256-GCM, AES-256/192/128-CTR |
 | Integrity, for AES-CTR | HMAC-SHA2-512 and HMAC-SHA2-256, encrypt-then-MAC first |
 
-- **Against future quantum computers:** ML-KEM-768 with X25519 protects recorded traffic from being opened later. It needs a server that has it, such as OpenSSH 9.9 or newer. Older servers get X25519.
+- **Against future quantum computers:** ML-KEM-768 with X25519 protects recorded traffic from being opened later. It needs OpenSSH 9.9 or newer. OpenSSH 9.0 to 9.8, as in Debian 12 and Ubuntu 24.04, protects it with sntrup761 instead. Older servers get X25519.
+- **See it yourself:** click **Host key verified** at the bottom of the window while connected. Acorn shows how this connection is protected.
 - **Refused:** host keys signed with SHA-1 (`ssh-rsa`). RSA keys with SHA-2 work.
 - **Terrapin:** strict key exchange is offered, which closes that attack when the server has it too.
 

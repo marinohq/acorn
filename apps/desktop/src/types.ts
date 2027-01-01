@@ -221,11 +221,22 @@ export type HostKeyIssue =
       fingerprint: string;
     };
 
+/** How a connection to a server is protected, in the names SSH uses. */
+export interface Safety {
+  keyExchange: string;
+  quantumSafe: boolean;
+  cipher: string;
+  hostKey: string;
+  /** Nobody in between can drop the first messages unnoticed. */
+  strict: boolean;
+}
+
 export type ConnectResult =
   | {
       status: "connected";
       sessionId: string;
       hostFingerprint: string;
+      safety?: Safety;
       /** Null unless the user asked to save the password they typed. */
       credentialSaved?: boolean | null;
       /** The terminal runs over Mosh. */

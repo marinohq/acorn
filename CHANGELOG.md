@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- See how a connection is protected, and whether a future quantum computer could open a recording of it: click **Host key verified** at the bottom of the window. Servers with OpenSSH 9.0 to 9.8 now get a quantum-safe key exchange too.
 - Separate vaults, for example for work and home: **Vault & sync → Separate vaults**, the lock screen, or `acorn --vault work`. Each has its own password, window, hosts and settings.
 - Settings that a newer Acorn saved in a host, a group, a snippet, a tunnel or a credential survive when an older Acorn changes it. Before, they were dropped, and sync carried the loss to your other computers.
 - Add hosts from a copied message, such as a chat or an email from your provider: **Hosts → Import hosts → From a copied message**. Acorn takes a password only if it is clearly one, never shows it, and can clear the clipboard afterwards.
