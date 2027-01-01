@@ -87,6 +87,7 @@ interface Props {
   links: HostLinks;
   onImport: () => void;
   onImportOther?: () => void;
+  onFromMessage?: () => void;
   onFindDevices?: () => void;
   onQuickConnect: (target: string) => void;
   onLaunchExternal?: (h: HostSummary) => void;
@@ -122,6 +123,7 @@ export function HostsView({
   links,
   onImport,
   onImportOther,
+  onFromMessage,
   onFindDevices,
   onQuickConnect,
   onLaunchExternal,
@@ -474,6 +476,9 @@ export function HostsView({
                       ...(onImportOther
                         ? [{ id: "other", label: "From another app", run: onImportOther }]
                         : []),
+                      ...(onFromMessage
+                        ? [{ id: "message", label: "From a copied message", run: onFromMessage }]
+                        : []),
                       ...(onFindDevices
                         ? [{ id: "network", label: "Find devices", run: onFindDevices }]
                         : []),
@@ -588,6 +593,7 @@ export function HostsView({
               onAdd={onAdd}
               onImport={onImport}
               onImportOther={onImportOther}
+              onFromMessage={onFromMessage}
               onFindDevices={onFindDevices}
             />
           ) : filtered.length === 0 ? (

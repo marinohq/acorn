@@ -13,6 +13,7 @@ import type {
   Extension,
   ExtensionOutput,
   FolderVault,
+  FoundServer,
   GroupInput,
   GroupSummary,
   HealthFinding,
@@ -33,6 +34,7 @@ import type {
   SnippetSummary,
   SyncResult,
   SystemFont,
+  TakenServer,
   TerminalEvent,
   TerminalTheme,
   ThemePreset,
@@ -95,6 +97,10 @@ export interface BackendClient {
   otherAppRead?(path: string): Promise<OtherApp>;
   otherAppImport?(path: string): Promise<number>;
   /** Devices in this computer's private networks. */
+  /** Servers in the copied text. `null`: here only the page can read the clipboard. */
+  messageRead?(text?: string): Promise<FoundServer[] | null>;
+  messageTake?(chosen: TakenServer[], clearClipboard: boolean): Promise<number>;
+  messageForget?(): Promise<void>;
   networkDevices?(): Promise<NetworkDevices>;
   /** Save some of them as hosts, chosen by address. Returns how many were added. */
   networkImport?(addresses: string[]): Promise<number>;
@@ -380,6 +386,18 @@ class TauriBackendClient implements BackendClient {
 
   importKeyFiles(): Promise<KeyImport> {
     return invoke("import_key_files");
+  }
+
+  messageRead(text?: string): Promise<FoundServer[] | null> {
+    return invoke("message_read", { text: text ?? null });
+  }
+
+  messageTake(chosen: TakenServer[], clearClipboard: boolean): Promise<number> {
+    return invoke("message_take", { chosen, clearClipboard });
+  }
+
+  messageForget(): Promise<void> {
+    return invoke("message_forget");
   }
 
   networkDevices(): Promise<NetworkDevices> {

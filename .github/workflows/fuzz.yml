@@ -35,6 +35,8 @@ jobs:
             target: fuzz_backup_import
           - dir: crates/core-ssh
             target: parse_known_hosts
+          - dir: crates/core-ssh
+            target: read_message
           - dir: crates/core-sshconfig
             target: parse_sshconfig
     steps:

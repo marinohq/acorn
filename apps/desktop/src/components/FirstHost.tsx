@@ -1,4 +1,12 @@
-import { ChevronRight, FileDown, Keyboard, Plug, Radar, Replace } from "lucide-react";
+import {
+  ChevronRight,
+  FileDown,
+  Keyboard,
+  MessageSquareText,
+  Plug,
+  Radar,
+  Replace,
+} from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { parseAddress } from "../lib/findHost";
 import { modalHasFocus } from "../lib/modal";
@@ -12,6 +20,7 @@ export function FirstHost({
   onAdd,
   onImport,
   onImportOther,
+  onFromMessage,
   onFindDevices,
 }: {
   onQuickConnect: (target: string) => void;
@@ -19,6 +28,7 @@ export function FirstHost({
   onAdd: (address?: string) => void;
   onImport: () => void;
   onImportOther?: () => void;
+  onFromMessage?: () => void;
   onFindDevices?: () => void;
 }) {
   const [text, setText] = useState("");
@@ -74,6 +84,14 @@ export function FirstHost({
             title="From another app"
             note="PuTTY, MobaXterm, Termius or a table"
             onClick={onImportOther}
+          />
+        )}
+        {onFromMessage && (
+          <Way
+            icon={<MessageSquareText size={18} />}
+            title="From a copied message"
+            note="An email or a chat with the address in it"
+            onClick={onFromMessage}
           />
         )}
         {onFindDevices && (

@@ -21,3 +21,10 @@ path = "fuzz_targets/parse_known_hosts.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "read_message"
+path = "fuzz_targets/read_message.rs"
+test = false
+doc = false
+bench = false
