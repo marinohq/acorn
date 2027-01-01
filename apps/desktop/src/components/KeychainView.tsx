@@ -120,7 +120,12 @@ export function KeychainView({
           actions={
             <>
               {client.generateKey && (
-                <button type="button" className="btn" onClick={() => setKeyDialog({})}>
+                <button
+                  type="button"
+                  id="create-key"
+                  className="btn"
+                  onClick={() => setKeyDialog({})}
+                >
                   <KeyRound size={15} aria-hidden="true" /> Create SSH key
                 </button>
               )}

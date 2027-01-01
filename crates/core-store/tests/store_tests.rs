@@ -461,6 +461,17 @@ fn joining_that_fails_leaves_no_vault() {
         store.join_transaction(&info, &header, |_| Ok((Default::default(), ())));
     r.unwrap();
     assert_eq!(store.list_vaults().unwrap().len(), 1);
+
+    // A second one would never be opened.
+    let second = VaultInfo {
+        id: VaultId::new(),
+        ..info
+    };
+    let (header, _, _) = create_vault(second.id, &test_pw("pw"), KdfParams::owasp_floor()).unwrap();
+    let r: Result<(), StoreError> =
+        store.join_transaction(&second, &header, |_| Ok((Default::default(), ())));
+    assert!(matches!(r, Err(StoreError::AlreadyHasVault)));
+    assert_eq!(store.list_vaults().unwrap().len(), 1);
 }
 
 /// Runs one test of this program with a limit on the size of files, which stands for a full disk.

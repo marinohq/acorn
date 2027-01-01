@@ -403,7 +403,12 @@ pub async fn tunnel_start(
         if state.sessions.lock().await.contains_key(&on) {
             return Err(RUNS_ALREADY.to_owned());
         }
-        if let Some(old) = state.active_tunnels.lock().await.remove(&tunnel_id) {
+        let mut running = state.active_tunnels.lock().await;
+        // Another start may have been quicker, and its tunnel lives.
+        if running.get(&tunnel_id).is_some_and(|m| m.session_id != on) {
+            return Err(RUNS_ALREADY.to_owned());
+        }
+        if let Some(old) = running.remove(&tunnel_id) {
             old.tunnel.stop();
         }
     }

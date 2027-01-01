@@ -42,8 +42,14 @@ pub fn vault_name(typed: &str) -> Result<String, String> {
 /// The folder with all vaults that have a name.
 #[must_use]
 pub fn vaults_dir() -> Option<PathBuf> {
+    Some(own_dir()?.join("vaults"))
+}
+
+/// Where Acorn keeps the usual vault, the ones with a name, and what belongs to them.
+#[must_use]
+pub fn own_dir() -> Option<PathBuf> {
     let base = data_dir(Platform::current(), |k| std::env::var_os(k))?;
-    Some(base.join(crate::DATA_DIR_NAME).join("vaults"))
+    Some(base.join(crate::DATA_DIR_NAME))
 }
 
 /// Folder of the vault `name` in `vaults`. An existing one is found in any case, since `Work` and

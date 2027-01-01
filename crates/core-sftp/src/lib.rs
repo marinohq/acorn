@@ -11,7 +11,7 @@ mod replace_tests;
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use core_ssh::Session;
 use russh_sftp::client::SftpSession;
@@ -422,11 +422,28 @@ impl SftpClient {
     /// # Errors
     /// [`SftpError::TooLarge`] for more than `max` bytes, whatever size the server names.
     pub async fn read_small(&self, path: &str, max: u64) -> Result<Vec<u8>, SftpError> {
+        self.read_counted(path, max, &AtomicU64::new(0)).await
+    }
+
+    /// [`SftpClient::read_small`], which adds what came to `total`, also when it fails. A server
+    /// could otherwise send a lot, and then an error.
+    ///
+    /// # Errors
+    /// As [`SftpClient::read_small`].
+    pub async fn read_counted(
+        &self,
+        path: &str,
+        max: u64,
+        total: &AtomicU64,
+    ) -> Result<Vec<u8>, SftpError> {
         let file = self.inner.open(path).await.map_err(protocol)?;
         let mut bytes = Vec::new();
-        file.take(max.saturating_add(1))
+        let read = file
+            .take(max.saturating_add(1))
             .read_to_end(&mut bytes)
-            .await?;
+            .await;
+        total.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        read?;
         if bytes.len() as u64 > max {
             return Err(SftpError::TooLarge);
         }

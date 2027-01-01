@@ -85,15 +85,25 @@ where
                 i += 1;
             }
             "connect" => {
-                i += 1;
-                let address = if args.get(i).is_some_and(|a| a == "--address") {
-                    i += 2;
-                    let given = args.get(i - 1).cloned();
-                    Some(given.ok_or("--address requires one of the addresses of the host")?)
-                } else {
-                    None
-                };
-                let Some(target) = args.get(i) else {
+                let (mut target, mut address) = (None, None);
+                let mut rest = args[i + 1..].iter();
+                while let Some(arg) = rest.next() {
+                    match arg.as_str() {
+                        "--address" if address.is_none() => {
+                            let given = rest.next().filter(|a| !a.starts_with('-'));
+                            address = Some(
+                                given
+                                    .ok_or("--address requires one of the addresses of the host")?
+                                    .clone(),
+                            );
+                        }
+                        other if other.starts_with('-') || target.is_some() => {
+                            return Err(format!("unknown connect option: {other}"));
+                        }
+                        _ => target = Some(arg),
+                    }
+                }
+                let Some(target) = target else {
                     return Err("connect requires a host ID, label, or user@host[:port]".into());
                 };
                 return Ok(CliArgs {
@@ -314,6 +324,26 @@ mod tests {
                 },
             }
         );
+        // Before or after the host, and never ignored.
+        for args in [
+            ["connect", "nas", "--address", "100.64.0.7"],
+            ["connect", "--address", "100.64.0.7", "nas"],
+        ] {
+            assert_eq!(
+                parse_args(args).unwrap().command,
+                Command::Connect {
+                    target: "nas".into(),
+                    address: Some("100.64.0.7".into()),
+                }
+            );
+        }
+        for wrong in [
+            &["connect", "nas", "--address"][..],
+            &["connect", "nas", "extra"],
+            &["connect", "nas", "--port", "22"],
+        ] {
+            assert!(parse_args(wrong).is_err(), "{wrong:?}");
+        }
         assert_eq!(
             parse_args(["export-config"]).unwrap().command,
             Command::ExportConfig

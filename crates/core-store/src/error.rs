@@ -13,6 +13,8 @@ pub enum StoreError {
     Domain(#[from] ValidationError),
     #[error("vault not found: {0}")]
     VaultNotFound(VaultId),
+    #[error("there is already a vault here")]
+    AlreadyHasVault,
     #[error("item not found: {0}")]
     ItemNotFound(ItemId),
     #[error("this was changed by another program or a sync in the meantime; look at it again")]

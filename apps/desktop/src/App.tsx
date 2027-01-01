@@ -162,7 +162,7 @@ const SETTINGS: ReadonlyArray<
   ],
   ["password", "Change the master password", "vault", "recovery key", "password-title"],
   ["agent", "SSH agent", "vault", "ssh-agent keys forward socket", "agent-title"],
-  ["new-key", "Create an SSH key", "keychain", "generate key ed25519 public", "cred-title"],
+  ["new-key", "Create an SSH key", "keychain", "generate key ed25519 public", "create-key"],
   ["host-keys", "Trusted host keys", "keychain", "known hosts fingerprint", "kh-title"],
 ];
 /** Fetched one after the other once the app is at rest, so that each opens at once. */
@@ -371,11 +371,15 @@ function AppShell({ client }: { client: BackendClient }) {
   const [settings, setSettingsState] = useState<TerminalSettings>(() => loadSettings());
 
   const [view, setView] = useState<View>("start");
-  /** The next visit to Appearance opens here. */
-  const [appearanceTab, setAppearanceTab] = useState<AppearanceTab>("looks");
+  /** The next visit to Appearance opens here. `asked` counts: the page may show another tab by now, and be asked for this one again. */
+  const [appearance, setAppearance] = useState({ tab: "looks" as AppearanceTab, asked: 0 });
+  const setAppearanceTab = useCallback(
+    (tab: AppearanceTab) => setAppearance((a) => ({ tab, asked: a.asked + 1 })),
+    [],
+  );
   useEffect(() => {
     if (view !== "appearance") setAppearanceTab("looks");
-  }, [view]);
+  }, [view, setAppearanceTab]);
   const [tabs, setTabs] = useState<SessionTabState[]>([]);
   const [panes, setPanes] = useState<PaneTree | null>(null);
   /** Splits whose connection isn't there yet. They have a place on screen, but are no session. */
@@ -712,6 +716,7 @@ function AppShell({ client }: { client: BackendClient }) {
     setCredentials([]);
     setSnippets([]);
     setSnippetRun(null);
+    waitingSnippet.current = null;
     setEditingHost(undefined);
     setEditingGroup(undefined);
     setNewAddress(undefined);
@@ -1143,7 +1148,9 @@ function AppShell({ client }: { client: BackendClient }) {
           asSplit,
         );
         if (waitingSnippet.current && !ended) {
-          setSnippetRun({ id: waitingSnippet.current, nonce: Date.now(), showOnly: true });
+          const id = waitingSnippet.current;
+          waitingSnippet.current = null;
+          setSnippetRun({ id, nonce: Date.now(), showOnly: true });
           setView("snippets");
         }
         if (ended?.lost && settingsRef.current.autoReconnect !== false)
@@ -2404,6 +2411,7 @@ function AppShell({ client }: { client: BackendClient }) {
     reopenTab,
     prefs.layout.list,
     toggleSidebar,
+    setAppearanceTab,
   ]);
   /** Read when the palette opens. Another command ran in the terminal draws nothing here. */
   const withPast = useMemo(() => {
@@ -3322,8 +3330,8 @@ function AppShell({ client }: { client: BackendClient }) {
                       )}
                       {view === "appearance" && (
                         <AppearanceView
-                          key={appearanceTab}
-                          initialTab={appearanceTab}
+                          key={appearance.asked}
+                          initialTab={appearance.tab}
                           client={client}
                           settings={settings}
                           onUpdate={updateSettings}

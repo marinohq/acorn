@@ -68,6 +68,25 @@ it("opens a setting where it is, with the keyboard on it", async () => {
   );
 });
 
+it("goes to a setting again after another tab was looked at", async () => {
+  const user = userEvent.setup();
+  render(<App client={await withNas()} />);
+  await screen.findAllByText("nas");
+  const go = async () => {
+    await user.keyboard("{Control>}{Shift>}p{/Shift}{/Control}");
+    const palette = await screen.findByRole("dialog");
+    await user.type(within(palette).getByRole("combobox"), "pictures in the");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: /Pictures in the terminal/ })).toHaveFocus(),
+    );
+  };
+  await go();
+  await user.click(screen.getByRole("tab", { name: "Interface" }));
+  expect(screen.queryByRole("switch", { name: /Pictures in the terminal/ })).toBeNull();
+  await go();
+});
+
 it("edits a server by name from the palette", async () => {
   const user = userEvent.setup();
   render(<App client={await withNas()} />);

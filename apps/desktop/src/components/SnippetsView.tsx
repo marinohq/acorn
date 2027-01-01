@@ -84,6 +84,12 @@ export function SnippetsView({
     void load();
   }, [load]);
 
+  // With a list on screen nothing else would say that it is an old one.
+  const some = snippets.length > 0;
+  useEffect(() => {
+    if (failed !== null && some) notify(failed, "error");
+  }, [failed, some, notify]);
+
   const run = useCallback(
     async (s: SnippetSummary, values: Record<string, string>) => {
       if (!targetTitle) {

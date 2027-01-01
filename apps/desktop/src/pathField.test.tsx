@@ -25,23 +25,26 @@ function field(choosePath?: (what: WantedPath) => Promise<string | null>) {
 test("a path can be chosen in the system's window", async () => {
   const choosePath = vi.fn(async () => "/home/me/b.age");
   const user = field(choosePath);
-  await user.click(screen.getByRole("button", { name: "Choose…" }));
+  await user.click(screen.getByRole("button", { name: "Choose… Backup file" }));
   expect(choosePath).toHaveBeenCalledWith("backup");
-  expect(screen.getByLabelText("Backup file")).toHaveValue("/home/me/b.age");
+  expect(screen.getByLabelText("Backup file", { selector: "input" })).toHaveValue("/home/me/b.age");
 });
 
 test("closing that window keeps what was typed", async () => {
   const user = field(async () => null);
-  await user.click(screen.getByRole("button", { name: "Choose…" }));
-  expect(screen.getByLabelText("Backup file")).toHaveValue("/typed");
+  await user.click(screen.getByRole("button", { name: "Choose… Backup file" }));
+  expect(screen.getByLabelText("Backup file", { selector: "input" })).toHaveValue("/typed");
 });
 
 test("what goes wrong there is said, and a path can still be typed", async () => {
   const user = field(async () => {
     throw new Error("no window");
   });
-  await user.click(screen.getByRole("button", { name: "Choose…" }));
+  await user.click(screen.getByRole("button", { name: "Choose… Backup file" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("no window");
-  await user.type(screen.getByLabelText("Backup file"), "/more");
-  expect(screen.getByLabelText("Backup file")).toHaveValue("/typed/more");
+  expect(screen.getByLabelText("Backup file", { selector: "input" })).toHaveAccessibleDescription(
+    "no window",
+  );
+  await user.type(screen.getByLabelText("Backup file", { selector: "input" }), "/more");
+  expect(screen.getByLabelText("Backup file", { selector: "input" })).toHaveValue("/typed/more");
 });

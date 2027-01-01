@@ -1115,13 +1115,15 @@ fn json_files(dir: &Path) -> Result<Vec<PathBuf>, SyncError> {
         return Ok(Vec::new());
     }
     let mut files = Vec::new();
+    let mut looked_at = 0;
     for entry in std::fs::read_dir(dir)? {
+        looked_at += 1;
+        if looked_at > MAX_FILES {
+            return Err(SyncError::TooBig);
+        }
         let path = entry?.path();
         if path.extension().is_some_and(|e| e == "json") {
             files.push(path);
-        }
-        if files.len() > MAX_FILES {
-            return Err(SyncError::TooBig);
         }
     }
     Ok(files)
