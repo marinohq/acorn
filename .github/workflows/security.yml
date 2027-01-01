@@ -20,8 +20,6 @@ concurrency:
 jobs:
   codeql:
     name: CodeQL (${{ matrix.language }})
-    # Code scanning is free for public repositories only, so this starts by itself once Acorn is public.
-    if: ${{ !github.event.repository.private }}
     permissions:
       contents: read
       actions: read
@@ -52,6 +50,7 @@ jobs:
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
+          config-file: .github/codeql.yml
 
       - name: Autobuild
         uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
@@ -63,7 +62,7 @@ jobs:
 
   scorecard:
     name: OpenSSF Scorecard
-    if: github.event_name != 'pull_request' && !github.event.repository.private
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       security-events: write

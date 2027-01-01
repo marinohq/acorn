@@ -3,7 +3,7 @@
 Acorn: a local-first, cross-platform SSH client and infrastructure manager (desktop, TUI, mobile).
 `CLAUDE.md` is a symlink to this file. Edit `AGENTS.md` only. On Windows, clone with `git config core.symlinks true` and enable Developer Mode. Otherwise the symlink becomes a text file containing `AGENTS.md`.
 
-## Status: pre-release, private repository
+## Status: pre-release, public repository
 
 The core crates, the desktop app (`apps/desktop`) and the TUI (`apps/tui`) exist and pass their tests, with known bugs listed in `localspace/research/e2e-test-report-2026-12-17.md`. Do not invent commands, crates, or directories. Everything marked **(proposed)** is undecided until there's a record in `localspace/decisions/`.
 
@@ -40,6 +40,7 @@ python3 tools/e2e/oldpc.py --app <bin> [--memory 512] [--exact]  # the app on a 
 ./dev coverage        # lines of the vault and SSH crates that no test reaches (fails under 90%)
 ./dev bench           # timings of the core crates (criterion). Memory limits run in ./dev test (tools/bench)
 ./dev scan            # known holes in the two container images (Trivy)
+tools/version.sh      # the version, if it is the same in Cargo.toml, src-tauri/Cargo.toml and package.json
 ./dev metrics         # sizes of images, app and bundle; load of the running test servers
 ./dev disk            # free space + what this project uses
 ./dev prune [--deep]  # delete regenerable build output only (see Disk and cleanup)

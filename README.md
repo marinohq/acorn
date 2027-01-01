@@ -7,6 +7,10 @@
 **A local-first, open-source SSH workspace.** Hosts, terminals, tunnels, files and snippets, encrypted on your device.
 No account, no cloud, no subscription.
 
+[![CI](https://github.com/marinohq/acorn/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/marinohq/acorn/actions/workflows/ci.yml)
+[![Security](https://github.com/marinohq/acorn/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/marinohq/acorn/actions/workflows/security.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/marinohq/acorn/badge)](https://scorecard.dev/viewer/?uri=github.com/marinohq/acorn)
+
 `MIT OR Apache-2.0` · Rust core · Tauri 2 desktop · pre-release
 
 <img src="docs/assets/demo.webp" width="880" alt="Acorn demo: searching hosts, connecting through a jump host with a live connection timeline, opening a second session from the command palette, splitting panels, port forwarding and switching looks">

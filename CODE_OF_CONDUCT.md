@@ -10,7 +10,7 @@ In short:
 
 ## Reporting
 
-Report unacceptable behaviour privately to the maintainers. Until a public repository with a dedicated contact exists, contact the repository maintainer directly. All reports are reviewed promptly and kept confidential.
+Report unacceptable behaviour privately to the maintainers, through the [private report form](https://github.com/marinohq/acorn/security/advisories/new). Start the title with "Conduct". Only the maintainers can read it. If it is about a maintainer, or you'd rather not write to them, [report it to GitHub](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam). All reports are reviewed promptly and kept confidential.
 
 ## Enforcement
 

@@ -1,0 +1,9 @@
+# Tests need fixed keys and passwords, and CodeQL reports each of them as critical.
+# Tests inside a source file can't be left out here: check such a report and dismiss it as "used in tests".
+paths-ignore:
+  - "**/tests/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - tools/bench
+  # Other people's code with one change of ours, see its README.
+  - apps/desktop/src-tauri/vendor

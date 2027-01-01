@@ -4,7 +4,7 @@
 
 Please **do not** report security vulnerabilities through public GitHub issues, discussions, or pull requests.
 
-Instead, report them privately with [GitHub Private Vulnerability Reporting](https://github.com/marinohq/acorn/security/advisories/new). Until the repository is public, contact a maintainer directly.
+Instead, report them privately with [GitHub Private Vulnerability Reporting](https://github.com/marinohq/acorn/security/advisories/new).
 
 When reporting an issue, please include:
 

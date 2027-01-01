@@ -73,7 +73,8 @@ export function holdBack(
   screen: string,
 ): { why: string; at: number } | null {
   // The shell shows a marked paste first and runs nothing.
-  if (data.startsWith(PASTE_START) && data.indexOf(PASTE_END) === data.length - PASTE_END.length)
+  const end = data.indexOf(PASTE_END);
+  if (data.startsWith(PASTE_START) && end > 0 && end === data.length - PASTE_END.length)
     return null;
   let line = typed;
   let from = 0;
