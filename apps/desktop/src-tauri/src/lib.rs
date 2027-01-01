@@ -23,6 +23,7 @@ mod network;
 mod place;
 mod recording;
 mod remote;
+mod runtime;
 #[cfg(target_os = "linux")]
 mod screen_lock;
 mod stream;
@@ -1990,6 +1991,7 @@ pub fn run() {
     if let Err(e) = core_platform::no_memory_in_core_dumps() {
         tracing::warn!(error = %e, "core dumps stay as they are");
     }
+    runtime::start();
     let chosen = match vaults::Chosen::from_args(std::env::args_os()) {
         Ok(chosen) => chosen,
         // Not the usual vault instead: the user asked for another one.

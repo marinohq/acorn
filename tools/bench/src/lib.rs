@@ -1,10 +1,16 @@
 //! The same work for the memory tests (`tests/heap.rs`) and the timings (`benches/core.rs`).
 
-use core_domain::{Host, Hostname, ItemId, ItemMeta, ItemPayload, Label, Port, Timestamp, VaultId};
+use std::path::Path;
+
+use core_domain::{
+    Host, Hostname, ItemId, ItemMeta, ItemPayload, Label, Port, Timestamp, VaultId, VaultInfo,
+};
 use core_mosh::{Aes128Ocb3, Direction, Packet};
 use core_ssh::KnownHostsFile;
 use core_sshconfig::ParseOptions;
-use core_vault::{KdfParams, SealedItem, UnlockedVault, create_vault};
+use core_store::VaultStore;
+use core_sync::{Accept, sync_vault};
+use core_vault::{KdfParams, SealedItem, UnlockedVault, VaultHeader, create_vault};
 use secrecy::SecretString;
 
 /// A vault and `n` servers in it, encrypted.
@@ -14,31 +20,65 @@ use secrecy::SecretString;
 #[must_use]
 #[allow(clippy::expect_used)]
 pub fn vault_with(n: usize) -> (UnlockedVault, Vec<(ItemMeta, SealedItem)>) {
-    let vault_id = VaultId::new();
-    let password = SecretString::from("correct horse battery staple".to_owned());
-    let (_, vault, _) =
-        create_vault(vault_id, &password, KdfParams::owasp_floor()).expect("a vault");
+    let (_, vault) = new_vault();
     let items = (0..n)
         .map(|i| {
-            let payload = ItemPayload::Host(Host::new(
-                Label::new(format!("web-{i}")).expect("a label"),
-                Hostname::new(format!("web-{i}.example.com")).expect("a host name"),
-            ));
-            let meta = ItemMeta {
-                id: ItemId::new(),
-                vault_id,
-                kind: payload.kind(),
-                schema_version: 1,
-                revision: 1,
-                created_at: Timestamp(0),
-                updated_at: Timestamp(0),
-                deleted: false,
-            };
+            let (meta, payload) = server(vault.vault_id(), i);
             let sealed = vault.seal(&meta, &payload).expect("sealed");
             (meta, sealed)
         })
         .collect();
     (vault, items)
+}
+
+#[allow(clippy::expect_used)]
+fn new_vault() -> (VaultHeader, UnlockedVault) {
+    let password = SecretString::from("correct horse battery staple".to_owned());
+    let made = create_vault(VaultId::new(), &password, KdfParams::owasp_floor());
+    let (header, vault, _) = made.expect("a vault");
+    (header, vault)
+}
+
+#[allow(clippy::expect_used)]
+fn server(vault_id: VaultId, i: usize) -> (ItemMeta, ItemPayload) {
+    let payload = ItemPayload::Host(Host::new(
+        Label::new(format!("web-{i}")).expect("a label"),
+        Hostname::new(format!("web-{i}.example.com")).expect("a host name"),
+    ));
+    let meta = ItemMeta {
+        id: ItemId::new(),
+        vault_id,
+        kind: payload.kind(),
+        schema_version: 1,
+        revision: 1,
+        created_at: Timestamp(0),
+        updated_at: Timestamp(0),
+        deleted: false,
+    };
+    (meta, payload)
+}
+
+/// A vault with `n` servers in a database in `dir`, already synced with a folder there.
+///
+/// # Panics
+/// If the disk is full, or the fixed names stopped being valid.
+#[must_use]
+#[allow(clippy::expect_used)]
+pub fn synced_vault(dir: &Path, n: usize) -> (VaultStore, UnlockedVault) {
+    let store = VaultStore::open(&dir.join("vault.db")).expect("a database");
+    let (header, vault) = new_vault();
+    let info = VaultInfo {
+        id: vault.vault_id(),
+        name: Label::new("Personal").expect("a label"),
+        created_at: Timestamp(0),
+    };
+    store.create_vault(&info, &header).expect("stored");
+    for i in 0..n {
+        let (meta, payload) = server(info.id, i);
+        store.put_item(&vault, &meta, &payload).expect("stored");
+    }
+    sync_vault(&store, &vault, dir, Accept::default()).expect("synced");
+    (store, vault)
 }
 
 /// Decrypts everything, as unlocking does.
