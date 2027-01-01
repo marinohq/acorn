@@ -41,7 +41,9 @@ The line between page and backend is the most important one in Acorn. The page s
 
 - **It never gets** a saved password or private key back.
 - **It does see** what you type or paste into it, such as your master password, and your recovery key when it is shown.
-- **It could still do harm** while the vault is open: type into your open sessions, for example. So it loads nothing from the internet, and its content rules (CSP) allow only its own scripts.
+- **It could still do harm** while the vault is open: type into your sessions, have a saved password sent to a server of its choice by changing a host, or read and write your files through a transfer.
+
+So the work goes into keeping it from being taken over: it loads nothing from the internet, and its content rules (CSP) allow only its own scripts.
 
 Settings, recordings and files you are editing are on the disk without encryption. [Privacy](privacy.md#what-it-keeps) lists them.
 
@@ -104,7 +106,7 @@ flowchart LR
   key --> items[Every item<br/>encrypted by itself]
 ```
 
-While the vault is open, its items are in memory. Locking removes them and the vault key, and ends the sessions. Methods and sizes: [How Acorn encrypts](encryption.md).
+While the vault is open, its items are in memory. Locking removes them and the vault key, and ends the sessions in the window. Methods and sizes: [How Acorn encrypts](encryption.md).
 
 ## 6. What happens when you sync
 
@@ -117,17 +119,18 @@ sequenceDiagram
   A->>M: last: its counter, "I am at change 42"
   B->>M: fetches what is different
   Note over B: checks every seal<br/>and the counters
-  Note over B: changed on one side: takes it<br/>changed on both: keeps both
+  Note over B: changed on one side: takes it<br/>changed on both: keeps both,<br/>one as a copy
 ```
 
 The seal is an HMAC-SHA256 whose key comes from the vault key.
 
 | Whoever carries the files | |
 |---|---|
-| can't read them | They are encrypted |
+| can't read what is in them | It is encrypted. Visible are the vault's name, and number, kind, size and time of items |
 | can't change, swap or add any | The seal doesn't fit, and Acorn skips the file |
 | can't take a computer back behind what it already has | Each item knows which versions it replaces |
-| **can** hold back news | Acorn stops and asks when the whole folder went back in time. It can't notice when only some files are held back, or when a computer that joins gets an older state |
+| **can** hold back news | Acorn usually notices when the whole folder went back in time, and asks. It can't notice when only some files are held back, or when a computer that joins gets an older state |
+| **can** try master passwords, or delete everything | So choose a long one, and keep a [backup](vault-and-recovery.md#backups) |
 
 More: [Self-hosting your sync](self-hosting.md).
 
@@ -170,11 +173,12 @@ flowchart TB
 
 | Kind of check | What it covers | When |
 |---|---|---|
-| Unit and property tests | Rules, formats, thousands of random inputs | Every pull request, on Linux, Windows and macOS |
+| Unit tests | Rules and formats | Every pull request, on Linux, Windows and macOS |
+| Property tests | Thousands of random inputs, and random histories of synced computers | Every pull request, most of them on Linux |
 | Real servers in containers | Sign-in, jump hosts, files and tunnels against OpenSSH | Every pull request, on Linux |
 | A hostile server | Breaks rules that OpenSSH keeps | Every pull request |
 | Journeys | The real desktop app, clicked through, against real servers | Every pull request, on Linux |
-| Supply chain | Known holes in dependencies, licences of the Rust ones, pinned actions | Every pull request and every week |
+| Supply chain | Known holes in dependencies, licences of the Rust ones, pinned actions | Every pull request. Known holes also every week |
 | Fuzzing | Parsers for input from outside | Every week |
 
 Setup and commands: [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -186,7 +190,7 @@ Setup and commands: [CONTRIBUTING.md](../CONTRIBUTING.md).
 | No server of ours | Nobody can be forced to hand over, lose or shut down what we don't have | You bring the place where your computers meet |
 | Rust for everything that matters | Our own code can't have most memory errors. SQLite and the web view are not Rust | Slower to write |
 | The system's web view for the window | A small download, and no second browser to keep updated | It differs per system, so we test the real app, until now only on Linux |
-| Own SSH connection, not the `ssh` program | Same behaviour everywhere, keys never touch the disk | We have to follow holes in the library |
+| Own SSH connection, not the `ssh` program | Same behaviour everywhere, keys never touch the disk unencrypted | We have to follow holes in the library |
 | One encrypted item per record | A change touches one small piece, and sync can merge | Names of vaults, and number, kind, size and time of items stay visible |
 
 ## 10. Where to look
