@@ -1,6 +1,7 @@
 import { Copy } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { version } from "../../package.json";
+import type { BackendClient } from "../api/client";
 import { APP_NAME } from "../brand";
 import { search } from "../lib/search";
 import { Mascot, Wordmark } from "./Logo";
@@ -29,7 +30,24 @@ export function readNotices(file: string): { packages: string[]; notices: Notice
 export const aboutThisApp = () =>
   `${APP_NAME} ${version}\nSystem: ${navigator.platform}\nWeb view: ${navigator.userAgent}`;
 
-export function AboutPanel({ notify }: { notify: Notify }) {
+export function AboutPanel({
+  notify,
+  client,
+}: {
+  notify: Notify;
+  client?: Pick<BackendClient, "crashNote" | "crashNoteForget">;
+}) {
+  const [crash, setCrash] = useState<string | null>(null);
+  useEffect(() => {
+    let here = true;
+    void client
+      ?.crashNote?.()
+      .then((note) => here && setCrash(note))
+      .catch(() => {});
+    return () => {
+      here = false;
+    };
+  }, [client]);
   const [found, setFound] = useState<ReturnType<typeof readNotices> | null>(null);
   const [query, setQuery] = useState("");
 
@@ -68,9 +86,41 @@ export function AboutPanel({ notify }: { notify: Notify }) {
             <Copy size={14} aria-hidden="true" /> Copy details
           </button>
         </SettingRow>
+        {crash && (
+          <>
+            <SettingRow
+              label="Acorn crashed"
+              note="This note stayed on your computer. It says where in Acorn's code it happened, and nothing about you or your servers."
+            >
+              <button
+                type="button"
+                className="btn"
+                onClick={async () => {
+                  await navigator.clipboard?.writeText(crash);
+                  notify("Copied", "success");
+                }}
+              >
+                <Copy size={14} aria-hidden="true" /> Copy note
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  client?.crashNoteForget?.().then(
+                    () => setCrash(null),
+                    (err) => notify(errorText(err), "error"),
+                  )
+                }
+              >
+                Delete note
+              </button>
+            </SettingRow>
+            <pre className="crash-note">{crash}</pre>
+          </>
+        )}
         <SettingRow
           label="Private by design"
-          note="No account, no usage data, no check for updates. It talks to your servers, and to addresses you enter."
+          note="No account, no usage data, no crash reports, no check for updates. It talks to your servers, and to addresses you enter."
         >
           {null}
         </SettingRow>

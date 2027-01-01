@@ -126,7 +126,7 @@ export function AppearanceView({
             />
           )}
           {tab === "integrations" && <IntegrationsPanel client={client} />}
-          {tab === "about" && <AboutPanel notify={notify} />}
+          {tab === "about" && <AboutPanel notify={notify} client={client} />}
         </InTurn>
       </div>
     </div>

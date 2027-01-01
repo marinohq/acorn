@@ -1937,8 +1937,20 @@ fn open_window(
         .build()
 }
 
+/// What is left of the last crash. It holds nothing of the vault, so it may be read while locked.
+#[tauri::command]
+fn crash_note() -> Option<String> {
+    core_platform::crash_note("desktop")
+}
+
+#[tauri::command]
+fn crash_note_forget() -> Result<(), String> {
+    core_platform::forget_crash_note("desktop").map_err(|e| e.to_string())
+}
+
 /// Start the Tauri desktop application.
 pub fn run() {
+    core_platform::keep_crash_notes("desktop", env!("CARGO_PKG_VERSION"), || {});
     #[cfg(target_os = "linux")]
     graphics::choose_drawing();
     if let Err(e) = core_platform::no_memory_in_core_dumps() {
@@ -2013,6 +2025,8 @@ pub fn run() {
             message::message_read,
             message::message_take,
             message::message_copied,
+            crash_note,
+            crash_note_forget,
             message::message_forget,
             clipboard_picture,
             known_hosts_list,

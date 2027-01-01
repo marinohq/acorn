@@ -4,10 +4,12 @@
 //! The rules are pure functions over an injected environment lookup, so every system can be
 //! tested from any system.
 
+mod crash;
 mod links;
 mod programs;
 mod vaults;
 
+pub use crash::{crash_note, forget_crash_note, keep_crash_notes, note_path};
 pub use links::{is_web_link, open_in_text_editor, open_web_link};
 pub use programs::{find_program, helper_program};
 pub use vaults::{

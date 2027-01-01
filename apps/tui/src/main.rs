@@ -53,6 +53,7 @@ use crate::prefs::Prefs;
 #[tokio::main]
 async fn main() {
     let _ = core_platform::no_memory_in_core_dumps();
+    core_platform::keep_crash_notes("tui", env!("CARGO_PKG_VERSION"), leave_terminal_usable);
     let _ = core_platform::protect_data_dir();
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(a) => a,
@@ -85,6 +86,24 @@ async fn main() {
     if let Err(e) = result {
         eprintln!("acorn-tui: {e}");
         std::process::exit(1);
+    }
+}
+
+/// After a crash the shell would otherwise have no echo and no cursor.
+fn leave_terminal_usable() {
+    // A task that crashes on another thread doesn't end the program, which still draws.
+    if std::thread::current().name() != Some("main")
+        || !crossterm::terminal::is_raw_mode_enabled().unwrap_or(false)
+    {
+        return;
+    }
+    let _ = disable_raw_mode();
+    let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+    if let Some(path) = core_platform::note_path("tui") {
+        eprintln!(
+            "There is a note about this crash, only on this computer: {}",
+            path.display()
+        );
     }
 }
 
