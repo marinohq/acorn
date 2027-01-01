@@ -757,24 +757,42 @@ export class DemoBackendClient implements BackendClient {
   async deleteGroup(id: string): Promise<void> {
     this.groups = this.groups.filter((g) => g.id !== id);
   }
+  private credentials: CredentialSummary[] = [
+    {
+      id: "cred-ed25519",
+      label: "ops-ed25519 (Hardware)",
+      username: "deploy",
+      method: "private_key",
+    },
+    { id: "cred-agent", label: "Built-in Vault Agent", username: "ops", method: "agent" },
+  ];
   async listCredentials(): Promise<CredentialSummary[]> {
-    return [
-      {
-        id: "cred-ed25519",
-        label: "ops-ed25519 (Hardware)",
-        username: "deploy",
-        method: "private_key",
-      },
-      { id: "cred-agent", label: "Built-in Vault Agent", username: "ops", method: "agent" },
-    ];
+    return [...this.credentials];
+  }
+  async updateCredential(
+    id: string,
+    label: string,
+    username: string | null,
+    secret: NewCredentialInput | null,
+  ): Promise<CredentialSummary> {
+    const old = this.credentials.find((c) => c.id === id);
+    if (!old) throw new Error("credential not found");
+    const next = { ...old, label, username, method: secret?.method ?? old.method };
+    this.credentials = this.credentials.map((c) => (c.id === id ? next : c));
+    return next;
+  }
+  async deleteCredential(id: string): Promise<void> {
+    this.credentials = this.credentials.filter((c) => c.id !== id);
   }
   async createCredential(input: NewCredentialInput): Promise<CredentialSummary> {
-    return {
+    const made = {
       id: `cred-${Date.now()}`,
       label: input.label,
       username: input.username,
       method: input.method,
     };
+    this.credentials = [...this.credentials, made];
+    return made;
   }
   async listKnownHosts(): Promise<KnownHostSummary[]> {
     return [

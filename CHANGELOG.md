@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Rename a credential, replace its secret, or delete it, in **Keychain**. Before deleting, Acorn names the hosts that use it.
 - The map: your servers by the way that leads to them, from this computer through jump hosts, proxies and groups. Long ways fold, the search works in it, and arrow keys walk it. It is the first thing to see on a new installation; everyone else finds it beside List and Grid.
 - When a connection fails or drops, the way to the server shows how far it got: which stops answered and where the line broke. If Acorn can't tell, it says so.
 - Sync through your own server: any NAS, Raspberry Pi or rented server you reach over SSH. Nothing is installed there, and it can't read or change anything unnoticed. Also in `acorn-tui` (`sync --server`, `join --server`). For people without a server there is a tiny one in a container, see [Self-hosting your sync](docs/self-hosting.md).
@@ -154,6 +155,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- A backup needs a passphrase of at least 8 characters, typed twice. One letter was enough, and a slip was only noticed when the backup was needed.
 - Acorn no longer repeats a refused sign-in by itself after a lost connection. Ten in a row could get your address blocked by the server.
 - Opening the form for a new server right after unlocking could send your typing to the page behind it.
 - Windows: a server's file you saved again within a few milliseconds of its transfer, at the same length, could be deleted here without being sent.

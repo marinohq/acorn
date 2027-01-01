@@ -8,16 +8,24 @@ interface Props {
   onCreate: (input: NewCredentialInput) => Promise<CredentialSummary>;
   onCreated: (c: CredentialSummary) => void;
   onCancel?: () => void;
+  /** Change this one instead. Its secret isn't known here: it stays unless a new one is entered. */
+  credential?: CredentialSummary;
+  onUpdate?: (
+    label: string,
+    username: string | null,
+    secret: NewCredentialInput | null,
+  ) => Promise<CredentialSummary>;
 }
 
 /**
  * New-credential form. Secret fields are cleared from React state the moment
  * the form is submitted; only non-secret metadata ever comes back from the backend.
  */
-export function CredentialForm({ onCreate, onCreated, onCancel }: Props) {
-  const [label, setLabel] = useState("");
-  const [username, setUsername] = useState("");
-  const [method, setMethod] = useState<CredentialMethod>("private_key");
+export function CredentialForm({ onCreate, onCreated, onCancel, credential, onUpdate }: Props) {
+  const [label, setLabel] = useState(credential?.label ?? "");
+  const [username, setUsername] = useState(credential?.username ?? "");
+  const [method, setMethod] = useState<CredentialMethod>(credential?.method ?? "private_key");
+  const [replacing, setReplacing] = useState(!credential);
   const [password, setPassword] = useState("");
   const [privateKey, setPrivateKey] = useState("");
   const [passphrase, setPassphrase] = useState("");
@@ -51,7 +59,10 @@ export function CredentialForm({ onCreate, onCreated, onCancel }: Props) {
           : { ...base, method: "agent" };
     setBusy(true);
     try {
-      const created = await onCreate(payload);
+      const created =
+        credential && onUpdate
+          ? await onUpdate(base.label, base.username, replacing ? payload : null)
+          : await onCreate(payload);
       onCreated(created);
       setLabel("");
       setUsername("");
@@ -64,22 +75,16 @@ export function CredentialForm({ onCreate, onCreated, onCancel }: Props) {
   }
 
   return (
-    <Form className="form-card" onSubmit={submit} aria-label="Create credential">
+    <Form
+      className="form-card"
+      onSubmit={submit}
+      aria-label={credential ? "Edit credential" : "Create credential"}
+    >
       {error && (
         <div className="alert alert-error" role="alert">
           {error}
         </div>
       )}
-      <Segmented<CredentialMethod>
-        label="Authentication method"
-        value={method}
-        onChange={setMethod}
-        options={[
-          { value: "private_key", label: "Private key" },
-          { value: "password", label: "Password" },
-          { value: "agent", label: "SSH agent" },
-        ]}
-      />
       <div className="grid-2">
         <label className="field">
           <span>Credential label</span>
@@ -100,7 +105,29 @@ export function CredentialForm({ onCreate, onCreated, onCancel }: Props) {
           />
         </label>
       </div>
-      {method === "password" && (
+      {credential && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={replacing}
+            onChange={(e) => setReplacing(e.target.checked)}
+          />
+          <span>Replace the secret</span>
+        </label>
+      )}
+      {replacing && (
+        <Segmented<CredentialMethod>
+          label="Authentication method"
+          value={method}
+          onChange={setMethod}
+          options={[
+            { value: "private_key", label: "Private key" },
+            { value: "password", label: "Password" },
+            { value: "agent", label: "SSH agent" },
+          ]}
+        />
+      )}
+      {replacing && method === "password" && (
         <label className="field">
           <span>Password</span>
           <span className="input-affix">
@@ -122,7 +149,7 @@ export function CredentialForm({ onCreate, onCreated, onCancel }: Props) {
           </span>
         </label>
       )}
-      {method === "private_key" && (
+      {replacing && method === "private_key" && (
         <>
           <label className="field">
             <span>Private key (OpenSSH or PEM)</span>
@@ -158,13 +185,17 @@ export function CredentialForm({ onCreate, onCreated, onCancel }: Props) {
           </label>
         </>
       )}
-      {method === "agent" && (
+      {replacing && method === "agent" && (
         <p className="muted small">
           Signs with keys from your running SSH agent (<code>SSH_AUTH_SOCK</code>). Nothing secret
           is stored.
         </p>
       )}
-      <p className="muted small">Encrypted into your vault. It never comes back to this window.</p>
+      <p className="muted small">
+        {replacing
+          ? "Encrypted into your vault. It never comes back to this window."
+          : "What it signs in with stays as it is."}
+      </p>
       <div className="row-end">
         {onCancel && (
           <button type="button" className="btn" onClick={onCancel}>
@@ -172,7 +203,7 @@ export function CredentialForm({ onCreate, onCreated, onCancel }: Props) {
           </button>
         )}
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          Save credential
+          {credential ? "Save changes" : "Save credential"}
         </button>
       </div>
     </Form>

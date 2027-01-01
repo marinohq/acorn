@@ -76,6 +76,14 @@ pub enum VaultError {
     #[error("backup passphrase must not be empty or blank")]
     EmptyPassphrase,
 
+    /// A new backup would be easier to open than the vault: whoever has the file can try
+    /// passphrases without end.
+    #[error("the backup passphrase needs at least {min} characters")]
+    PassphraseTooShort {
+        /// Fewest characters.
+        min: usize,
+    },
+
     /// Backup input or decrypted payload exceeded the maximum allowed size.
     #[error("backup exceeds maximum allowed size of {max} bytes")]
     BackupTooLarge { max: usize },

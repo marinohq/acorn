@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::value::RawValue;
 use zeroize::Zeroizing;
 
-use crate::VaultError;
+use crate::{MIN_PASSWORD_CHARS, VaultError};
 
 /// Maximum accepted backup size (both encrypted input and decrypted plaintext): 64 MiB.
 pub const MAX_BACKUP_BYTES: usize = 64 * 1024 * 1024;
@@ -159,6 +159,7 @@ fn parse_backup_json(
 ///
 /// # Errors
 /// - [`VaultError::EmptyPassphrase`] if `passphrase` is empty or whitespace-only
+/// - [`VaultError::PassphraseTooShort`] if it has fewer than [`MIN_PASSWORD_CHARS`]
 /// - [`VaultError::VaultIdMismatch`], [`VaultError::Tombstone`], or
 ///   [`VaultError::ItemKindMismatch`] if any item is inconsistent with `info`
 /// - [`VaultError::BackupEncryptFailed`] on encryption failure
@@ -168,6 +169,11 @@ pub fn export_encrypted(
     passphrase: &SecretString,
 ) -> Result<Vec<u8>, VaultError> {
     check_passphrase(passphrase)?;
+    if passphrase.expose_secret().chars().count() < MIN_PASSWORD_CHARS {
+        return Err(VaultError::PassphraseTooShort {
+            min: MIN_PASSWORD_CHARS,
+        });
+    }
     let plaintext = serialize_backup_json(info, items)?;
 
     let age_pass = age::secrecy::SecretString::from(passphrase.expose_secret().to_owned());

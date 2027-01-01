@@ -21,6 +21,7 @@ import { Select } from "./Select";
 import type { Notify } from "./Toasts";
 import { errorText, Segmented, Spinner, ViewHeader } from "./ui";
 import { VaultPassword } from "./VaultPassword";
+import { passwordProblem } from "./VaultSecrets";
 
 interface Props {
   client: BackendClient;
@@ -553,11 +554,19 @@ export function BackupPanel({
   const [mode, setMode] = useState<"export" | "import">("export");
   const [master, setMaster] = useState("");
   const [passphrase, setPassphrase] = useState("");
+  const [again, setAgain] = useState("");
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    // A slip here is only noticed when the backup is needed.
+    const problem =
+      mode === "export" ? passwordProblem(passphrase, again, "The backup passphrase") : null;
+    if (problem) {
+      notify(problem, "error");
+      return;
+    }
     setBusy(true);
     try {
       if (mode === "export") {
@@ -574,6 +583,7 @@ export function BackupPanel({
         onVaultChanged();
       }
       setPassphrase("");
+      setAgain("");
     } catch (err) {
       // What was typed stays: after a wrong master password only that has to be typed again.
       notify(errorText(err), "error");
@@ -604,6 +614,7 @@ export function BackupPanel({
               setMode(m);
               setMaster("");
               setPassphrase("");
+              setAgain("");
             }}
           >
             {m === "export" ? "Export" : "Restore"}
@@ -630,6 +641,18 @@ export function BackupPanel({
             required
           />
         </label>
+        {mode === "export" && (
+          <label className="field">
+            <span>The same again</span>
+            <input
+              type="password"
+              value={again}
+              autoComplete="off"
+              onChange={(e) => setAgain(e.target.value)}
+              required
+            />
+          </label>
+        )}
         {mode === "export" && (
           <label className="field">
             <span>Master password of this vault</span>

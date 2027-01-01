@@ -1090,6 +1090,7 @@ class Journeys:
         a.nav("Vault")
         a.fill(field("Backup file path"), path)
         a.fill(field("Backup passphrase"), "for the file only")
+        a.fill(field("The same again"), "for the file only")
         master = field("Master password of this vault")
         a.fill(master, "not the password")
         a.click(button("Export backup"))

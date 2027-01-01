@@ -160,6 +160,14 @@ export interface BackendClient {
 
   /** Create an Ed25519 key in the vault. Only the public half comes back. */
   generateKey?(label: string): Promise<{ credential: CredentialSummary; publicKey: string }>;
+  /** `secret`: another one to sign in with. Without it, the one in the vault stays. */
+  updateCredential?(
+    id: string,
+    label: string,
+    username: string | null,
+    secret: NewCredentialInput | null,
+  ): Promise<CredentialSummary>;
+  deleteCredential?(id: string): Promise<void>;
   publicKey?(credentialId: string): Promise<string>;
   /** Add the key to `authorized_keys` on a connected server; false if it was already there. */
   installKey?(credentialId: string, sessionId: string): Promise<boolean>;
@@ -505,6 +513,19 @@ class TauriBackendClient implements BackendClient {
 
   generateKey(label: string): Promise<{ credential: CredentialSummary; publicKey: string }> {
     return invoke("keys_generate", { label });
+  }
+
+  updateCredential(
+    id: string,
+    label: string,
+    username: string | null,
+    secret: NewCredentialInput | null,
+  ): Promise<CredentialSummary> {
+    return invoke("credentials_update", { id, label, username, input: secret });
+  }
+
+  deleteCredential(id: string): Promise<void> {
+    return invoke("credentials_delete", { id });
   }
 
   publicKey(credentialId: string): Promise<string> {
