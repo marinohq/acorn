@@ -546,7 +546,28 @@ function LayoutGroup({
         options={[
           { value: "server", label: "The last server" },
           { value: "prompt", label: "A prompt with every server" },
+          { value: "home", label: "Where you left off" },
+          { value: "map", label: "The map" },
         ]}
+      />
+      <ChoiceRow
+        label="Order of the sidebar"
+        note={
+          layout.order === "needs" && (layout.sessions === "tabs" || !layout.list)
+            ? "Sessions are sorted once they are shown in the sidebar."
+            : "Sorted by what needs you: failed or ringing first, then running, finished, quiet."
+        }
+        value={layout.order}
+        onChange={(order) => onLayout({ order })}
+        options={[
+          { value: "place", label: "By server" },
+          { value: "needs", label: "By what needs you" },
+        ]}
+      />
+      <SwitchRow
+        label="Draw the way to the server above its terminal"
+        checked={layout.way}
+        onChange={(way) => onLayout({ way })}
       />
     </SettingGroup>
   );

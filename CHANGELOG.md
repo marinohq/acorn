@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Three more [layouts](docs/themes-and-external-terminals.md#layout), and every part of one can be changed by itself. **Den** starts where you left off, **Route** starts with the map and draws the way above the terminal, and **Watch** sorts your sessions: what needs you, what runs, what finished.
+- A look named Den, in the colours of the chipmunk.
 - Hardware security keys, such as a YubiKey, sign in through the SSH agent of your computer. [How](docs/vault-and-recovery.md#use-a-hardware-security-key).
 - **Choose…** beside every path opens the window of your system: for a backup, a sync folder, or the file of another app.
 - `acorn-tui connect --address` uses another saved address of a host. A server opened in another terminal now goes to the address you chose in Acorn.
@@ -199,6 +201,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Every theme can be read, also one of your own. Acorn moves a colour that is too faint for its background just far enough. Before, the colours for staging, development and warnings were made for our own backgrounds only.
 - The `.deb` says that it needs glibc 2.35, so an older system refuses it instead of installing an app that doesn't start.
 - A private key that is damaged, or whose passphrase is missing or wrong, is refused when you add it. Before, only connecting failed.
 - The Linux packages start on Ubuntu 22.04 and Debian 12, as promised. They needed a newer system.

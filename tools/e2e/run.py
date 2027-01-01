@@ -1334,8 +1334,33 @@ class Journeys:
             a.click(button("Undo") if kind == "Looks" else "//button[contains(@class, 'theme-card')]")
         a.nav("Terminals")
 
+    def every_look_can_be_read(self):
+        """Our colours for states stood on the backgrounds of other themes, where they were too faint."""
+        a = self.app
+        with open(os.path.join(os.path.dirname(__file__), "contrast.js"), encoding="utf-8") as f:
+            measure = f.read()
+        a.nav("Appearance")
+        a.js("[...document.querySelectorAll('[role=tab]')].find(t => t.textContent.trim() === 'Looks').click()")
+        count = "return document.querySelectorAll('.look-card').length"
+        wait_for("the looks", lambda: a.js(count) > 20)
+        # Colours fade from one look to the next. Measured half way, they would be neither.
+        a.js("const s = document.createElement('style'); s.id = 'still';"
+             "s.textContent = '*, *::before, *::after { transition: none !important }';"
+             "document.head.append(s)")
+        bad = {}
+        for n in range(a.js(count)):
+            name = a.js("const c = document.querySelectorAll('.look-card')[arguments[0]];"
+                        "c.click(); return c.textContent.trim().slice(-30)", n)
+            time.sleep(0.1)
+            # The cards show other looks in those looks' own colours.
+            if faint := a.js(measure, ".look-card"):
+                bad[name] = faint
+        a.js("document.getElementById('still').remove()")
+        a.click(button("Undo"))
+        assert not bad, f"too faint to read: {bad}"
+
     def the_layout_changes_without_closing_anything(self):
-        """Both presets and each switch, with the same shell alive throughout."""
+        """Every preset and each switch, with the same shell alive throughout."""
         a = self.app
 
         def alive(mark):
@@ -1365,6 +1390,33 @@ class Journeys:
         a.click("//button[@role='radio'][contains(., 'Servers')]")
         a.find("//nav[@aria-label='Main']")
         alive("servers")
+
+    def sessions_are_sorted_by_what_needs_you(self):
+        """Watch: a real shell runs, fails out of sight, and comes first until somebody looks."""
+        a = self.app
+
+        def layout(name):
+            a.nav("Appearance")
+            a.click("//button[@role='tab'][normalize-space()='Interface']")
+            a.click(f"//button[@role='radio'][contains(., '{name}')]")
+
+        def line(part):
+            return f"//*[@role='tablist'][@aria-label='{part}']//*[@role='tab'][contains(., 'e2e-bastion')]"
+
+        layout("Watch")
+        a.click("(//*[@role='tab'][contains(., 'e2e-bastion')])[1]")
+        a.js("document.querySelector('.slot:not([hidden]) .xterm-helper-textarea').focus()")
+        a.terminal_has_keyboard()
+        # What a shell with marks prints around a command.
+        marks = "printf '\\e]133;A\\a\\e]133;C\\a'; sleep 6; (exit 3); printf '\\e]133;D;%s\\a' $?"
+        a.keys(marks + ENTER)
+        a.find(line("Running"))
+        a.click("//nav[@aria-label='Main']//button[@aria-label='Start']")
+        a.find(line("Needs you"), 20)
+        a.find("//h1[normalize-space()='1 session needs you']")
+        a.click("//button[contains(@class, 'home-card')][contains(., 'exit code 3')]")
+        a.find(line("Quiet"))
+        layout("Servers")
 
     def three_panels_keep_their_shells(self):
         """More than two panels, with every text row inside its own panel."""
@@ -1745,7 +1797,9 @@ class Journeys:
         a_device_is_plugged_into_another,
         looks_restyle_the_running_app,
         every_theme_and_look_can_be_worn,
+        every_look_can_be_read,
         the_layout_changes_without_closing_anything,
+        sessions_are_sorted_by_what_needs_you,
         the_sidebar_folds_away,
         three_panels_keep_their_shells,
         files_go_from_server_to_server,

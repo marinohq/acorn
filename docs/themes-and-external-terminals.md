@@ -72,12 +72,21 @@ color4     #61afef
 
 ## Layout
 
-Open **Appearance → Interface**. Two presets cover most people:
+Open **Appearance → Interface** and pick the one that fits how you work:
 
-- **Servers:** every server stays in view, with its open sessions under it.
-- **Focus:** the terminal gets the window, sessions are tabs, and the start page is a prompt with every server.
+| Layout | Starts with | Good for |
+|---|---|---|
+| **Servers** | the server used last | a handful of servers, all in sight with their sessions |
+| **Focus** | a prompt: type a name, press `Enter` | the keyboard, small screens |
+| **Den** | where you left off: what finished, what failed, what you used last | coming back after a break |
+| **Route** | the map | servers behind jump hosts. The way is drawn above the terminal, and where it broke |
+| **Watch** | where you left off | many sessions at once. The sidebar sorts them: **Needs you**, **Running**, **Finished**, **Quiet** |
 
-Four switches mix them: the server list, open sessions, files, and the start page. `Ctrl+Shift+B` (`⌘B`) shows or hides the sidebar at any time. **Keep the page icons when the sidebar is hidden** leaves a narrow strip with the pages. Drag the edges of the server list and the files panel to size them. Changing the layout never closes a session.
+Below the presets, each part can be changed by itself: the sidebar and its order, open sessions, files, the start page, and the way above the terminal. Changing the layout never closes a session.
+
+**Watch** knows that a command runs, finished or failed when the shell marks its commands (OSC 133). Fish does that by itself; bash and zsh need a few lines of configuration on the server. Without marks, a lost connection and the terminal bell still put a session under **Needs you**.
+
+`Ctrl+Shift+B` (`⌘B`) shows or hides the sidebar at any time. **Keep the page icons when the sidebar is hidden** leaves a narrow strip with the pages. Drag the edges of the server list and the files panel to size them.
 
 ## Your own terminal
 

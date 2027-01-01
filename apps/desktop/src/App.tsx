@@ -43,6 +43,7 @@ import { type ConnectAttempt, ConnectTimeline } from "./components/ConnectTimeli
 import { ContextMenu } from "./components/ContextMenu";
 import { Fallback } from "./components/Fallback";
 import { GroupPanel } from "./components/GroupPanel";
+import { Home } from "./components/Home";
 import { HostEditorPanel } from "./components/HostEditorPanel";
 import { HostKeyDialog } from "./components/HostKeyDialog";
 import type { HostLinks } from "./components/HostParts";
@@ -97,6 +98,7 @@ import { findGraphicsChip } from "./lib/graphics";
 import { completeHosts } from "./lib/groups";
 import { formatAgo } from "./lib/hostColor";
 import { FILES_WIDTH, type Layout, tabsOnTop } from "./lib/layout";
+import { legibleTheme, lightnessLimit } from "./lib/legible";
 import { modalHasFocus } from "./lib/modal";
 import {
   ACORN,
@@ -109,6 +111,7 @@ import {
   whenSettled,
 } from "./lib/motion";
 import { fullName, nextNumber } from "./lib/sessions";
+import { Commands } from "./lib/standing";
 import { isAddressOf } from "./lib/syncServer";
 import { terminalName } from "./lib/terminals";
 import { installTooltips } from "./lib/tooltip";
@@ -274,6 +277,13 @@ const UI_THEME_VARS = [
   "--text-muted",
   "--accent",
   "--danger",
+  "--text-faint",
+  "--field-border",
+  "--ok",
+  "--warn",
+  "--info",
+  "--violet",
+  "--own-limit",
 ] as const;
 
 const ACTIVITY_WINDOW_MS = 1200;
@@ -395,6 +405,8 @@ function AppShell({ client }: { client: BackendClient }) {
   const [serverId, setServerId] = useState<string | null>(null);
   const [filesBeside, setFilesBeside] = useState(false);
   const [findSignal, setFindSignal] = useState(0);
+  /** What the shells run, for the lists that sort by it. */
+  const [running] = useState(() => new Commands());
   const [activity, setActivity] = useState<Map<string, SessionActivity>>(new Map());
 
   const [unsentCopies, setUnsentCopies] = useState<UnsentCopy[] | null>(null);
@@ -565,23 +577,31 @@ function AppShell({ client }: { client: BackendClient }) {
     root.setAttribute("data-theme", settings.theme);
     root.setAttribute("data-motion", settings.animationLevel ?? "full");
     const ui = settings.uiTheme;
-    if (ui) {
+    const colours = ui && legibleTheme(ui);
+    if (ui && colours) {
       const map: Record<(typeof UI_THEME_VARS)[number], string> = {
         "--bg-canvas": rgbToHex(ui.background),
         "--bg-surface": rgbToHex(ui.surface),
         "--bg-elevated": rgbToHex(ui.surface_elevated),
         "--border": rgbToHex(ui.border),
-        "--text-primary": rgbToHex(ui.text),
-        "--text-muted": rgbToHex(ui.text_muted),
-        "--accent": rgbToHex(ui.accent),
-        "--danger": rgbToHex(ui.danger),
+        "--text-primary": rgbToHex(colours.text),
+        "--text-muted": rgbToHex(colours.muted),
+        "--accent": rgbToHex(colours.accent),
+        "--danger": rgbToHex(colours.danger),
+        "--text-faint": rgbToHex(colours.faint),
+        "--field-border": rgbToHex(colours.edge),
+        "--ok": rgbToHex(colours.ok),
+        "--warn": rgbToHex(colours.warn),
+        "--info": rgbToHex(colours.info),
+        "--violet": rgbToHex(colours.violet),
+        "--own-limit": lightnessLimit(ui).toFixed(3),
       };
       for (const k of UI_THEME_VARS) root.style.setProperty(k, map[k]);
     } else {
       for (const k of UI_THEME_VARS) root.style.removeProperty(k);
     }
     const style = settings.style ?? DEFAULT_STYLE;
-    const accent = style.accent ?? (ui ? rgbToHex(ui.accent) : null);
+    const accent = style.accent ?? (colours ? rgbToHex(colours.accent) : null);
     if (style.accent) root.style.setProperty("--accent", style.accent);
     if (accent) root.style.setProperty("--on-accent", readableOn(accent));
     else root.style.removeProperty("--on-accent");
@@ -931,6 +951,7 @@ function AppShell({ client }: { client: BackendClient }) {
       if (set) for (const fn of set) fn(ev);
       if (ev.type === "closed" || ev.type === "exit") {
         const reason = endReason(ev);
+        running.ended(tabId);
         setTabs((prev) =>
           prev.map((t) =>
             // The exit code says more than the "closed" that follows it.
@@ -947,7 +968,7 @@ function AppShell({ client }: { client: BackendClient }) {
           scheduleReconnectRef.current(tabId, 1);
       }
     },
-    [client, notify, recomputeActivity],
+    [client, notify, recomputeActivity, running],
   );
 
   // ---------- connect ----------
@@ -1744,6 +1765,7 @@ function AppShell({ client }: { client: BackendClient }) {
   commandDoneRef.current = (id, done) => {
     const away = !document.hasFocus();
     const onScreen = view === "terminal" && (zoomed ? [focusedId] : paneIds(panes)).includes(id);
+    running.done(id, done, !away && onScreen);
     if (settings.tellWhenDone === false || !worthTelling(done.ms, !away && onScreen)) return;
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return;
@@ -1756,6 +1778,18 @@ function AppShell({ client }: { client: BackendClient }) {
     (id: string, done: CommandDone) => commandDoneRef.current(id, done),
     [],
   );
+
+  const handleCommandStart = useCallback((id: string) => running.started(id), [running]);
+  useEffect(() => running.keep(new Set(tabs.map((t) => t.id))), [running, tabs]);
+  useEffect(() => () => running.keep(new Set()), [running]);
+  useEffect(() => {
+    const look = () => {
+      if (view === "terminal" && document.hasFocus()) for (const id of visibleIds) running.seen(id);
+    };
+    look();
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [running, view, visibleIds]);
 
   const putFile = useCallback(
     async (tab: SessionTabState, folder: string, name: string, bytes: Uint8Array) => {
@@ -2522,14 +2556,16 @@ function AppShell({ client }: { client: BackendClient }) {
   const splitTabs = tabs.filter((t) => paneIds(panes).includes(t.id));
   const { layout } = prefs;
   const recentHost = hosts.find((h) => h.id === (serverId ?? prefs.recentHostIds[0]));
-  const page: View | "prompt" =
+  /** The map as a start: the page of the servers, always with the map on it. */
+  const startMap = view === "start" && layout.start === "map";
+  const page: View | "prompt" | "home" =
     view !== "start" && (view !== "server" || recentHost)
       ? view
       : hosts.length === 0
         ? "hosts"
-        : view === "start" && layout.start === "prompt"
-          ? "prompt"
-          : recentHost
+        : view === "start" && (layout.start === "prompt" || layout.start === "home")
+          ? layout.start
+          : recentHost && !startMap
             ? "server"
             : "hosts";
   // The rows of a page come in the first time it is opened. After that it is simply there.
@@ -2546,7 +2582,8 @@ function AppShell({ client }: { client: BackendClient }) {
     ? focusedTab
     : (tabs.find((t) => t.hostId === server?.id && !t.disconnectedReason) ?? null);
   const serverConnected = !!serverTab && !serverTab.disconnectedReason;
-  const showServerHeader = page === "server" || (onTerminal && !!focusedTab && !tabsOnTop(layout));
+  const headerOnTerminal = onTerminal && !!focusedTab && (!tabsOnTop(layout) || layout.way);
+  const showServerHeader = page === "server" || headerOnTerminal;
   const filesShown = filesBeside && layout.files === "beside" && onTerminal && serverConnected;
   const lastSeen = (h: HostSummary) => {
     const at = prefs.lastConnected[h.id];
@@ -2778,7 +2815,7 @@ function AppShell({ client }: { client: BackendClient }) {
       focusedId={focusedId}
       inTerminalView={onTerminal}
       activity={activity}
-      tools={paneTools}
+      tools={headerOnTerminal ? undefined : paneTools}
       onSelect={selectTab}
       onClose={closeTab}
       onReorder={(ids) =>
@@ -2793,7 +2830,8 @@ function AppShell({ client }: { client: BackendClient }) {
       onNew={() => setPaletteOpen(true)}
     />
   );
-  const navView: View = page === "prompt" ? "start" : page;
+  const navView: View =
+    page === "prompt" || page === "home" || (startMap && hosts.length > 0) ? "start" : page;
   const showView = (next: View) => {
     // Already there: nothing appears that would take the keyboard back from the button.
     if (next === "terminal" && view === "terminal") backToTyping();
@@ -2804,6 +2842,7 @@ function AppShell({ client }: { client: BackendClient }) {
       view={navView}
       mascotUrl={settings.mascotUrl}
       sessionCount={tabs.length}
+      start={layout.start !== "server" && hosts.length > 0}
       onShowList={layout.list || peek ? undefined : toggleSidebar}
       onView={showView}
       onLock={() => void handleLock()}
@@ -2819,6 +2858,8 @@ function AppShell({ client }: { client: BackendClient }) {
       selectedId={showServerHeader || onTerminal ? (server?.id ?? null) : null}
       focusedId={onTerminal ? focusedId : null}
       showSessions={!tabsOnTop(layout)}
+      order={layout.order}
+      commands={running}
       width={layout.listWidth}
       folded={prefs.foldedGroups}
       onFold={(key) =>
@@ -2889,7 +2930,8 @@ function AppShell({ client }: { client: BackendClient }) {
                 onSection={showSection}
                 onConnect={() => server && void connectHost(server)}
                 onEdit={() => server && setEditingHost(server)}
-                tools={onTerminal && !tabsOnTop(layout) ? paneTools : undefined}
+                way={layout.way}
+                tools={headerOnTerminal ? paneTools : undefined}
                 toolsRef={setHeadTools}
               />
             )}
@@ -3011,6 +3053,7 @@ function AppShell({ client }: { client: BackendClient }) {
                               onBell={handleBell}
                               onTitle={handleTitle}
                               onCommandDone={handleCommandDone}
+                              onCommandStart={handleCommandStart}
                               onFolder={handleFolder}
                               onPutFile={client.putFile ? putFile : undefined}
                               onNotify={notify}
@@ -3167,6 +3210,20 @@ function AppShell({ client }: { client: BackendClient }) {
                           onAdd={() => setEditingHost(null)}
                         />
                       )}
+                      {page === "home" && (
+                        <Home
+                          hosts={hosts}
+                          tabs={tabs}
+                          activity={activity}
+                          commands={running}
+                          recentIds={prefs.recentHostIds}
+                          lastConnected={lastSeen}
+                          onSession={selectTab}
+                          onOpen={(h) => void connectHost(h)}
+                          onBrowse={() => setView("hosts")}
+                          onAdd={() => setEditingHost(null)}
+                        />
+                      )}
                       {page === "hosts" && (
                         <HostsView
                           hosts={hosts}
@@ -3178,13 +3235,16 @@ function AppShell({ client }: { client: BackendClient }) {
                           onDetailsChange={(open) =>
                             updatePrefs((p) => ({ ...p, hostDetails: open }))
                           }
-                          layout={prefs.hostsLayout}
+                          layout={startMap ? "map" : prefs.hostsLayout}
                           recentHostIds={prefs.recentHostIds}
                           hostColors={prefs.hostColors}
                           lastConnected={prefs.lastConnected}
                           connectingIds={connectingIds}
                           openSessionsByHost={openSessionsByHost}
-                          onLayoutChange={(l) => updatePrefs((p) => ({ ...p, hostsLayout: l }))}
+                          onLayoutChange={(l) => {
+                            updatePrefs((p) => ({ ...p, hostsLayout: l }));
+                            if (startMap) setView("hosts");
+                          }}
                           onConnect={(h) => void connectHost(h)}
                           onEdit={(h) => setEditingHost(h)}
                           onEditGroup={client.saveGroup ? setEditingGroup : undefined}

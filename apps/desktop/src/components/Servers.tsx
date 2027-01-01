@@ -4,9 +4,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { envAttributes, envName } from "../lib/environment";
 import { address, findHosts } from "../lib/findHost";
-import { clampTo, LIST_WIDTH } from "../lib/layout";
+import { clampTo, type Layout, LIST_WIDTH } from "../lib/layout";
 import { FOLD, landTile } from "../lib/motion";
+import { fullName } from "../lib/sessions";
 import { shortcutLabel } from "../lib/shortcuts";
+import { type Commands, useSituations } from "../lib/standing";
 import type { CredentialSummary, GroupSummary, HostSummary } from "../types";
 import { EnvPill } from "./EnvironmentPicker";
 import { HostFacts, type HostLinks, HostRoute, HostWork } from "./HostParts";
@@ -17,6 +19,7 @@ import { ServerIcon } from "./ServerIcon";
 import { ACTIVITY_LABEL, SidebarToggle, sessionLabel, TabRename, tabLabel } from "./Shell";
 import type { SessionActivity, SessionTabState } from "./TerminalTab";
 import { Found, IconButton } from "./ui";
+import { WayLine } from "./WayLine";
 
 const ORDER = ["prod", "staging", "dev"];
 const GROUP_NAME: Record<string, string> = {
@@ -109,6 +112,42 @@ export function PanelHandle({
   );
 }
 
+const sessionList = (of: string, children: ReactNode) => (
+  <div className="tree-sessions" role="tablist" aria-label={of} aria-orientation="vertical">
+    {children}
+  </div>
+);
+
+/** Apart from the tree, so that a command that ends draws these few lines and not every server. */
+function SortedSessions({
+  tabs,
+  activity,
+  commands,
+  children,
+}: {
+  tabs: readonly SessionTabState[];
+  activity: ReadonlyMap<string, SessionActivity>;
+  commands: Commands;
+  children: (t: SessionTabState, note: string) => ReactNode;
+}) {
+  const { groups, on } = useSituations(tabs, activity, commands);
+  return (
+    <div {...on}>
+      {groups.map((g) => (
+        <section key={g.is} className="tree-situation" data-is={g.is}>
+          <h2>
+            {g.title} <span className="tree-count">{g.sessions.length}</span>
+          </h2>
+          {sessionList(
+            g.title,
+            g.sessions.map((s) => children(s.tab, s.text)),
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 export function ServerTree({
   hosts,
   unread,
@@ -118,6 +157,8 @@ export function ServerTree({
   selectedId,
   focusedId,
   showSessions,
+  order,
+  commands,
   width,
   folded,
   onFold,
@@ -141,6 +182,9 @@ export function ServerTree({
   /** The session on screen, if one is. */
   focusedId: string | null;
   showSessions: boolean;
+  /** "needs": sessions first, sorted by what they want. Only while they are in the list. */
+  order: Layout["order"];
+  commands: Commands;
   width: number;
   /** Keys of the groups that are folded up. */
   folded: readonly string[];
@@ -162,70 +206,84 @@ export function ServerTree({
   const shown = useMemo(() => findHosts(hosts, query), [hosts, query]);
   const known = new Set(hosts.map((h) => h.id));
   const loose = tabs.filter((t) => !t.hostId || !known.has(t.hostId));
+  const sorted = showSessions && order === "needs";
 
+  const row = (t: SessionTabState, name: ReactNode, note?: string) => {
+    const act = activity.get(t.id) ?? "connected";
+    if (renaming === t.id)
+      return (
+        <TabRename
+          key={t.id}
+          initial={tabLabel(t)}
+          onDone={(value) => {
+            setRenaming(null);
+            if (value !== null) onRenameSession(t.id, value.trim() || null);
+          }}
+        />
+      );
+    return (
+      <div
+        key={t.id}
+        data-tab-id={t.id}
+        className={`tree-session${t.id === focusedId ? " is-on" : ""}${note ? " has-note" : ""}`}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={t.id === focusedId}
+          aria-keyshortcuts="Delete F2"
+          title={`${t.subtitle ?? t.title} (${ACTIVITY_LABEL[act]}). Double-click to rename.`}
+          onClick={() => onSession(t.id)}
+          onDoubleClick={() => setRenaming(t.id)}
+          onKeyDown={(e) => {
+            if (e.key === "Delete") onCloseSession(t);
+            else if (e.key === "F2") setRenaming(t.id);
+          }}
+        >
+          <span className={`led led-${act}`} aria-hidden="true" />
+          <span className="tree-name">
+            {name}
+            {note && (
+              <>
+                {" "}
+                <span className="tree-note">{note}</span>
+              </>
+            )}
+          </span>
+        </button>
+        {/* For the mouse; the keyboard has Delete and the close shortcut. */}
+        <button
+          type="button"
+          className="tree-close"
+          tabIndex={-1}
+          aria-hidden="true"
+          title={`Close (${shortcutLabel("closeTab")})`}
+          onClick={() => onCloseSession(t)}
+        >
+          <X size={13} />
+        </button>
+      </div>
+    );
+  };
   const sessions = (list: SessionTabState[], of: string) =>
     showSessions &&
-    list.length > 0 && (
-      <div className="tree-sessions" role="tablist" aria-label={of} aria-orientation="vertical">
-        {list.map((t, i) => {
-          const act = activity.get(t.id) ?? "connected";
-          if (renaming === t.id)
-            return (
-              <TabRename
-                key={t.id}
-                initial={tabLabel(t)}
-                onDone={(value) => {
-                  setRenaming(null);
-                  if (value !== null) onRenameSession(t.id, value.trim() || null);
-                }}
-              />
-            );
-          return (
-            <div
-              key={t.id}
-              data-tab-id={t.id}
-              className={`tree-session${t.id === focusedId ? " is-on" : ""}`}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={t.id === focusedId}
-                aria-keyshortcuts="Delete F2"
-                title={`${t.subtitle ?? t.title} (${ACTIVITY_LABEL[act]}). Double-click to rename.`}
-                onClick={() => onSession(t.id)}
-                onDoubleClick={() => setRenaming(t.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Delete") onCloseSession(t);
-                  else if (e.key === "F2") setRenaming(t.id);
-                }}
-              >
-                <span className={`led led-${act}`} aria-hidden="true" />
-                <span className="tree-name">
-                  {t.customTitle || !t.hostId ? (
-                    tabLabel(t)
-                  ) : (
-                    // The server's name is right above. The shell says what it is doing.
-                    <>
-                      <span className="sr-only">{t.title}</span> {sessionLabel(t, i, list)}
-                    </>
-                  )}
-                </span>
-              </button>
-              {/* For the mouse; the keyboard has Delete and the close shortcut. */}
-              <button
-                type="button"
-                className="tree-close"
-                tabIndex={-1}
-                aria-hidden="true"
-                title={`Close (${shortcutLabel("closeTab")})`}
-                onClick={() => onCloseSession(t)}
-              >
-                <X size={13} />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+    !sorted &&
+    list.length > 0 &&
+    sessionList(
+      of,
+      list.map((t, i) =>
+        row(
+          t,
+          t.customTitle || !t.hostId ? (
+            tabLabel(t)
+          ) : (
+            // The server's name is right above. The shell says what it is doing.
+            <>
+              <span className="sr-only">{t.title}</span> {sessionLabel(t, i, list)}
+            </>
+          ),
+        ),
+      ),
     );
 
   const openOn = new Map<string, SessionTabState[]>();
@@ -249,7 +307,7 @@ export function ServerTree({
           <span className="tree-name">
             <Found text={h.label} query={query} />
           </span>
-          {act && !showSessions && (
+          {act && (!showSessions || sorted) && (
             <span className={`led led-${act}`} title={ACTIVITY_LABEL[act]} />
           )}
         </button>
@@ -281,7 +339,12 @@ export function ServerTree({
       </div>
       <div className="tree-list">
         <InTurn>
-          {loose.length > 0 && showSessions && (
+          {sorted && (
+            <SortedSessions tabs={tabs} activity={activity} commands={commands}>
+              {(t, note) => row(t, fullName(t, tabs), note)}
+            </SortedSessions>
+          )}
+          {loose.length > 0 && showSessions && !sorted && (
             <section>
               <h2>Quick connections</h2>
               {sessions(loose, "Quick connections")}
@@ -366,6 +429,7 @@ export function ServerHeader({
   onSection,
   onConnect,
   onEdit,
+  way,
   tools,
   toolsRef,
 }: {
@@ -378,6 +442,8 @@ export function ServerHeader({
   onSection: (s: ServerSection) => void;
   onConnect: () => void;
   onEdit: () => void;
+  /** Draw the way here instead of the address. */
+  way?: boolean;
   tools?: ReactNode;
   /** Gets the place for the focused terminal's own buttons. */
   toolsRef?: (el: HTMLElement | null) => void;
@@ -404,9 +470,18 @@ export function ServerHeader({
           <span className="tree-name">{name}</span> {env && <EnvPill env={env} />}
         </h1>
         {/* The shell's own title often says the folder. The address is one pointer away. */}
-        <span className="mono" title={where}>
-          {(section !== "details" && session?.remoteTitle) || where}
-        </span>
+        {way && section !== "details" && session?.way ? (
+          <WayLine
+            stops={session.way}
+            broken={session.broken}
+            ended={!!session.disconnectedReason}
+            address={where}
+          />
+        ) : (
+          <span className="mono" title={where}>
+            {(section !== "details" && session?.remoteTitle) || where}
+          </span>
+        )}
       </div>
       <nav className="server-sections" aria-label={`Pages of ${name}`}>
         {SECTIONS.filter(([s]) => host || s !== "details").map(([s, label]) => (

@@ -24,7 +24,7 @@ function duration(ms: number): string {
 const STOPPED = [130, 143];
 export const failed = ({ exitCode }: CommandDone) => !!exitCode && !STOPPED.includes(exitCode);
 
-export function doneText(where: string, done: CommandDone): string {
+export function commandText(done: CommandDone): string {
   const { ms, exitCode } = done;
   const how =
     exitCode === undefined
@@ -34,5 +34,8 @@ export function doneText(where: string, done: CommandDone): string {
         : failed(done)
           ? "failed"
           : "stopped";
-  return `${where}: command ${how} after ${duration(ms)}${failed(done) ? ` (exit code ${exitCode})` : ""}`;
+  return `Command ${how} after ${duration(ms)}${failed(done) ? ` (exit code ${exitCode})` : ""}`;
 }
+
+export const doneText = (where: string, done: CommandDone): string =>
+  `${where}: ${commandText(done).replace("C", "c")}`;
