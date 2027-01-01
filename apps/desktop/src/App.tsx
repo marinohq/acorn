@@ -211,6 +211,7 @@ import {
   type Workspace,
 } from "./lib/settings";
 import { matchShortcut, shortcutLabel } from "./lib/shortcuts";
+import { shownName } from "./lib/shownName";
 import { forgetCommands, pastCommands, rememberedAs } from "./lib/suggest";
 import { TERMINAL_ACTION, type TerminalAction } from "./lib/terminalAction";
 import { inTurn } from "./lib/turns";
@@ -1780,7 +1781,7 @@ function AppShell({ client }: { client: BackendClient }) {
   }, []);
   const handleTitle = useCallback(
     (id: string, title: string) => {
-      titlesRef.current.set(id, title.slice(0, 120));
+      titlesRef.current.set(id, shownName(title.slice(0, 120)));
       noteSoon(showTitles);
     },
     [showTitles],

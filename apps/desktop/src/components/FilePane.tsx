@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { search } from "../lib/search";
+import { shownName } from "../lib/shownName";
 import type { RemoteEntry } from "../types";
 import { Form } from "./Form";
 import { errorText, Found, formatBytes, IconButton, SearchField, Spinner } from "./ui";
@@ -330,14 +331,14 @@ export function FilePane({
             >
               <input
                 type="checkbox"
-                aria-label={`Select ${e.name}`}
+                aria-label={`Select ${shownName(e.name)}`}
                 checked={selected.has(e.path)}
                 onChange={() => toggle(e.path)}
               />
               <button
                 type="button"
                 className="file-name"
-                title={e.is_dir ? `Open ${e.name}` : `${verb} ${e.name}`}
+                title={e.is_dir ? `Open ${shownName(e.name)}` : `${verb} ${shownName(e.name)}`}
                 onClick={(ev) => {
                   if (e.is_dir && !ev.ctrlKey && !ev.metaKey) void go(e.path);
                   else toggle(e.path);
@@ -365,7 +366,7 @@ export function FilePane({
                   <File size={16} className="ic-file" aria-hidden="true" />
                 )}
                 <span>
-                  <Found text={e.name} query={query} />
+                  <Found text={shownName(e.name)} query={query} />
                 </span>
               </button>
               <span
@@ -381,17 +382,17 @@ export function FilePane({
               {(onRename || onDelete) && (
                 <span className="file-row-actions">
                   {onEdit && !e.is_dir && (
-                    <IconButton label={`Edit ${e.name}`} onClick={() => onEdit(e)}>
+                    <IconButton label={`Edit ${shownName(e.name)}`} onClick={() => onEdit(e)}>
                       <FilePen size={14} />
                     </IconButton>
                   )}
                   {onRename && (
-                    <IconButton label={`Rename ${e.name}`} onClick={() => onRename(e)}>
+                    <IconButton label={`Rename ${shownName(e.name)}`} onClick={() => onRename(e)}>
                       <Pencil size={14} />
                     </IconButton>
                   )}
                   {onDelete && (
-                    <IconButton label={`Delete ${e.name}`} onClick={() => onDelete(e)}>
+                    <IconButton label={`Delete ${shownName(e.name)}`} onClick={() => onDelete(e)}>
                       <Trash2 size={14} />
                     </IconButton>
                   )}

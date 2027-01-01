@@ -2,6 +2,7 @@ import { ArrowLeftRight, CircleCheck, Download, Laptop, Server, Upload, X } from
 import { AnimatePresence, motion } from "motion/react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type BackendClient, normalizeRemoteEntry } from "../api/client";
+import { shownName } from "../lib/shownName";
 import { addSample, formatLeft, rateOf, type Sample } from "../lib/transferRate";
 import type { HostSummary, RemoteEntry, TransferJob } from "../types";
 import { FilePane, type Listing, type Side } from "./FilePane";
@@ -185,13 +186,13 @@ export function SftpView({
         const job = await start(client.sftpTransfer.bind(client), to, target.path, e);
         // A failed job is a normal answer, not an exception.
         if (job.state.state === "failed")
-          notify(`${e.name}: ${job.state.message ?? "transfer failed"}`, "error");
+          notify(`${shownName(e.name)}: ${job.state.message ?? "transfer failed"}`, "error");
         if (job.state.state === "completed") done += 1;
         setRefresh((r) => ({ ...r, [to]: r[to] + 1 }));
       }
       if (done > 0)
         notify(
-          `${left ? "Copied" : to === "remote" ? "Uploaded" : "Downloaded"} ${done === 1 && entries[0] ? entries[0].name : `${done} items`}`,
+          `${left ? "Copied" : to === "remote" ? "Uploaded" : "Downloaded"} ${done === 1 && entries[0] ? shownName(entries[0].name) : `${done} items`}`,
           "success",
         );
     } catch (err) {
@@ -204,7 +205,7 @@ export function SftpView({
   function startCopy(to: Side, entries: RemoteEntry[]) {
     if (entries.length === 0) return;
     const taken = new Set(where.current[to]?.entries.map((e) => e.name));
-    const replacing = entries.filter((e) => taken.has(e.name)).map((e) => e.name);
+    const replacing = entries.filter((e) => taken.has(e.name)).map((e) => shownName(e.name));
     const job = { to, entries, replacing };
     if (replacing.length > 0) setConflict(job);
     else void copy(job);
@@ -403,7 +404,7 @@ export function SftpView({
       )}
       {dialog?.kind === "rename" && (
         <PathDialog
-          title={`Rename ${dialog.entry.name}`}
+          title={`Rename ${shownName(dialog.entry.name)}`}
           label="New name"
           initial={dialog.entry.name}
           confirm="Rename"
@@ -420,7 +421,7 @@ export function SftpView({
       )}
       {deleting && (
         <ConfirmDialog
-          title={`Delete ${deleting.name}?`}
+          title={`Delete ${shownName(deleting.name)}?`}
           body={
             deleting.is_dir
               ? "The folder has to be empty. This can't be undone."
@@ -431,7 +432,10 @@ export function SftpView({
           onConfirm={() => {
             const e = deleting;
             setDeleting(null);
-            void change(() => client.sftpDelete?.(sid, e.path, e.is_dir), `Deleted ${e.name}`);
+            void change(
+              () => client.sftpDelete?.(sid, e.path, e.is_dir),
+              `Deleted ${shownName(e.name)}`,
+            );
           }}
         />
       )}
@@ -445,7 +449,8 @@ function Transfer({ job, onCancel }: { job: TransferJob; onCancel: () => void })
   const pct = job.total_bytes
     ? Math.min(100, (job.bytes_transferred / job.total_bytes) * 100)
     : undefined;
-  const name = job.remote_path.split("/").pop();
+  const path = shownName(job.remote_path);
+  const name = path.split("/").pop();
   const samples = useRef<Sample[]>([]);
   if (state === "running")
     samples.current = addSample(samples.current, {
@@ -465,7 +470,7 @@ function Transfer({ job, onCancel }: { job: TransferJob; onCancel: () => void })
       ) : (
         <Download size={14} aria-hidden="true" />
       )}
-      <span className="mono transfer-name" title={job.remote_path}>
+      <span className="mono transfer-name" title={path}>
         {name}
       </span>
       {running && <progress max={100} value={pct} aria-label={`${job.direction} ${name}`} />}
