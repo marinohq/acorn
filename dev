@@ -64,6 +64,7 @@ in_dev() {
     -e HARNESS_CA_PUB=/harness/ca_ed25519.pub \
     -e HARNESS_PASSWORD=harness-password \
     -e HARNESS_PW_HOST="$P-pw" \
+    -e HARNESS_BOTH_HOST="$P-both" \
     -e HARNESS_KEY_HOST="$P-key" \
     -e HARNESS_CERT_HOST="$P-cert" \
     -e HARNESS_ROTATED_HOST="$P-rotated" \
@@ -100,6 +101,7 @@ harness_keys() {
 harness_up() {
   harness_keys
   start_sshd pw "$P-edge" -e AUTH=password
+  start_sshd both "$P-edge" -e AUTH=both
   start_sshd key "$P-edge" -e AUTH=key
   start_sshd cert "$P-edge" -e AUTH=cert
   start_sshd rotated "$P-edge" -e AUTH=key -e ALLOW_ROTATE=1
@@ -110,7 +112,7 @@ harness_up() {
     start_sshd bastion "$P-edge" -e AUTH=key
     $ENGINE network connect "$P-inner" "$P-bastion"
   fi
-  echo "harness up: $P-pw (password), $P-key, $P-cert, $P-rotated, $P-otp (password + TOTP), $P-legacy (SHA-1 only), $P-bastion -> $P-internal"
+  echo "harness up: $P-pw (password), $P-both (password or key), $P-key, $P-cert, $P-rotated, $P-otp (password + TOTP), $P-legacy (SHA-1 only), $P-bastion -> $P-internal"
 }
 
 # The desktop app needs the host's WebKitGTK and Node, so these two run outside the container.
@@ -143,7 +145,7 @@ e2e() {
 }
 
 harness_down() {
-  for n in pw key cert rotated otp legacy bastion internal; do $ENGINE rm -f "$P-$n" >/dev/null 2>&1 || true; done
+  for n in pw both key cert rotated otp legacy bastion internal; do $ENGINE rm -f "$P-$n" >/dev/null 2>&1 || true; done
   $ENGINE network rm "$P-inner" "$P-edge" >/dev/null 2>&1 || true
 }
 

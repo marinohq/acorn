@@ -279,6 +279,8 @@ export interface AuthPrompt {
 
 export type TerminalEvent =
   | { type: "auth_prompt"; prompt: AuthPrompt }
+  /** Something was finished on the way from a password to a key. */
+  | { type: "step"; step: "installed" | "proven" }
   | { type: "data"; bytes: Uint8Array }
   /** Sent by the app itself, before the first output of a session that replaced a lost one. */
   | { type: "reconnected" }
@@ -581,12 +583,20 @@ export interface DetectedBackend {
 export interface HealthFinding {
   severity: "critical" | "warning" | "info";
   message: string;
+  /** What sort of finding it is, for those that the page can do something about. */
+  kind?: string;
   /** The host or credential it is about. */
   item_id?: string;
   /** What it is about, and what to do. */
   item_label?: string;
   remediation?: string;
 }
+
+/** How switching a host from its password to a key ended. */
+export type ToKeyResult =
+  | { status: "switched" | "host_key" | "cancelled" }
+  | { status: "not_proven"; writableByOthers: boolean }
+  | { status: "not_installed" | "failed"; message: string };
 
 export interface AgentStatus {
   running: boolean;

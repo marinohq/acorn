@@ -130,6 +130,8 @@ const VaultView = later(() => import("./components/VaultView").then((m) => m.Vau
 /** Without a question, and at all. Each session costs memory, here and on the server. */
 const OPEN_UNASKED = 8;
 const OPEN_AT_MOST = 30;
+/** In place of a tab, for questions that come up while a host switches to a key. */
+const TO_KEY = "to-key";
 /** Settings that people look for by name. */
 const SETTINGS: ReadonlyArray<[id: string, label: string, where: View, keywords: string]> = [
   ["font", "Text size and fonts", "appearance", "zoom bigger letters terminal font settings"],
@@ -153,6 +155,7 @@ const PAGES = [
   ToolsPanel,
 ];
 
+import { ToKeyDialog } from "./components/ToKeyDialog";
 import { isProtected } from "./lib/environment";
 import { DEFAULT_STYLE, readableOn, UI_FONTS } from "./lib/look";
 import {
@@ -385,6 +388,7 @@ function AppShell({ client }: { client: BackendClient }) {
     why: string;
     answer: (yes: boolean) => void;
   } | null>(null);
+  const [toKey, setToKey] = useState<{ host: HostSummary; closed: () => void } | null>(null);
   const [authPrompts, setAuthPrompts] = useState<{ tabId: string; prompt: AuthPrompt }[]>([]);
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
   const [findingDevices, setFindingDevices] = useState(false);
@@ -670,6 +674,7 @@ function AppShell({ client }: { client: BackendClient }) {
     setCopiedHost(undefined);
     setKeyQuestions([]);
     setAuthPrompts([]);
+    setToKey(null);
     setImportReport(null);
     setFindingDevices(false);
     setAttempt(null);
@@ -2581,6 +2586,15 @@ function AppShell({ client }: { client: BackendClient }) {
             setView("server");
           },
         },
+        ...(client.launchExternalTerminal && host.preferredTerminal
+          ? [
+              {
+                id: "external",
+                label: "Open in your terminal",
+                run: () => void handleLaunchExternal(host),
+              },
+            ]
+          : []),
         { id: "edit", label: "Edit", run: () => setEditingHost(host) },
         { id: "duplicate", label: "Duplicate", run: () => duplicateHost(host) },
         { id: "address", label: "Copy address", run: () => copy(host.hostname) },
@@ -3170,6 +3184,16 @@ function AppShell({ client }: { client: BackendClient }) {
                           client={client}
                           notify={notify}
                           hosts={hosts}
+                          onToKey={
+                            client.hostToKey
+                              ? (id) =>
+                                  new Promise((closed) => {
+                                    const host = hosts.find((h) => h.id === id);
+                                    if (host) setToKey({ host, closed });
+                                    else closed();
+                                  })
+                              : undefined
+                          }
                           onOpenItem={(id) => {
                             const host = savedHosts.find((h) => h.id === id);
                             if (host) setEditingHost(host);
@@ -3353,6 +3377,27 @@ function AppShell({ client }: { client: BackendClient }) {
             />
           )}
 
+          {toKey && (
+            <ToKeyDialog
+              client={client}
+              host={toKey.host}
+              sharing={
+                hosts.filter(
+                  (h) => h.id !== toKey.host.id && h.credentialId === toKey.host.credentialId,
+                ).length
+              }
+              onEvent={(e) => dispatchTabEvent(TO_KEY, e)}
+              onSwitched={() => {
+                clearAuthPrompt(TO_KEY);
+                void refreshVaultData();
+              }}
+              onClose={() => {
+                clearAuthPrompt(TO_KEY);
+                toKey.closed();
+                setToKey(null);
+              }}
+            />
+          )}
           {authPrompts[0] && (
             <AuthPromptDialog
               key={authPrompts[0].prompt.promptId}

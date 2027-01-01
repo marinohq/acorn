@@ -1,7 +1,7 @@
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{Label, Newer, Username};
+use crate::{ItemId, Label, Newer, Username};
 
 /// Login material, stored as its own item so hosts can share it and rotation happens once.
 ///
@@ -14,6 +14,10 @@ pub struct Credential {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<Username>,
     pub secret: CredentialSecret,
+    /// The password that this key was made to replace. Acorn finds a key again by it that is on
+    /// the server already but not in use yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<ItemId>,
     #[serde(flatten)]
     pub newer: Newer,
 }
@@ -90,6 +94,7 @@ mod tests {
             secret: CredentialSecret::Password {
                 password: SecretString::from("hunter2-very-secret"),
             },
+            replaces: None,
             newer: crate::Newer::default(),
         }
     }
@@ -132,6 +137,7 @@ mod tests {
                 passphrase: None,
                 certificate: None,
             },
+            replaces: None,
             newer: crate::Newer::default(),
         };
         let json = serde_json::to_string(&k).unwrap();

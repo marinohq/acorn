@@ -3137,6 +3137,11 @@ h3 {
   .map .host-ago {
     display: none;
   }
+  /* Four buttons would reach past the middle, where people click to connect. The menu of a right
+     click has this one too. */
+  .map .host-actions > :first-child {
+    display: none;
+  }
 }
 @container map (min-width: 48rem) {
   .map-plan {
@@ -7620,4 +7625,66 @@ input[type="range"]:active::-webkit-slider-thumb {
   background: var(--bg-canvas);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
+}
+.to-key {
+  margin-top: var(--space-4);
+}
+.to-key h3 {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.to-key ul,
+.to-key-steps {
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+.to-key li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control-lg);
+  border-bottom: 1px solid var(--hairline);
+}
+.to-key-steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-md);
+  color: var(--text-muted);
+}
+.to-key-steps li.is-done {
+  color: var(--text-primary);
+}
+.to-key-steps svg {
+  flex: none;
+}
+.to-key-steps .is-done svg {
+  color: var(--ok);
+}
+.step-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  margin-inline: var(--space-1);
+  border-radius: 999px;
+  background: var(--text-muted);
+}
+.to-key-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.to-key-note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn);
+}
+.alert p {
+  margin: 0;
+}
+.alert p + code,
+.alert code + p {
+  display: block;
+  margin-top: var(--space-2);
 }

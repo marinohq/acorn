@@ -10,6 +10,7 @@ pub mod hostkey;
 pub mod keygen;
 pub mod known_hosts;
 pub mod prompt;
+mod prove;
 mod proxy;
 pub mod reconnect;
 pub mod session;
@@ -24,13 +25,15 @@ pub use hostkey::{
     HostKeyDecision, PresentedCertAuthority, PresentedHostKey, TrustSnapshot, evaluate_host_key,
 };
 pub use keygen::{
-    GeneratedKey, KeyError, generate_ed25519, install_public_key, public_key_line, shell_quote,
+    GeneratedKey, Installed, KeyError, generate_ed25519, install_public_key, public_key_line,
+    shell_quote,
 };
 pub use known_hosts::{
     HostMatcher, HostPattern, ImportReport, KnownHostEntry, KnownHostsFile, ParseWarning,
     fingerprint_sha256, fingerprint_sha256_base64,
 };
 pub use prompt::{AuthPromptField, AuthPromptKind, AuthPromptRequest, AuthPrompter, PromptFuture};
+pub use prove::{ProofError, prove_key};
 pub use reconnect::{ReconnectPolicy, reconnect_with, reconnect_with_sleeper};
 pub use session::{
     AuthMethod, ConnectTarget, JumpHop, KeyProblem, NegotiatedInfo, Session, SshConfig,

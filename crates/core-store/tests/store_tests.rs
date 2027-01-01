@@ -64,6 +64,7 @@ fn crud_tombstones_header_update_and_index_search() {
         secret: CredentialSecret::Password {
             password: test_pw("s3cr3t-pass"),
         },
+        replaces: None,
         newer: core_domain::Newer::default(),
     };
     store
@@ -182,6 +183,7 @@ fn no_plaintext_secrets_or_hostnames_in_sqlite_file() {
             secret: CredentialSecret::Password {
                 password: test_pw(secret_password),
             },
+            replaces: None,
             newer: core_domain::Newer::default(),
         };
         store
@@ -197,6 +199,7 @@ fn no_plaintext_secrets_or_hostnames_in_sqlite_file() {
                 passphrase: None,
                 certificate: None,
             },
+            replaces: None,
             newer: core_domain::Newer::default(),
         };
         store

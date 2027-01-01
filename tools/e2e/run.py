@@ -361,8 +361,9 @@ DIALOG = "//*[@role='dialog']"
 class Journeys:
     """Run in order; each builds on the vault and sessions of the ones before."""
 
-    def __init__(self, app, home, pw, otp, key, second_computer):
+    def __init__(self, app, home, pw, otp, key, both, second_computer):
         self.app, self.home, self.pw, self.otp, self.key = app, home, pw, otp, key
+        self.both = both
         self.second_computer = second_computer
         self.other = None  # the second app, while it runs
 
@@ -382,7 +383,7 @@ class Journeys:
         a.click("//input[@type='checkbox']")
         a.click(button("Continue"))
         a.click("//button[contains(., 'Import ~/.ssh/config')]")
-        a.see("Imported 3 hosts")
+        a.see("Imported 4 hosts")
         a.click(button("Add key to vault"))
         a.see("Added 1 key to your vault.")
         a.click("//summary[contains(., 'was skipped')]")
@@ -776,6 +777,42 @@ class Journeys:
         a.find("//*[@role='tab'][contains(., 'e2e-bastion')]")
         self.key.sh("rm -f /tmp/who")
         assert self.run_in_shell(self.key, "id -un", "/tmp/who") == "tester"
+
+    def a_password_gives_way_to_a_key(self):
+        """The host may use the key only once it has opened the server by itself."""
+        a = self.app
+        a.nav("Hosts")
+        a.click("//button[@aria-label='Connect to e2e-both']")
+        a.click(button("Trust and connect"))
+        a.fill(f"{DIALOG}{field('Password')}", PASSWORD)
+        a.click(f"{DIALOG}//input[@type='checkbox']")
+        a.keys(ENTER)
+        a.gone(DIALOG)
+        a.find("//*[@role='tab'][contains(., 'e2e-both')]")
+        switch = "//button[@aria-label='Switch {} to a key']"
+        # This one takes only passwords, so it keeps its password.
+        a.nav("Vault & sync")
+        a.click(switch.format("e2e-pw"))
+        a.click(f"{DIALOG}{button('Switch to a key')}")
+        a.see("still signs in with its password")
+        a.click(f"{DIALOG}{button('Close')}")
+        a.gone(DIALOG)
+
+        keys = "/home/tester/.ssh/authorized_keys"
+        a.click(switch.format("e2e-both"))
+        a.click(f"{DIALOG}{button('Switch to a key')}")
+        a.see("signs in with a key")
+        a.click(f"{DIALOG}{button('Done')}")
+        a.gone(DIALOG)
+        a.gone(switch.format("e2e-both"))
+        assert "e2e-both key" in self.both.sh(f"cat {keys}")
+        # The old password no longer opens the server, and nothing is asked.
+        self.both.sh("echo tester:another-one | chpasswd")
+        a.nav("Hosts")
+        a.click("//button[@aria-label='Connect to e2e-both']")
+        self.both.sh("rm -f /tmp/who")
+        a.find("(//*[@role='tab'][contains(., 'e2e-both')])[2]")
+        assert self.run_in_shell(self.both, "id -un", "/tmp/who") == "tester"
 
     def a_second_computer_gets_the_vault_through_a_folder(self):
         """Sync used to lose what it received, and no other computer could open the vault."""
@@ -1544,6 +1581,7 @@ class Journeys:
         typing_shows_at_once_on_a_slow_connection,
         imported_proxy_jump_and_key_file,
         generated_key_is_installed_and_signs_in,
+        a_password_gives_way_to_a_key,
         a_second_computer_gets_the_vault_through_a_folder,
         another_computer_gets_the_vault_through_the_users_server,
         devices_from_the_private_network_become_hosts,
@@ -1582,14 +1620,15 @@ def start(args, work, cleanup):
     home = os.path.join(work, "home")
     os.makedirs(os.path.join(home, ".ssh"), mode=0o700)
     servers = []
-    for auth in ("password", "otp", "key"):
+    for auth in ("password", "otp", "key", "both"):
         servers.append(Server(args.engine, args.image, auth))
         cleanup.append(servers[-1].stop)
-    pw, otp, key = servers
+    pw, otp, key, both = servers
     with open(os.path.join(home, ".ssh", "config"), "w") as f:
         f.write(
             f"Host e2e-pw\n  HostName 127.0.0.1\n  Port {pw.port}\n  User tester\n"
             "  Ciphers aes256-ctr\n"
+            f"Host e2e-both\n  HostName 127.0.0.1\n  Port {both.port}\n  User tester\n"
             # `localhost:22` means the bastion itself, so a dropped ProxyJump can't reach it.
             f"Host e2e-bastion\n  HostName 127.0.0.1\n  Port {key.port}\n  User tester\n"
             "  IdentityFile ~/.ssh/id_e2e\n"
@@ -1729,7 +1768,7 @@ def start(args, work, cleanup):
     for s in servers:
         wait_for(s.name, lambda s=s: ssh_banner(s.port), 30)
 
-    journeys = Journeys(open_app(env), home, pw, otp, key, second_computer)
+    journeys = Journeys(open_app(env), home, pw, otp, key, both, second_computer)
     journeys.logind = logind
     journeys.reopen = lambda *options: open_app(env, *options)
     return journeys

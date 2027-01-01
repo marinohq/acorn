@@ -10,7 +10,6 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::import::store_item;
 use crate::{AppState, clipboard_now, sync};
 
 /// The message that is looked at, until something is done with it or the vault locks.
@@ -210,6 +209,7 @@ fn items_of(
             secret: CredentialSecret::Password {
                 password: password.clone(),
             },
+            replaces: None,
             newer: core_domain::Newer::default(),
         };
         items.push((meta, ItemPayload::Credential(credential)));

@@ -66,15 +66,31 @@ pub fn public_key_line(
     .ok_or(KeyError::Unreadable)
 }
 
+/// What [`install_public_key`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Installed {
+    /// `false` if the key was there already.
+    pub added: bool,
+    /// Others may write to the home folder, `~/.ssh` or the file. OpenSSH then ignores the keys.
+    pub writable_by_others: bool,
+}
+
 /// Add a public key to `~/.ssh/authorized_keys` on the server, like `ssh-copy-id`.
-/// Returns `false` if it was already there.
 ///
 /// # Errors
 /// [`KeyError`] if the command could not run or the server refused the write.
-pub async fn install_public_key(session: &Session, public_key: &str) -> Result<bool, KeyError> {
+pub async fn install_public_key(
+    session: &Session,
+    public_key: &str,
+) -> Result<Installed, KeyError> {
     let out = session.exec(&install_script(public_key)).await?;
     if out.exit_status == Some(0) {
-        return Ok(!out.stdout.starts_with(b"present"));
+        let said = String::from_utf8_lossy(&out.stdout);
+        let word = |w: &str| said.split_whitespace().any(|s| s == w);
+        return Ok(Installed {
+            added: !word("present"),
+            writable_by_others: word("open"),
+        });
     }
     let why: String = String::from_utf8_lossy(&out.stderr)
         .chars()
@@ -86,13 +102,18 @@ pub async fn install_public_key(session: &Session, public_key: &str) -> Result<b
 
 fn install_script(public_key: &str) -> String {
     let key = shell_quote(public_key.trim());
-    // A file without a final newline would otherwise glue the new key to the last one.
-    format!(
-        "umask 077; f=~/.ssh/authorized_keys; mkdir -p ~/.ssh && touch \"$f\" || exit 1; \
-         if grep -qxF -- {key} \"$f\"; then echo present; exit 0; fi; \
+    // A file without a final newline would otherwise glue the new key to the last one. Without the
+    // right label, SELinux keeps the server from reading the file.
+    let script = format!(
+        "umask 077; d=~/.ssh; f=$d/authorized_keys; mkdir -p \"$d\" && touch \"$f\" || exit 1; \
+         if grep -qxF -- {key} \"$f\"; then echo present; else \
          if [ -s \"$f\" ] && [ -n \"$(tail -c 1 \"$f\")\" ]; then echo >> \"$f\" || exit 1; fi; \
-         printf '%s\\n' {key} >> \"$f\""
-    )
+         printf \"%s\\n\" {key} >> \"$f\" || exit 1; \
+         if command -v restorecon >/dev/null 2>&1; then restorecon -F \"$d\" \"$f\" >/dev/null 2>&1; fi; fi; \
+         if ls -ldL ~ \"$d\" \"$f\" | cut -c6,9 | grep -q w; then echo open; fi; exit 0"
+    );
+    // The login shell may be fish or csh, which read none of this. They all know quotes and `exec`.
+    format!("exec sh -c {}", shell_quote(&script))
 }
 
 /// Quote `s` as one literal word for a POSIX shell.

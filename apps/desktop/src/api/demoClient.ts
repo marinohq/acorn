@@ -25,6 +25,7 @@ import type {
   TerminalEvent,
   TerminalTheme,
   ThemePreset,
+  ToKeyResult,
   TransferJob,
   TunnelInput,
   TunnelSummary,
@@ -1251,6 +1252,16 @@ export class DemoBackendClient implements BackendClient {
       "Host prod-api-eu1\n    HostName 10.24.0.14\n    User deploy\n    ProxyJump bastion-edge\n"
     );
   }
+  /** Ids of hosts that still have a password. */
+  private demoPasswords = this.hosts.filter((h) => /^(nas|pihole)/.test(h.label)).map((h) => h.id);
+  async hostToKey(hostId: string, onEvent: (e: TerminalEvent) => void): Promise<ToKeyResult> {
+    for (const step of ["installed", "proven"] as const) {
+      await new Promise((r) => setTimeout(r, 600));
+      onEvent({ type: "step", step });
+    }
+    this.demoPasswords = this.demoPasswords.filter((h) => h !== hostId);
+    return { status: "switched" };
+  }
   async auditVaultHealth() {
     return {
       findings: [
@@ -1258,6 +1269,13 @@ export class DemoBackendClient implements BackendClient {
           severity: "info" as const,
           message: "All 5 hosts use strict host-key verification and zero agent forwarding.",
         },
+        ...this.demoPasswords.map((h) => ({
+          severity: "info" as const,
+          kind: "signs_in_with_password",
+          item_id: h,
+          item_label: this.hosts.find((x) => x.id === h)?.label ?? h,
+          message: "Signs in with a saved password.",
+        })),
       ],
     };
   }

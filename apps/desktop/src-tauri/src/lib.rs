@@ -27,6 +27,7 @@ mod screen_lock;
 mod stream;
 mod sync;
 mod sync_server;
+mod to_key;
 mod vaults;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -557,6 +558,10 @@ struct SafetyDto {
 enum TerminalEventDto {
     AuthPrompt {
         prompt: auth_prompt::AuthPromptDto,
+    },
+    /// Something was finished on the way from a password to a key.
+    Step {
+        step: &'static str,
     },
     Exit {
         code: u32,
@@ -1209,6 +1214,7 @@ fn credential_from(input: NewCredentialInputDto) -> Result<Credential, String> {
             .transpose()
             .map_err(|e| e.to_string())?,
         secret,
+        replaces: None,
         newer: core_domain::Newer::default(),
     })
 }
@@ -1278,6 +1284,7 @@ fn update_credential(
         label,
         username,
         secret: secret.unwrap_or_else(|| old.secret.clone()),
+        replaces: old.replaces,
         newer: old.newer.clone(),
     };
     let store = state.open_store()?;
@@ -2019,6 +2026,7 @@ pub fn run() {
             keys::keys_generate,
             keys::keys_public,
             keys::keys_install,
+            to_key::hosts_to_key,
             looks::looks_fetch,
             link_open,
             clipboard_text,
@@ -2228,6 +2236,7 @@ mod tests {
                 label: Label::new("old").unwrap(),
                 username: None,
                 secret: secret("first"),
+                replaces: None,
                 newer: core_domain::Newer::default(),
             });
             let store = state.open_store().unwrap();
