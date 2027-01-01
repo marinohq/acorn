@@ -247,7 +247,7 @@ describe("Tabs", () => {
     await twoTabs(user);
     const [first] = screen.getAllByRole("tab");
     await user.dblClick(first);
-    const box = screen.getByRole("textbox", { name: "Tab name" });
+    const box = await screen.findByRole("textbox", { name: "Tab name" });
     await user.clear(box);
     await user.type(box, "deploy watch{Enter}");
     expect(screen.getAllByRole("tab")[0]).toHaveTextContent("deploy watch");
