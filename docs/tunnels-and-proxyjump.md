@@ -28,6 +28,8 @@ Open **Port forwarding** and choose **New tunnel**. There are three types:
 | **Here to server** (`ssh -R`) | A port on the server leads to this computer | Showing something that runs here to the server |
 | **SOCKS proxy** (`ssh -D`) | A SOCKS5 proxy on this computer sends everything through the server | Browsing as if you sat at the server |
 
+**Fill in the port for** has buttons for common services, such as PostgreSQL. They fill in the ports and a label.
+
 **Start** and **Stop** are on each tunnel, with its open connections and traffic. If its host isn't connected, **Connect and start** does both. With **Start when the host connects**, a tunnel starts by itself, also after a reconnect. All tunnels stop when the vault locks.
 
 A tunnel can't be edited. To change one, stop and delete it, then make a new one.
@@ -79,7 +81,7 @@ curl http://127.0.0.1:8080
 
 ### Who can use a tunnel
 
-With the bind address `127.0.0.1`, only programs on this computer can. With another address, such as `0.0.0.0`, other computers in your network can too, and Acorn warns you.
+With `127.0.0.1` as **Address here**, only programs on this computer can. With another address, such as `0.0.0.0`, other computers in your network can too, and Acorn warns you.
 
 For a web page that a server prints in the terminal, you don't need to make a tunnel: [`Ctrl`+click it](terminal.md#links).
 

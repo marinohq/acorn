@@ -30,6 +30,10 @@ Open **Appearance → Terminal** for the terminal's font and **Interface** for e
 
 **Add font files** takes TTF, OTF, WOFF and WOFF2 up to 24 MB each. Add the bold and italic files of a family too, and Acorn uses them together. Fonts stay on this device.
 
+The terminal's list leaves out fonts whose letters differ in width, because columns wouldn't line up. **Also list fonts that aren't monospaced** shows them.
+
+If text is hard to read on its background, raise **Contrast** in **Appearance → Terminal**, to at least 3:1 or 7:1.
+
 ## Pictures in the terminal
 
 Turn on **Appearance → Terminal → Pictures in the terminal**. Then programs on a server can draw pictures between the text, for example:
@@ -73,7 +77,7 @@ Open **Appearance → Interface**. Two presets cover most people:
 - **Servers:** every server stays in view, with its open sessions under it.
 - **Focus:** the terminal gets the window, sessions are tabs, and the start page is a prompt with every server.
 
-Four switches mix them: the server list, open sessions, files, and the start page. `Ctrl+Shift+B` (`⌘B`) shows or hides the sidebar at any time. Drag the edges of the server list and the files panel to size them. Changing the layout never closes a session.
+Four switches mix them: the server list, open sessions, files, and the start page. `Ctrl+Shift+B` (`⌘B`) shows or hides the sidebar at any time. **Keep the page icons when the sidebar is hidden** leaves a narrow strip with the pages. Drag the edges of the server list and the files panel to size them. Changing the layout never closes a session.
 
 ## Your own terminal
 

@@ -7,7 +7,7 @@ New here? Read [Getting started](getting-started.md). Something doesn't work? Se
 ## Start
 
 - [Getting started](getting-started.md): create a vault, add a server and connect
-- [Coming from another app](importing.md): OpenSSH, PuTTY, KiTTY, MobaXterm, Termius, Tailscale and NetBird
+- [Coming from another app](importing.md): OpenSSH, PuTTY, KiTTY, MobaXterm, WindTerm, Termius, Tailscale and NetBird
 
 ## Every day
 
@@ -40,5 +40,5 @@ New here? Read [Getting started](getting-started.md). Something doesn't work? Se
 
 - [Keyboard shortcuts](keyboard-shortcuts.md): desktop and terminal app, on Linux, Windows and macOS
 - [Command line](command-line.md): every `acorn-tui` command with an example
-- [Troubleshooting](troubleshooting.md): error messages, forgotten password, slow computers, common questions
+- [Troubleshooting](troubleshooting.md): error messages, forgotten password, slow computers, reporting a bug, common questions
 - [Installers and packaging](packaging.md): what is built for each system, and where your vault is stored
