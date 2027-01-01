@@ -7,6 +7,7 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use secrecy::SecretString;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{Hostname, Port, QuickConnect, Username};
 
@@ -112,14 +113,11 @@ const FILES: &[&str] = &[
 /// Every server in `message`, with what is said about it.
 #[must_use]
 pub fn read_message(message: &str) -> Vec<FoundServer> {
-    let mut lines: Vec<Line> = message
-        .chars()
-        .take(MAX_CHARS)
-        .filter(|c| !invisible(*c))
-        .collect::<String>()
-        .lines()
-        .map(|l| Line::new(without_sender(l)))
-        .collect();
+    // It can hold a password, so the copies are wiped. As large as it gets, or growing would leave
+    // some behind.
+    let mut text = Zeroizing::new(String::with_capacity(message.len()));
+    text.extend(message.chars().take(MAX_CHARS).filter(|c| !invisible(*c)));
+    let mut lines: Vec<Line> = text.lines().map(|l| Line::new(without_sender(l))).collect();
     // Without any server, a lone "deploy@srv.example.com" may be one after all.
     if lines.iter().all(|l| l.servers().is_empty()) {
         for line in &mut lines {
@@ -142,8 +140,9 @@ pub fn read_message(message: &str) -> Vec<FoundServer> {
     out
 }
 
-/// Marks for the direction of text, which chat programs put around names and numbers.
-fn invisible(c: char) -> bool {
+/// Marks for the direction of text, which chat programs put around names and numbers. With them one
+/// name can look like another.
+pub(crate) fn invisible(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
         || (c.is_control() && !matches!(c, '\n' | '\t'))
 }
@@ -167,9 +166,17 @@ struct Line {
     mail_counts: bool,
 }
 
+impl Drop for Line {
+    fn drop(&mut self) {
+        self.raw.zeroize();
+        self.plain.zeroize();
+    }
+}
+
 impl Line {
     fn new(text: &str) -> Self {
-        let raw: Vec<char> = text.chars().collect();
+        let mut raw = Vec::with_capacity(text.len());
+        raw.extend(text.chars());
         let plain = raw
             .iter()
             .map(|c| ascii_digit(*c).to_ascii_lowercase())

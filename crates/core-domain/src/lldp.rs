@@ -7,6 +7,8 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::message::invisible;
+
 /// Ask `lldpd`. Changes nothing. The folders are where it lies when a command gets a short `PATH`.
 pub const LLDP_COMMAND: &str =
     "sh -c 'PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin; exec lldpcli -f json0 show neighbors'";
@@ -104,7 +106,7 @@ fn text(v: &Value) -> Option<String> {
 fn clean(s: &str) -> Option<String> {
     let s: String = s
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !invisible(*c))
         .take(MAX_TEXT)
         .collect();
     let s = s.trim();
@@ -117,6 +119,11 @@ mod tests {
     use super::*;
 
     const ANSWER: &str = include_str!("../tests/lldp-neighbours.json");
+
+    #[test]
+    fn a_name_cant_look_like_another_one() {
+        assert_eq!(clean("sw\u{202e}1-eroc\u{200b}").unwrap(), "sw1-eroc");
+    }
 
     #[test]
     fn a_flood_of_devices_or_addresses_is_cut_off() {

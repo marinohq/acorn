@@ -11,6 +11,9 @@ use zeroize::Zeroize;
 ///
 /// Only fields of the item itself are kept, so a new field never goes inside a nested value, such
 /// as the secret of a credential.
+///
+/// An older Acorn also keeps them when it replaces the secret beside them. So a new field that says
+/// something about the secret, such as when it ends, has to name the secret by its fingerprint.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Newer(BTreeMap<String, Value>);

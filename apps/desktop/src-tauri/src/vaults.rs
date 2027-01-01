@@ -3,6 +3,8 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::State;
@@ -130,6 +132,19 @@ pub(crate) fn vaults_list(chosen: State<'_, Chosen>) -> VaultChoiceDto {
     }
 }
 
+/// A page that was taken over could start Acorn until the computer stops.
+const BETWEEN_STARTS: Duration = Duration::from_secs(2);
+static LAST_START: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Whether another Acorn may start at `now`. If so, that counts as the last start.
+fn may_start(last: &mut Option<Instant>, now: Instant) -> bool {
+    let may = last.is_none_or(|l| now.duration_since(l) >= BETWEEN_STARTS);
+    if may {
+        *last = Some(now);
+    }
+    may
+}
+
 /// Open another vault in a window of its own. One that doesn't exist is made there.
 #[tauri::command(async)]
 pub(crate) fn vault_window(name: Option<String>) -> Result<(), String> {
@@ -138,6 +153,13 @@ pub(crate) fn vault_window(name: Option<String>) -> Result<(), String> {
     if is_open(name.as_deref()) {
         return Err("This vault is open already, in another window.".to_owned());
     }
+    let mut last = LAST_START
+        .lock()
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    if !may_start(&mut last, Instant::now()) {
+        return Err("Another window is opening. Try again in a moment.".to_owned());
+    }
+    drop(last);
     core_platform::start_with_vault(name.as_deref()).map_err(|e| e.to_string())
 }
 
@@ -148,6 +170,14 @@ mod tests {
 
     fn chosen(args: &[&str]) -> Result<Chosen, String> {
         Chosen::from_args(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn windows_open_one_after_the_other() {
+        let (mut last, start) = (None, Instant::now());
+        assert!(may_start(&mut last, start));
+        assert!(!may_start(&mut last, start + BETWEEN_STARTS / 2));
+        assert!(may_start(&mut last, start + BETWEEN_STARTS));
     }
 
     #[test]
