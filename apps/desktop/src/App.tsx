@@ -966,7 +966,6 @@ function AppShell({ client }: { client: BackendClient }) {
       if (set) for (const fn of set) fn(ev);
       if (ev.type === "closed" || ev.type === "exit") {
         const reason = endReason(ev);
-
         setTabs((prev) =>
           prev.map((t) =>
             // The exit code says more than the "closed" that follows it.
@@ -1544,15 +1543,7 @@ function AppShell({ client }: { client: BackendClient }) {
         setKeyQuestions((q) => [...q, { issue, pending: { kind: "tab", tabId } }]);
       }
     },
-    [
-      client,
-      eventsOf,
-      dispatchTabEvent,
-      clearAuthPrompt,
-      setReconnect,
-      settleIn, // The last words of the old shell may have been read after its end.
-      running,
-    ],
+    [client, eventsOf, dispatchTabEvent, clearAuthPrompt, setReconnect, settleIn, running],
   );
 
   reconnectRef.current = (tabId) => void reconnect(tabId, 1);
@@ -1875,11 +1866,11 @@ function AppShell({ client }: { client: BackendClient }) {
       // Worked out here, not in the state updater: React may run that later, and then the
       // timer below would never be set.
       const next = new Map<string, SessionActivity>();
+      const inFront = view === "terminal" && document.hasFocus() ? focusedId : null;
       for (const t of tabs) {
         let a: SessionActivity = "connected";
         if (t.disconnectedReason) a = "closed";
-        else if (bellRef.current.has(t.id) && !(view === "terminal" && t.id === focusedId))
-          a = "attention";
+        else if (bellRef.current.has(t.id) && t.id !== inFront) a = "attention";
         else {
           const age = now - (lastDataRef.current.get(t.id) ?? 0);
           if (age < ACTIVITY_WINDOW_MS) {
@@ -1887,7 +1878,7 @@ function AppShell({ client }: { client: BackendClient }) {
             nextExpireMs = Math.min(nextExpireMs, ACTIVITY_WINDOW_MS - age);
           }
         }
-        if (view === "terminal" && t.id === focusedId) bellRef.current.delete(t.id);
+        if (t.id === inFront) bellRef.current.delete(t.id);
         next.set(t.id, a);
       }
       setActivity((prev) =>

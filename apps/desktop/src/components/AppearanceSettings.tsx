@@ -557,7 +557,7 @@ function LayoutGroup({
             ? undefined
             : layout.sessions === "tabs" || !layout.list
               ? "Sessions are sorted once they are shown in the sidebar."
-              : "First what needs you (a command failed, or the terminal bell), then running, finished and quiet. Commands are followed in shells that mark them, as fish does. Others need one setting on the server."
+              : "First what needs you (a command failed, the connection was lost, or the terminal bell), then running, finished and quiet. Commands are followed in shells that mark them, as fish 4 does. Others need one setting on the server."
         }
         value={layout.order}
         onChange={(order) => onLayout({ order })}

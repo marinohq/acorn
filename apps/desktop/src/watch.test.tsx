@@ -60,9 +60,9 @@ async function watch(more: object = {}) {
   const toStart = () => user.click(screen.getByRole("button", { name: "Start" }));
   return { user, backend, send, toStart, ...view };
 }
-const part = (name: string) => screen.findByRole("tablist", { name }, { timeout: 5_000 });
+const part = (name: string) => screen.findByRole("tablist", { name });
 const noPart = (name: string) =>
-  waitFor(() => expect(screen.queryByRole("tablist", { name })).toBeNull(), { timeout: 5_000 });
+  waitFor(() => expect(screen.queryByRole("tablist", { name })).toBeNull());
 
 describe("Watch", () => {
   it("lists sessions by what they want, and every server below", async () => {
@@ -119,13 +119,16 @@ describe("Watch", () => {
     await send("\x07", 1);
     await aWhile(300);
     expect(screen.queryByRole("tablist", { name: "Needs you" })).toBeNull();
-    // In the background, a bell counts. It is over for every panel once the window is back.
-    inFront = false;
-    await send("\x07", 0);
-    await part("Needs you");
-    inFront = true;
-    fireEvent.focus(window);
-    await noPart("Needs you");
+    // In the background, a bell counts, also that of the focused panel. It is over for every panel
+    // once the window is back.
+    for (const at of [0, 1]) {
+      inFront = false;
+      await send("\x07", at);
+      await part("Needs you");
+      inFront = true;
+      fireEvent.focus(window);
+      await noPart("Needs you");
+    }
   });
 
   it("knows that nothing runs any more when the connection is lost, and after it is back", async () => {
@@ -162,6 +165,9 @@ describe("Watch", () => {
     await send(FAILS, last);
     await waitFor(() => expect(list).toHaveTextContent("exit code 3"));
     expect(rows()).toEqual(before);
+    // Places wait, words don't.
+    const said = screen.getAllByText("1 session needs you");
+    expect(said.some((e) => e.getAttribute("role") === "status")).toBe(true);
     fireEvent.pointerLeave(list);
     await waitFor(() => expect(rows()).toEqual([...before].reverse()));
   });

@@ -30,7 +30,7 @@ Both need a shell that marks its commands. So do the message when a long command
 
 ### Let the shell mark its commands
 
-Fish does this by itself. For bash and zsh, add these lines at the **end** of the file on the server, then connect again. They work in every terminal that knows the convention (OSC 133).
+Fish 4 and newer does this by itself. For bash and zsh, add these lines at the **end** of the file on the server, then connect again. They work in every terminal that knows the convention (OSC 133). Programs that draw the whole screen, such as tmux, don't pass the marks on. Neither does Mosh.
 
 Bash 4.4 or newer, `~/.bashrc`:
 

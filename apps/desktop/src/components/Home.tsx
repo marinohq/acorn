@@ -57,9 +57,10 @@ export function Home({
   const { groups, on } = useSituations(tabs, activity, commands);
   const sessions = groups.flatMap((g) => g.sessions);
   const needs = sessions.filter((s) => s.is === "needs").length;
-  const room = Math.max(0, LINES - needs);
+  // By their places, not by what they want now: no other one may slip under the pointer.
+  const room = Math.max(0, LINES - sessions.filter((s) => s.in === "needs").length);
   let others = 0;
-  const shown = showAll ? sessions : sessions.filter((s) => s.is === "needs" || ++others <= room);
+  const shown = showAll ? sessions : sessions.filter((s) => s.in === "needs" || ++others <= room);
   const hidden = sessions.length - shown.length;
   const firstMore = hidden > 0 ? sessions.find((s) => !shown.includes(s))?.tab.id : undefined;
   useEffect(() => {

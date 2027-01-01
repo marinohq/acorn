@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import css from "../styles/app.css?raw";
 import type { RgbColor, UiTheme } from "../types";
 import { contrast, legibleAccent, legibleLines, legibleTheme, lightnessLimit } from "./legible";
 
@@ -32,6 +33,47 @@ describe("colours that can be read", () => {
     for (const colour of [violet, ok, warn, info])
       expect(worst(t, colour)).toBeGreaterThanOrEqual(4.5);
     expect(new Set([violet, ok, warn, info].map((x) => JSON.stringify(x))).size).toBe(4);
+  });
+
+  it("reaches the tints too: a banner for dangers, a row under the pointer", () => {
+    const mix = (a: RgbColor, b: RgbColor, part: number) =>
+      c(
+        ...([
+          a.r * part + b.r * (1 - part),
+          a.g * part + b.g * (1 - part),
+          a.b * part + b.b * (1 - part),
+        ] as [number, number, number]),
+      );
+    // The colours of Den, and of a theme whose muted text only just passes on its pages.
+    const t = theme({
+      background: c(221, 165, 138),
+      surface: c(240, 205, 186),
+      surface_elevated: c(246, 220, 205),
+      danger: c(140, 20, 20),
+      text_muted: c(95, 55, 38),
+    });
+    const { text, muted, danger } = legibleTheme(t);
+    for (const page of grounds(t)) {
+      expect(contrast(danger, mix(danger, page, 0.14)), "danger").toBeGreaterThanOrEqual(4.45);
+      expect(contrast(muted, mix(text, page, 0.06)), "muted").toBeGreaterThanOrEqual(4.45);
+    }
+  });
+
+  it("lets our own two themes show a danger on its tint", () => {
+    const hex = (name: string, which: number): RgbColor => {
+      const found = [...css.matchAll(new RegExp(`--${name}: #([0-9a-f]{6});`, "g"))][which]?.[1];
+      const n = Number.parseInt(found ?? "", 16);
+      return c(n >> 16, (n >> 8) & 255, n & 255);
+    };
+    for (const which of [0, 1]) {
+      const danger = hex("danger", which);
+      for (const name of ["bg-canvas", "bg-surface", "bg-elevated"]) {
+        const page = hex(name, which);
+        const at = (k: keyof RgbColor) => danger[k] * 0.14 + page[k] * 0.86;
+        const tint = c(at("r"), at("g"), at("b"));
+        expect(contrast(danger, tint), `${name} ${which}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 
   it("holds for any colours somebody could choose", () => {

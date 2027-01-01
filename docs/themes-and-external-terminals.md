@@ -84,7 +84,7 @@ Open **Appearance → Interface** and pick the one that fits how you work:
 
 Below the presets, each part can be changed by itself: the sidebar and its order, open sessions, files, the start page, and the way above the terminal. Changing the layout never closes a session.
 
-**Watch** knows that a command runs, finished or failed when the shell marks its commands (OSC 133). Fish does that by itself. Bash and zsh need [a few lines on the server](terminal.md#let-the-shell-mark-its-commands). Without marks, a lost connection and the terminal bell still put a session under **Needs you**.
+**Watch** knows that a command runs, finished or failed when the shell marks its commands (OSC 133). Fish 4 and newer does that by itself. Bash and zsh need [a few lines on the server](terminal.md#let-the-shell-mark-its-commands). Without marks, and inside tmux or Mosh, a lost connection and the terminal bell still put a session under **Needs you**.
 
 `Ctrl+Shift+B` (`⌘B`) shows or hides the sidebar at any time. **Keep the page icons when the sidebar is hidden** leaves a narrow strip with the pages. Drag the edges of the server list and the files panel to size them.
 

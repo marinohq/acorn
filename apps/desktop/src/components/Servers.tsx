@@ -187,7 +187,8 @@ function SortedSessions({
       .map((g) => ({ ...g, sessions: g.sessions.filter((s) => matches(s.tab)) }))
       .filter((g) => g.sessions.length > 0);
   }, [groups, hosts, q, shownHostIds, tabs]);
-  const needs = groups.find((g) => g.is === "needs")?.sessions.length ?? 0;
+  // What they want now, also while their places are held.
+  const needs = groups.flatMap((g) => g.sessions).filter((s) => s.is === "needs").length;
   return (
     <div>
       <p className="sr-only" role="status">

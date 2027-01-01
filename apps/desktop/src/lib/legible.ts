@@ -136,17 +136,26 @@ export function legibleTheme(ui: UiTheme, dark = ui.is_dark): Legible {
     return end;
   };
   // What the author chose is only changed when a page can't be read with it.
-  const theirs = (c: RgbColor) => legible(c, pages);
-  const text = theirs(ui.text);
+  const text = legible(ui.text, pages);
+  // Also on a tint of itself, as in the banner for broadcasting (--danger-soft).
+  const onItsTint = (c: RgbColor): RgbColor => {
+    for (let part = 1; part > 0; part -= 0.04) {
+      const to = mix(c, end, part);
+      if (worst(to, [...pages, ...pages.map((p) => mix(to, p, 0.14))]) >= ENOUGH) return to;
+    }
+    return legible(c, pages);
+  };
+  // Under the pointer (--hover).
+  const hovered = pages.map((p) => mix(text, p, 0.06));
   // And a row that is chosen.
   const everywhere = [...withRail, mix(ui.background, text, 0.9)];
   const ours = (c: RgbColor) => legible(c, everywhere, pages);
   const states = STATES[end === BLACK ? "light" : "dark"];
   return {
     text,
-    muted: legible(ui.text_muted, withRail, pages),
-    accent: theirs(ui.accent),
-    danger: theirs(ui.danger),
+    muted: legible(ui.text_muted, [...withRail, ...hovered], withRail, pages),
+    accent: legible(ui.accent, pages),
+    danger: onItsTint(ui.danger),
     faint: ours(states.faint),
     edge: moved(ui.border, end, pages, EDGE) ?? end,
     ok: ours(states.ok),

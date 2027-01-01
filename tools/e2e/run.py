@@ -1351,7 +1351,10 @@ class Journeys:
         for n in range(a.js(count)):
             name = a.js("const c = document.querySelectorAll('.look-card')[arguments[0]];"
                         "c.click(); return c.textContent.trim().slice(-30)", n)
-            time.sleep(0.1)
+            # Marked as the chosen one in the same step as its colours are set.
+            wait_for(f"the look {name}", lambda n=n: a.js(
+                "return document.querySelectorAll('.look-card')[arguments[0]].matches("
+                "'[aria-pressed=true], [aria-checked=true], .is-active, .is-selected')", n))
             # The cards show other looks in those looks' own colours.
             if faint := a.js(measure, ".look-card"):
                 bad[name] = faint
@@ -1408,11 +1411,11 @@ class Journeys:
         a.js("document.querySelector('.slot:not([hidden]) .xterm-helper-textarea').focus()")
         a.terminal_has_keyboard()
         # What a shell with marks prints around a command.
-        marks = "printf '\\e]133;A\\a\\e]133;C\\a'; sleep 6; (exit 3); printf '\\e]133;D;%s\\a' $?"
+        marks = "printf '\\e]133;A\\a\\e]133;C\\a'; sleep 25; (exit 3); printf '\\e]133;D;%s\\a' $?"
         a.keys(marks + ENTER)
         a.find(line("Running"))
         a.click("//nav[@aria-label='Main']//button[@aria-label='Start']")
-        a.find(line("Needs you"), 20)
+        a.find(line("Needs you"), 60)
         a.find("//h1[normalize-space()='1 session needs you']")
         a.click("//button[contains(@class, 'home-card')][contains(., 'exit code 3')]")
         a.find(line("Quiet"))
