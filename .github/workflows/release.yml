@@ -329,10 +329,19 @@ jobs:
           )
 
       - name: Generate SLSA build provenance attestations
+        id: provenance
         if: github.ref_type == 'tag'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist-assets/*
+
+      # Next to the files too, so that they can be checked without asking GitHub for it:
+      # gh attestation verify <file> --repo marinohq/acorn --bundle provenance.intoto.jsonl
+      - name: Put the proof of origin next to the files
+        if: github.ref_type == 'tag'
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: cp "$BUNDLE" dist-assets/provenance.intoto.jsonl
 
       - name: Upload checksums, SBOMs, and Linux TUI tarball to draft release
         if: github.ref_type == 'tag'
@@ -346,6 +355,7 @@ jobs:
             dist-assets/SHA256SUMS.txt \
             dist-assets/sbom-*.json \
             dist-assets/*.app.tar.gz \
+            dist-assets/provenance.intoto.jsonl \
             --clobber
 
       - name: Upload checksums and SBOMs as run artifact

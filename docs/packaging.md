@@ -58,7 +58,7 @@ It looks for one only when the user asks, in **Appearance → About**. This need
 
 What costs nothing:
 
-- **Linux:** needs no certificate. Every release has checksums and build provenance.
+- **Linux:** needs no certificate. Every release has checksums and build provenance. To check a file you downloaded: `gh attestation verify <file> --repo marinohq/acorn`. Without GitHub's list, add `--bundle provenance.intoto.jsonl`, which is part of the release.
 - **macOS:** the app is signed ad hoc (`signingIdentity: "-"`). Without that, macOS can call a download "damaged". It still blocks the first start: the user opens **System Settings → Privacy & Security** and chooses **Open Anyway**.
 - **Windows:** [SignPath Foundation](https://signpath.org/terms) signs open-source projects for free, with its own name as the publisher. It asks for a project that has already been released, a code signing policy on the home page and multi-factor sign-in for everyone on the team. So the first release is unsigned, and SmartScreen shows "Windows protected your PC": **More info → Run anyway**.
 
