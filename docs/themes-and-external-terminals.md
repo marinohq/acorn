@@ -6,7 +6,7 @@ Most of this is under **Appearance** and stays on this computer.
 
 ## Looks
 
-A look sets colours, corners, spacing, backdrop, tabs and fonts together. Open **Appearance → Looks**, pick one, then adjust it under **Fine-tune**. There are 27, and **Dark** and **Light** narrow the list. **Blackout** and **Daylight** have the strongest contrast.
+A look sets colours, corners, spacing, backdrop, tabs and fonts together. Open **Appearance → Looks**, pick one, then adjust it under **Fine-tune**. There are 28, and **Dark** and **Light** narrow the list. **Blackout** and **Daylight** have the strongest contrast.
 
 **Panels → Glass** under **Fine-tune** makes the sidebar, details and cards see-through over a soft wallpaper. It works with every look; "Liquid glass" and "Sea glass" are made for it. Terminals stay solid, and so does everything else if your system asks for less transparency or more contrast.
 
@@ -84,7 +84,7 @@ Open **Appearance → Interface** and pick the one that fits how you work:
 
 Below the presets, each part can be changed by itself: the sidebar and its order, open sessions, files, the start page, and the way above the terminal. Changing the layout never closes a session.
 
-**Watch** knows that a command runs, finished or failed when the shell marks its commands (OSC 133). Fish does that by itself; bash and zsh need a few lines of configuration on the server. Without marks, a lost connection and the terminal bell still put a session under **Needs you**.
+**Watch** knows that a command runs, finished or failed when the shell marks its commands (OSC 133). Fish does that by itself. Bash and zsh need [a few lines on the server](terminal.md#let-the-shell-mark-its-commands). Without marks, a lost connection and the terminal bell still put a session under **Needs you**.
 
 `Ctrl+Shift+B` (`⌘B`) shows or hides the sidebar at any time. **Keep the page icons when the sidebar is hidden** leaves a narrow strip with the pages. Drag the edges of the server list and the files panel to size them.
 

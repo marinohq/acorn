@@ -966,7 +966,7 @@ function AppShell({ client }: { client: BackendClient }) {
       if (set) for (const fn of set) fn(ev);
       if (ev.type === "closed" || ev.type === "exit") {
         const reason = endReason(ev);
-        running.ended(tabId);
+
         setTabs((prev) =>
           prev.map((t) =>
             // The exit code says more than the "closed" that follows it.
@@ -983,7 +983,7 @@ function AppShell({ client }: { client: BackendClient }) {
           scheduleReconnectRef.current(tabId, 1);
       }
     },
-    [client, notify, recomputeActivity, running],
+    [client, notify, recomputeActivity],
   );
 
   // ---------- connect ----------
@@ -1516,6 +1516,8 @@ function AppShell({ client }: { client: BackendClient }) {
         // Also at once: a click or timer before the next render must see that it's connected.
         tabsRef.current = tabsRef.current.map(back);
         setTabs((prev) => prev.map(back));
+        // The last words of the old shell may have been read after its end.
+        running.ended(tabId);
         if (run.ended) {
           if (run.ended.lost) scheduleReconnectRef.current(tabId, attempt + 1);
           return;
@@ -1542,7 +1544,15 @@ function AppShell({ client }: { client: BackendClient }) {
         setKeyQuestions((q) => [...q, { issue, pending: { kind: "tab", tabId } }]);
       }
     },
-    [client, eventsOf, dispatchTabEvent, clearAuthPrompt, setReconnect, settleIn],
+    [
+      client,
+      eventsOf,
+      dispatchTabEvent,
+      clearAuthPrompt,
+      setReconnect,
+      settleIn, // The last words of the old shell may have been read after its end.
+      running,
+    ],
   );
 
   reconnectRef.current = (tabId) => void reconnect(tabId, 1);
@@ -1772,10 +1782,15 @@ function AppShell({ client }: { client: BackendClient }) {
     bellRef.current.delete(id);
   }, []);
 
-  const handleBell = useCallback((id: string) => {
+  // Through a ref, as below.
+  const bellFromRef = useRef<(id: string) => void>(() => {});
+  bellFromRef.current = (id) => {
+    // Nobody has to be called to what is in front of them.
+    if (view === "terminal" && visibleIds.has(id) && document.hasFocus()) return;
     bellRef.current.add(id);
     recomputeActivityRef.current();
-  }, []);
+  };
+  const handleBell = useCallback((id: string) => bellFromRef.current(id), []);
 
   // Through a ref, so that no terminal is drawn again when the panels change.
   const commandDoneRef = useRef<(id: string, done: CommandDone) => void>(() => {});

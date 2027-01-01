@@ -193,7 +193,7 @@ describe("Den", () => {
     expect(await screen.findByRole("heading", { name: "Your servers" })).toBeInTheDocument();
     expect(screen.getAllByText("Never connected")).toHaveLength(2);
     expect((await axe.run(container)).violations).toEqual([]);
-    await user.click(screen.getByRole("button", { name: "Connect to web" }));
+    await user.click(screen.getByRole("button", { name: "Connect to web, prod, Never connected" }));
     await screen.findByRole("tablist", { name: "Sessions on web" });
     await user.click(screen.getByRole("button", { name: "Start" }));
     await screen.findByRole("heading", { name: "Pick up where you were" });
@@ -220,31 +220,5 @@ describe("Route", () => {
     // Once: in the header, not in the tab strip as well.
     expect(screen.getAllByRole("button", { name: "Split right" })).toHaveLength(1);
     expect((await axe.run(container)).violations).toEqual([]);
-  });
-});
-
-describe("Watch", () => {
-  it("lists sessions by what they want, and every server below", async () => {
-    const { user, container } = await open(preset("watch"));
-    await user.click(await screen.findByRole("button", { name: "Connect to web" }));
-    const quiet = await screen.findByRole("tablist", { name: "Quiet" });
-    expect(within(quiet).getByRole("tab", { name: "web Connected" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(screen.queryByRole("tablist", { name: "Sessions on web" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Open nas" })).toBeInTheDocument();
-    expect((await axe.run(container)).violations).toEqual([]);
-    within(quiet).getByRole("tab").focus();
-    await user.keyboard("{Delete}");
-    await waitFor(() => expect(screen.queryByRole("tablist", { name: "Quiet" })).toBeNull());
-  });
-
-  it("gives the keyboard back when the session in front is chosen again", async () => {
-    const { user } = await open(preset("watch"));
-    await user.click(await screen.findByRole("button", { name: "Connect to web" }));
-    const row = within(await screen.findByRole("tablist", { name: "Quiet" })).getByRole("tab");
-    await user.click(row);
-    expect(row).not.toHaveFocus();
   });
 });

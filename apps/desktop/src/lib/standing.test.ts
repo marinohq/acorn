@@ -158,10 +158,35 @@ describe("a list to click in", () => {
       vi.advanceTimersByTime(300);
     });
     expect(places()).toEqual([["Quiet", ["a quiet", "b needs"]]]);
-    act(() => vi.advanceTimersByTime(3_000));
+    act(() => vi.advanceTimersByTime(10_000));
     expect(places()).toEqual([
       ["Needs you", ["b needs"]],
       ["Quiet", ["a quiet"]],
     ]);
+  });
+
+  it("holds a session that opens meanwhile, lets go when the pointer leaves, and ends its timer", () => {
+    const commands = new Commands();
+    const none = new Map();
+    const { result, rerender, unmount } = renderHook(
+      ({ tabs }) => useSituations(tabs, none, commands),
+      { initialProps: { tabs: [tab("a")] } },
+    );
+    const titles = () => result.current.groups.map((g) => g.title);
+    const list = document.createElement("div");
+    const fail = (id: string) =>
+      act(() => {
+        commands.done(id, { ms: 5_000, exitCode: 1 }, false);
+        vi.advanceTimersByTime(300);
+      });
+    act(() => result.current.on.onPointerMove({ currentTarget: list }));
+    rerender({ tabs: [tab("a"), tab("b")] });
+    fail("b");
+    expect(titles()).toEqual(["Quiet"]);
+    act(() => result.current.on.onPointerLeave({ currentTarget: list }));
+    expect(titles()).toEqual(["Needs you", "Quiet"]);
+    act(() => result.current.on.onWheel({ currentTarget: list }));
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

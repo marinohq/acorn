@@ -67,40 +67,90 @@ export function bySituation(
   })).filter((g) => g.sessions.length > 0);
 }
 
-const HOLD_MS = 3_000;
+const HOLD_MS = 10_000;
 
 /**
- * Sessions by situation, for a list to click in. While the pointer moves over it or the keyboard
- * is in it, no row changes its place: the click would land on another one. The words stay true.
+ * Sessions by situation, for a list to click in. While the pointer moves over it, the wheel turns,
+ * or the keyboard is in it, no row changes its place: the click would land on another one. The
+ * words stay true.
  */
 export function useSituations(
   tabs: readonly SessionTabState[],
   activity: ReadonlyMap<string, SessionActivity>,
   commands: Commands,
+  /** Enclosing area whose rows would move too, such as the server list below. */
+  area?: { current: Element | null },
 ) {
   const ran = useSyncExternalStore(commands.subscribe, commands.now);
   const [held, setHeld] = useState<ReadonlyMap<string, Situation>>();
   const groups = bySituation(tabs, activity, ran, held);
   const places = useRef<ReadonlyMap<string, Situation>>(new Map());
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  places.current = new Map(groups.flatMap((g) => g.sessions.map((s) => [s.tab.id, g.is])));
   useEffect(() => {
-    places.current = new Map(groups.flatMap((g) => g.sessions.map((s) => [s.tab.id, g.is])));
-  });
+    // A session opened while places are held keeps the place it arrived in.
+    if (held && tabs.some((t) => !held.has(t.id))) setHeld(places.current);
+  }, [held, tabs]);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pointer = useRef(false);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const hold = (list: Element) => {
+
+  const focusedIn = (list: Element) => list.contains(document.activeElement) && document.hasFocus();
+  const stop = () => {
+    clearTimeout(timer.current);
+    setHeld(undefined);
+  };
+  const hold = (list: Element, byPointer: boolean) => {
+    if (byPointer) pointer.current = true;
     setHeld((h) => h ?? places.current);
     clearTimeout(timer.current);
     // A pointer that only rests there doesn't keep the order for ever.
     const release = () => {
-      if (list.contains(document.activeElement) && document.hasFocus())
-        timer.current = setTimeout(release, HOLD_MS);
+      pointer.current = false;
+      if (focusedIn(list)) timer.current = setTimeout(release, HOLD_MS);
       else setHeld(undefined);
     };
     timer.current = setTimeout(release, HOLD_MS);
   };
+  const leave = (list: Element) => {
+    pointer.current = false;
+    if (!focusedIn(list)) stop();
+  };
+  const blur = (list: Element, next: EventTarget | null) => {
+    if (next instanceof Node && list.contains(next)) return;
+    if (!pointer.current) stop();
+  };
+
+  const live = useRef({ hold, leave, blur });
+  live.current = { hold, leave, blur };
+  useEffect(() => {
+    const el = area?.current;
+    if (!el) return;
+    const onMove = () => live.current.hold(el, true);
+    const onWheel = () => live.current.hold(el, true);
+    const onLeave = () => live.current.leave(el);
+    const onFocusIn = () => live.current.hold(el, false);
+    const onFocusOut = (e: Event) => live.current.blur(el, (e as FocusEvent).relatedTarget);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("wheel", onWheel, { passive: true });
+    el.addEventListener("pointerleave", onLeave);
+    el.addEventListener("focusin", onFocusIn);
+    el.addEventListener("focusout", onFocusOut);
+    return () => {
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerleave", onLeave);
+      el.removeEventListener("focusin", onFocusIn);
+      el.removeEventListener("focusout", onFocusOut);
+    };
+  }, [area]);
+
   const on = {
-    onPointerMove: (e: { currentTarget: Element }) => hold(e.currentTarget),
-    onFocus: (e: { currentTarget: Element }) => hold(e.currentTarget),
+    onPointerMove: (e: { currentTarget: Element }) => hold(e.currentTarget, true),
+    onWheel: (e: { currentTarget: Element }) => hold(e.currentTarget, true),
+    onPointerLeave: (e: { currentTarget: Element }) => leave(e.currentTarget),
+    onFocus: (e: { currentTarget: Element }) => hold(e.currentTarget, false),
+    onBlur: (e: { currentTarget: Element; relatedTarget: EventTarget | null }) =>
+      blur(e.currentTarget, e.relatedTarget),
   };
   return { groups, on };
 }
