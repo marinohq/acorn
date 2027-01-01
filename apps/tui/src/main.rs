@@ -26,8 +26,8 @@ use core_sshconfig::{
 };
 use core_store::{VaultIndex, VaultStore};
 use core_sync::{
-    Accept, SyncError, SyncReport, join_contents, join_vault, merge_folder, sync_vault,
-    vaults_in_folder,
+    Accept, SyncComputer, SyncError, SyncReport, join_contents, join_vault, merge_folder,
+    sync_vault, vaults_in_folder,
 };
 use core_sync_ssh::RemoteFolder;
 use core_term::{LaunchSpec, Terminal as ExternalTerminal, detect_terminals, launch};
@@ -475,6 +475,25 @@ fn say_synced(r: &SyncReport) {
     for line in remarks(r) {
         println!("{line}");
     }
+    if r.computers.len() > 1 {
+        println!("Computers that sync this vault, and when each last wrote:");
+        for c in &r.computers {
+            println!("  {}", about_computer(c, Timestamp::now()));
+        }
+    }
+}
+
+fn about_computer(c: &SyncComputer, now: Timestamp) -> String {
+    let name = c.name.as_deref().map_or("no name".into(), printable);
+    let days = c.wrote_at.map(|at| (now.0 - at.0).max(0) / 86_400_000);
+    let when = match days {
+        None => "unknown".to_owned(),
+        Some(0) => "in the last 24 hours".to_owned(),
+        Some(1) => "1 day ago".to_owned(),
+        Some(n) => format!("{n} days ago"),
+    };
+    let this = if c.is_this { " (this one)" } else { "" };
+    format!("{name}{this}: {when}")
 }
 
 async fn sync_server(
@@ -919,6 +938,22 @@ mod tests {
     use ratatui::backend::TestBackend;
 
     use super::*;
+
+    #[test]
+    fn a_computer_is_listed_with_its_name_and_when_it_wrote() {
+        let now = Timestamp(10 * 86_400_000);
+        let mut c = SyncComputer {
+            name: Some("lap\u{1b}top".into()),
+            wrote_at: Some(Timestamp(now.0 - 1000)),
+            is_this: true,
+        };
+        let said = about_computer(&c, now);
+        assert_eq!(said, "lap\u{fffd}top (this one): in the last 24 hours");
+        c.is_this = false;
+        c.name = None;
+        c.wrote_at = Some(Timestamp(7 * 86_400_000));
+        assert_eq!(about_computer(&c, now), "no name: 3 days ago");
+    }
 
     #[test]
     fn damaged_files_are_named_and_an_unwritten_folder_is_mentioned() {

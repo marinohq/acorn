@@ -4,7 +4,8 @@
 //! - `vault.json`: name and header (wrapped keys), so another device can open the vault with the
 //!   master password.
 //! - `devices/<device id>.json`: a number that only grows, written by that device alone, to
-//!   notice an older copy of the folder.
+//!   notice an older copy of the folder. Beside it, encrypted, the name of the device and when it
+//!   wrote.
 //! - `items/<item id>.json`: one encrypted item, or the marker that it was deleted.
 //!
 //! Every file carries an HMAC-SHA256 under a key derived from the vault key, so someone who can
@@ -23,7 +24,7 @@ use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use core_domain::{ItemId, ItemMeta, ItemPayload, VaultId, VaultInfo};
+use core_domain::{ItemId, ItemMeta, ItemPayload, Timestamp, VaultId, VaultInfo};
 use core_store::{
     ItemVersion, StoredItem, SyncChanges, SyncSnapshot, Tag, VaultStore, relabelled, same_content,
 };
@@ -83,6 +84,39 @@ struct DeviceFile {
     format_version: u16,
     sequence: u64,
     mac_hex: String,
+    /// An encrypted [`About`]. Not under the MAC: it has its own check, and without it only the
+    /// name is missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    about: Option<SealedItem>,
+}
+
+/// What a device says about itself to the others.
+#[derive(Serialize, Deserialize)]
+struct About {
+    name: String,
+    wrote_at: Timestamp,
+}
+
+impl About {
+    fn open(
+        vault: &UnlockedVault,
+        device: &Tag,
+        sequence: u64,
+        sealed: Option<&SealedItem>,
+    ) -> Option<Self> {
+        let plain = vault.open_device(device, sequence, sealed?).ok()?;
+        serde_json::from_slice(&plain).ok()
+    }
+}
+
+/// A computer that syncs this vault.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncComputer {
+    /// `None` if it has no name, or an Acorn from before they had one.
+    pub name: Option<String>,
+    /// When it last changed something in the folder, by its own clock.
+    pub wrote_at: Option<Timestamp>,
+    pub is_this: bool,
 }
 
 /// All that is needed to see which format a file has.
@@ -115,6 +149,8 @@ pub struct SyncReport {
     pub password_changed: bool,
     /// The same for the recovery key.
     pub recovery_changed: bool,
+    /// Every computer that wrote here, this one first and then the latest.
+    pub computers: Vec<SyncComputer>,
 }
 
 /// One version of an item.
@@ -430,6 +466,7 @@ struct Checked {
     dir: PathBuf,
     vault: Option<(VaultInfo, VaultHeader)>,
     devices: BTreeMap<Tag, u64>,
+    abouts: BTreeMap<Tag, SealedItem>,
     items: BTreeMap<ItemId, Version>,
     bad: Bad,
     ignored_files: usize,
@@ -445,6 +482,7 @@ impl FolderContents {
         });
         let mut bad = self.bad;
         let mut devices = BTreeMap::new();
+        let mut abouts = BTreeMap::new();
         for (id, file) in self.devices {
             if file.format_version != FORMAT_VERSION {
                 return Err(SyncError::UnsupportedFormat(file.format_version));
@@ -452,6 +490,7 @@ impl FolderContents {
             let mac = signer.device(vault_id, &id, file.sequence)?;
             if verify(mac, &file.mac_hex).is_ok() {
                 devices.insert(id, file.sequence);
+                abouts.extend(file.about.map(|a| (id, a)));
             } else {
                 bad.devices.insert(id);
             }
@@ -469,6 +508,7 @@ impl FolderContents {
             dir: self.dir,
             vault,
             devices,
+            abouts,
             items,
             bad,
             ignored_files: self.ignored_files,
@@ -736,12 +776,23 @@ fn merge(
         _ => (random_tag()?, 0),
     };
     let mut devices = folder.devices;
+    let mut abouts: BTreeMap<Tag, About> = devices
+        .iter()
+        .filter_map(|(id, n)| Some((*id, About::open(vault, id, *n, folder.abouts.get(id))?)))
+        .collect();
+    let name = core_platform::computer_name();
+    let renamed = name.is_some() && abouts.get(&own_device).map(|a| a.name.as_str()) != name;
     let mut sequence = last;
-    if !files.is_empty() || devices.get(&own_device) != Some(&last) {
+    if !files.is_empty() || devices.get(&own_device) != Some(&last) || renamed {
         sequence = last.saturating_add(1);
+        let about = About {
+            name: name.unwrap_or_default().to_owned(),
+            wrote_at: Timestamp::now(),
+        };
         let file = DeviceFile {
             format_version: FORMAT_VERSION,
             sequence,
+            about: Some(vault.seal_device(&own_device, sequence, &json(&about)?)?),
             mac_hex: finish(signer.device(vault_id, &own_device, sequence)?),
         };
         // Last: it says that the others are there.
@@ -750,7 +801,9 @@ fn merge(
             json(&file)?,
         ));
         devices.insert(own_device, sequence);
+        abouts.insert(own_device, about);
     }
+    merge.report.computers = computers(&devices, abouts, &own_device);
     for id in folder.bad.devices.iter().chain(&folder.bad.unread_devices) {
         let name = format!("devices/{}.json", to_hex(id));
         if *id == own_device {
@@ -773,6 +826,26 @@ fn merge(
             report: merge.report,
         },
     ))
+}
+
+fn computers(
+    devices: &BTreeMap<Tag, u64>,
+    mut abouts: BTreeMap<Tag, About>,
+    own: &Tag,
+) -> Vec<SyncComputer> {
+    let mut all: Vec<_> = devices
+        .keys()
+        .map(|id| {
+            let about = abouts.remove(id);
+            SyncComputer {
+                wrote_at: about.as_ref().map(|a| a.wrote_at),
+                name: about.map(|a| a.name).filter(|n| !n.is_empty()),
+                is_this: id == own,
+            }
+        })
+        .collect();
+    all.sort_by_key(|c| std::cmp::Reverse((c.is_this, c.wrote_at)));
+    all
 }
 
 struct Merge<'a> {
@@ -1231,5 +1304,63 @@ mod tests {
         sync_vault(&store, &vault, dir.path(), Accept::default()).unwrap();
         let devices = json_files(&dir.path().join(id.to_string()).join("devices")).unwrap();
         assert_eq!(devices.len(), 2);
+    }
+
+    #[test]
+    fn computers_know_each_other_by_name_and_the_folder_doesnt() {
+        let dir = tempfile::tempdir().unwrap();
+        let password = SecretString::from("correct horse battery");
+        let first = VaultStore::open_in_memory().unwrap();
+        let id = VaultId::new();
+        let (header, vault, _) = create_vault(id, &password, KdfParams::owasp_floor()).unwrap();
+        let info = VaultInfo {
+            id,
+            name: Label::new("Personal").unwrap(),
+            created_at: Timestamp::now(),
+        };
+        first.create_vault(&info, &header).unwrap();
+        let sync = || sync_vault(&first, &vault, dir.path(), Accept::default()).unwrap();
+        let alone = sync();
+        let name = core_platform::computer_name().map(str::to_owned);
+        assert_eq!(alone.computers.len(), 1);
+        assert!(alone.computers[0].is_this && alone.computers[0].wrote_at.is_some());
+        assert_eq!(alone.computers[0].name, name);
+        assert_eq!(
+            sync().sequence,
+            alone.sequence,
+            "nothing new, nothing written"
+        );
+
+        let second = VaultStore::open_in_memory().unwrap();
+        join_vault(&second, dir.path(), id, &password).unwrap();
+        let both = sync().computers;
+        assert_eq!(both.iter().filter(|c| c.is_this).count(), 1);
+        assert!(both[0].is_this && both[1].wrote_at.is_some());
+
+        // What one says can't be put in the place of the other, and the sync goes on without it.
+        let files = json_files(&dir.path().join(id.to_string()).join("devices")).unwrap();
+        let read = |f: &PathBuf| -> DeviceFile {
+            serde_json::from_slice(&std::fs::read(f).unwrap()).unwrap()
+        };
+        let (a, b) = (read(&files[0]), read(&files[1]));
+        for (file, own, other) in [(&files[0], &a, &b), (&files[1], &b, &a)] {
+            let text = std::fs::read_to_string(file).unwrap();
+            assert!(
+                !name
+                    .as_ref()
+                    .is_some_and(|n| n.len() > 3 && text.contains(n))
+            );
+            let swapped = DeviceFile {
+                about: other.about.clone(),
+                mac_hex: own.mac_hex.clone(),
+                ..*own
+            };
+            std::fs::write(file, json(&swapped).unwrap()).unwrap();
+        }
+        let after = sync();
+        assert!(after.damaged.is_empty());
+        let others: Vec<_> = after.computers.iter().filter(|c| !c.is_this).collect();
+        assert_eq!(others.len(), 1);
+        assert_eq!((&others[0].name, others[0].wrote_at), (&None, None));
     }
 }

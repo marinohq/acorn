@@ -22,6 +22,7 @@ import { Select } from "./Select";
 import type { Notify } from "./Toasts";
 import { errorText, Segmented, Spinner, ViewHeader } from "./ui";
 import { VaultPassword } from "./VaultPassword";
+import { SyncComputers } from "./SyncComputers";
 import { passwordProblem } from "./VaultSecrets";
 import { VaultsDialog } from "./VaultsDialog";
 
@@ -454,6 +455,7 @@ export function VaultView({
                   </p>
                 )
               )}
+              <SyncComputers client={client} after={syncResult} />
             </section>
           )}
 

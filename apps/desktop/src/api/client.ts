@@ -32,6 +32,7 @@ import type {
   ServerSignIn,
   SnippetInput,
   SnippetSummary,
+  SyncComputer,
   SyncResult,
   SystemFont,
   TakenServer,
@@ -265,6 +266,8 @@ export interface BackendClient {
     acceptOlder: boolean,
     acceptDeletions: boolean,
   ): Promise<SyncResult>;
+  /** The computers that the last sync found. */
+  syncComputers?(): Promise<SyncComputer[]>;
   syncServerVaults?(at: ServerSignIn): Promise<ServerLook>;
   syncServerJoin?(at: ServerSignIn, vaultId: string, masterPassword: string): Promise<VaultStatus>;
   openOldVault?(): Promise<VaultStatus>;
@@ -766,6 +769,10 @@ class TauriBackendClient implements BackendClient {
     acceptDeletions: boolean,
   ): Promise<SyncResult> {
     return invoke("sync_server_now", { hostId, folder, acceptOlder, acceptDeletions });
+  }
+
+  syncComputers(): Promise<SyncComputer[]> {
+    return invoke("sync_computers");
   }
 
   syncServerVaults(at: ServerSignIn): Promise<ServerLook> {

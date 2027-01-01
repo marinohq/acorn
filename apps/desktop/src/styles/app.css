@@ -7716,3 +7716,24 @@ input[type="range"]:active::-webkit-slider-thumb {
 .link-btn:hover {
   text-decoration-color: currentcolor;
 }
+/* Which computers sync the vault. */
+.sync-computers h3 {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+}
+.sync-computers ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sync-computers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  min-height: var(--control-md);
+}
+.sync-computers li + li {
+  border-top: 1px solid var(--hairline);
+}

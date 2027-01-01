@@ -963,6 +963,7 @@ dependencies = [
  "base64 0.23.1",
  "chacha20poly1305",
  "core-domain",
+ "core-platform",
  "core-store",
  "core-vault",
  "getrandom 0.4.4",

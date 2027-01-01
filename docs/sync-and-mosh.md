@@ -16,10 +16,16 @@ After that, choose **Sync now** on either side, or turn on **Sync by itself** on
 
 Hosts, groups, snippets, tunnels, trusted host keys, and **your keys and passwords**. Icons chosen from the list sync with their host. Looks, your own images and fonts, layout and other interface settings stay on each computer.
 
+### Which computers take part
+
+Under **Vault & sync → Sync**, **Computers** lists every computer that has written to the folder, with its name and when it last sent a change. `acorn-tui sync` prints the same list. A computer that only receives changes looks older than it is.
+
+The name is the one your system has for the computer. It is stored encrypted, so only your own computers can read it. The list doesn't lock anybody out: if a computer was stolen, change the passwords and replace the keys that were in its vault.
+
 ### What someone with access to the folder can see
 
 - Every item is encrypted with your vault key. Your master password is needed to read any of it, so choose a strong one: the folder contains what is needed to try passwords against.
-- The vault's name, the number of items, their ids, how often and when they changed, and how many computers write are readable.
+- The vault's name, the number of items, their ids, how often and when they changed, and how many computers write are readable. The names of the computers are not.
 - Changed, swapped or added files are noticed and skipped.
 
 ### When things differ

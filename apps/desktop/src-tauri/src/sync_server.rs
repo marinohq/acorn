@@ -210,7 +210,13 @@ async fn finish(
     let result = state.open_store().and_then(|store| {
         outgoing
             .finish(&store, written)
-            .map(SyncResultDto::from_report)
+            .map(|report| {
+                // A lock meanwhile has cleared them.
+                if !locked.has_changed().unwrap_or(true) {
+                    state.computers.keep(&report);
+                }
+                SyncResultDto::from_report(report)
+            })
             .map_err(|e| e.to_string())
     });
     (result, usable)

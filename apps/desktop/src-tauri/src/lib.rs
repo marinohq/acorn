@@ -200,6 +200,7 @@ pub(crate) struct AppState {
     pub(crate) transfer_queue: AsyncMutex<TransferQueue>,
     pub(crate) auth_prompts: auth_prompt::PendingPrompts,
     pub(crate) offered_keys: guard::OfferedKeys,
+    pub(crate) computers: sync::Computers,
     pub(crate) announced_keys: announced::AnnouncedKeys,
     pub(crate) message: message::Message,
     /// Counts how often the vault was locked, and wakes whoever has to stop then.
@@ -223,6 +224,7 @@ impl AppState {
             transfer_queue: AsyncMutex::new(TransferQueue::new()),
             auth_prompts: auth_prompt::PendingPrompts::default(),
             offered_keys: guard::OfferedKeys::default(),
+            computers: sync::Computers::default(),
             announced_keys: announced::AnnouncedKeys::default(),
             message: message::Message::default(),
             locks: watch::Sender::new(0),
@@ -947,6 +949,7 @@ pub(crate) async fn lock_now(state: &AppState) -> Result<(), String> {
     }
     state.auth_prompts.cancel_all();
     state.offered_keys.clear();
+    state.computers.clear();
     state.announced_keys.clear();
     state.message.clear();
     sync_server::drop_link(state);
@@ -2063,6 +2066,7 @@ pub fn run() {
             clipboard_picture,
             known_hosts_list,
             known_hosts_trust,
+            sync::sync_computers,
             announced::known_hosts_take_announced,
             known_hosts_remove,
             import::import_openssh_defaults,

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Vault & sync → Sync** lists the computers that sync your vault, by name and with their last change. The names are encrypted in the sync folder. Also in `acorn-tui sync`.
 - Linux packages for 64-bit ARM, such as a Raspberry Pi 4 or 5 with a 64-bit system. Built, but not yet tried on a real one.
 - When a server is about to change its host key and announces the new one, Acorn asks whether to remember it. The change then doesn't stop you. It asks only after the server proved that the key is its own, over a connection that the saved key opened. Keys the server no longer has can be forgotten the same way.
 - From a password to a key: **Vault & sync → Vault health** lists servers that sign in with a saved password. **Switch to a key** makes a key, puts it on the server and tests it over a second connection. Only then does the server use it.

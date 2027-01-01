@@ -190,6 +190,32 @@ pub fn runtime_dir() -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+/// What this computer calls itself, if it has a name of its own.
+#[must_use]
+pub fn computer_name() -> Option<&'static str> {
+    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let name = match Platform::current() {
+            Platform::Windows => std::env::var("COMPUTERNAME").ok(),
+            Platform::MacOs => {
+                let mut ask = std::process::Command::new("/usr/sbin/scutil");
+                let said = ask.args(["--get", "ComputerName"]).output().ok();
+                said.and_then(|o| String::from_utf8(o.stdout).ok())
+            }
+            _ => std::fs::read_to_string("/proc/sys/kernel/hostname").ok(),
+        };
+        // A system without a name calls itself this.
+        tidy_name(&name?).filter(|n| n != "localhost" && n != "(none)")
+    })
+    .as_deref()
+}
+
+fn tidy_name(name: &str) -> Option<String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 /// A crash must not write passwords and keys to the disk. The kernel then leaves the memory out
 /// of the core dump, here and in programs started from here. Call it before anything else.
 ///
