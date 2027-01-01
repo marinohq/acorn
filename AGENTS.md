@@ -34,7 +34,7 @@ python3 tools/e2e/leaks.py --app <bin> --image <sshd image> --gpu   # sidebar, s
 python3 tools/e2e/squeeze.py …same… --gpu   # ten sessions while the memory is taken away and given back: fails when one is lost (4 min)
                       # --weak on any of these: as on a slow computer (one core at 45 %)
 python3 tools/e2e/oldpc.py --app <bin> [--memory 512] [--exact]  # the app on a virtual old computer: 1 GB, one slow core, no graphics chip
-./dev windows         # lint the core crates and acorn-tui for Windows, as strictly as CI (nothing is run)
+./dev windows         # lint the core crates, acorn-tui and the desktop backend for Windows, as strictly as CI (nothing is run)
 ./dev shell           # shell inside the dev container
 ./dev up | down       # OpenSSH test harness (proj-pw, proj-key, proj-both = password or key, proj-otp = password + TOTP, proj-legacy = SHA-1 only, proj-bastion -> proj-internal)
 ./dev coverage        # lines of the vault and SSH crates that no test reaches (fails under 90%)
