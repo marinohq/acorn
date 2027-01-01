@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - **Vault & sync → Sync** lists the computers that sync your vault, by name and with their last change. The names are encrypted in the sync folder. Also in `acorn-tui sync`.
+- Pictures in the terminal (Sixel and iTerm's format), for programs such as `chafa` and `yazi`: **Appearance → Terminal → Pictures in the terminal**. Off at first, and limited in size.
 - Linux packages for 64-bit ARM, such as a Raspberry Pi 4 or 5 with a 64-bit system. Built, but not yet tried on a real one.
 - When a server is about to change its host key and announces the new one, Acorn asks whether to remember it. The change then doesn't stop you. It asks only after the server proved that the key is its own, over a connection that the saved key opened. Keys the server no longer has can be forgotten the same way.
 - From a password to a key: **Vault & sync → Vault health** lists servers that sign in with a saved password. **Switch to a key** makes a key, puts it on the server and tests it over a second connection. Only then does the server use it.
@@ -145,6 +146,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - One name for each thing: **No group**, **Direct** on the map, and **From Tailscale or NetBird** for importing devices.
 - The health check's findings open the host they are about, and say in plain words what is wrong and where to change it.
 - On the network map, devices without a place show the button that gives them one, and long port names keep their end.
+- A click on **Terminals** while a terminal is open no longer takes the keyboard away from it.
 - A dialog starts at the first thing to fill in, so that `Enter` no longer closes it.
 - Animations are 40 % shorter. **Appearance → Interface** still slows them down or turns them off.
 - The included JetBrains Mono also has the arrows, box lines and signs that prompts use, so they no longer come from another font.

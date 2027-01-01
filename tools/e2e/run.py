@@ -26,6 +26,7 @@ import tempfile
 import threading
 import time
 import traceback
+import zlib
 import urllib.error
 import urllib.request
 
@@ -230,7 +231,7 @@ class App:
                 return True
             except urllib.error.HTTPError as e:
                 why[0] = e.read().decode(errors="replace")[:300]
-                if "not interactable" in why[0]:
+                if "not interactable" in why[0] or "intercepted" in why[0]:
                     # Messages make the page shorter, and half a button can end up below its
                     # edge. The driver calls that visible; a person would scroll.
                     self.js("arguments[0].scrollIntoView({block: 'center'})", {ELEM: found})
@@ -1498,6 +1499,55 @@ class Journeys:
         wait_for("the terminal to measure the font", lambda: self.columns(self.pw) != before)
         self.font_columns = self.columns(self.pw)
 
+    def pictures_show_only_when_wanted(self):
+        """The decoder is WebAssembly, which the content policy has to allow."""
+        a = self.app
+        # A red Sixel picture, and a blue PNG the way iTerm sends it.
+        png = (
+            b"\x89PNG\r\n\x1a\n"
+            + self.png_part(b"IHDR", struct.pack(">IIBBBBB", 40, 40, 8, 2, 0, 0, 0))
+            + self.png_part(b"IDAT", zlib.compress((b"\0" + b"\0\0\xff" * 40) * 40))
+            + self.png_part(b"IEND", b"")
+        )
+        sent = (
+            b"\x1bPq#1;2;100;0;0#1" + b"!60~-" * 6 + b"\x1b\\\n"
+            b"\x1b]1337;File=inline=1;size=%d:%s\x07\n" % (len(png), base64.b64encode(png))
+        )
+        self.pw.sh(f"echo {base64.b64encode(sent).decode()} | base64 -d > /tmp/pictures")
+        points = (
+            "const seen = { red: 0, blue: 0 };"
+            "for (const c of document.querySelectorAll('canvas.xterm-image-layer')) {"
+            "  if (!c.width || !c.height || !c.getClientRects().length) continue;"
+            "  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;"
+            "  for (let i = 0; i < d.length; i += 4) {"
+            "    if (d[i] > 200 && d[i + 2] < 60 && d[i + 3] > 200) seen.red++;"
+            "    if (d[i + 2] > 200 && d[i] < 60 && d[i + 3] > 200) seen.blue++;"
+            "  }"
+            "}"
+            "return seen;"
+        )
+        a.nav("Terminals")
+        a.terminal_has_keyboard()
+        a.keys("clear; cat /tmp/pictures" + ENTER)
+        time.sleep(1)
+        assert a.js(points) == {"red": 0, "blue": 0}
+        a.nav("Appearance")
+        a.click("//button[@role='tab'][normalize-space()='Terminal']")
+        a.click("//label[contains(., 'Pictures in the terminal')]//input")
+        a.nav("Terminals")
+        time.sleep(1)
+        a.terminal_has_keyboard()
+        a.keys("clear; cat /tmp/pictures" + ENTER)
+        try:
+            wait_for("both pictures", lambda: min(a.js(points).values()) > 500)
+        except AssertionError:
+            raise AssertionError(f"coloured points: {a.js(points)}") from None
+
+    @staticmethod
+    def png_part(kind, data):
+        check = zlib.crc32(kind + data)
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", check)
+
     def changed_host_key_is_blocked(self):
         a = self.app
         self.pw.sh("rm -f /etc/ssh/ssh_host_*; ssh-keygen -A; kill -HUP 1")
@@ -1621,6 +1671,7 @@ class Journeys:
         printed_paths_and_ports_open,
         production_asks_before_something_destructive,
         a_font_file_reaches_the_terminal,
+        pictures_show_only_when_wanted,
         changed_host_key_is_blocked,
         no_secrets_outside_the_encrypted_vault,
         the_vault_locks_with_the_screen,
