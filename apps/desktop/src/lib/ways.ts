@@ -64,7 +64,7 @@ export function waysOf(
         ? { id: `proxy:${h.proxy}`, kind: "proxy", label: proxyName(h.proxy), stops: 1 }
         : group
           ? { id: `group:${group.id}`, kind: "group", label: group.label, stops: 0 }
-          : { id: "direct", kind: "direct", label: "Straight there", stops: 0 };
+          : { id: "direct", kind: "direct", label: "Direct", stops: 0 };
     const known = ways.get(way.id);
     if (!known) ways.set(way.id, { ...way, hosts: [h], group });
     else {

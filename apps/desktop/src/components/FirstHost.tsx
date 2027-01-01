@@ -97,7 +97,7 @@ export function FirstHost({
         {onFindDevices && (
           <Way
             icon={<Radar size={18} />}
-            title="Find devices"
+            title="From Tailscale or NetBird"
             note="From Tailscale or NetBird"
             onClick={onFindDevices}
           />

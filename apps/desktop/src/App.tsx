@@ -23,6 +23,7 @@ import {
   Rows2,
   SendHorizontal,
   Server,
+  Settings2,
   SquareTerminal,
   Sun,
   Vault,
@@ -39,6 +40,7 @@ import { AuthPromptDialog } from "./components/AuthPromptDialog";
 import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import { ComposeBar } from "./components/ComposeBar";
 import { type ConnectAttempt, ConnectTimeline } from "./components/ConnectTimeline";
+import { ContextMenu } from "./components/ContextMenu";
 import { Fallback } from "./components/Fallback";
 import { GroupPanel } from "./components/GroupPanel";
 import { HostEditorPanel } from "./components/HostEditorPanel";
@@ -125,6 +127,19 @@ const SnippetsView = later(() => import("./components/SnippetsView").then((m) =>
 const ToolsPanel = later(() => import("./components/ToolsPanel").then((m) => m.ToolsPanel));
 const TunnelsView = later(() => import("./components/TunnelsView").then((m) => m.TunnelsView));
 const VaultView = later(() => import("./components/VaultView").then((m) => m.VaultView));
+/** Without a question, and at all. Each session costs memory, here and on the server. */
+const OPEN_UNASKED = 8;
+const OPEN_AT_MOST = 30;
+/** Settings that people look for by name. */
+const SETTINGS: ReadonlyArray<[id: string, label: string, where: View, keywords: string]> = [
+  ["font", "Text size and fonts", "appearance", "zoom bigger letters terminal font settings"],
+  ["backup", "Back up or restore the vault", "vault", "export save copy file"],
+  ["sync", "Sync with other computers", "vault", "folder server devices self-host"],
+  ["autolock", "When the vault locks", "vault", "auto lock timeout minutes idle screen"],
+  ["password", "Change the master password", "vault", "recovery key"],
+  ["new-key", "Create an SSH key", "keychain", "generate key ed25519 public"],
+  ["host-keys", "Trusted host keys", "keychain", "known hosts fingerprint"],
+];
 /** Fetched one after the other once the app is at rest, so that each opens at once. */
 const PAGES = [
   TerminalTab,
@@ -170,6 +185,7 @@ import {
 } from "./lib/settings";
 import { matchShortcut, shortcutLabel } from "./lib/shortcuts";
 import { forgetCommands, pastCommands, rememberedAs } from "./lib/suggest";
+import { TERMINAL_ACTION, type TerminalAction } from "./lib/terminalAction";
 import { inTurn } from "./lib/turns";
 import {
   type AuthPrompt,
@@ -708,7 +724,26 @@ function AppShell({ client }: { client: BackendClient }) {
     notify,
   });
 
+  /** What was open when the vault was locked. Only which hosts, and only in memory. */
+  const lockedAway = useRef<string[]>([]);
+  const rememberOpenRef = useRef(() => {});
+  rememberOpenRef.current = () => {
+    lockedAway.current = tabs.flatMap((t) => (t.hostId && !t.disconnectedReason ? [t.hostId] : []));
+  };
+  useEffect(() => {
+    if (!unlocked || hosts.length === 0 || lockedAway.current.length === 0) return;
+    const ids = lockedAway.current.splice(0);
+    const open = ids.flatMap((id) => hosts.find((h) => h.id === id) ?? []);
+    if (open.length === 0) return;
+    notify(
+      open.length === 1 ? "Locking closed 1 session." : `Locking closed ${open.length} sessions.`,
+      "info",
+      { action: { label: "Open again", run: () => void openHostsRef.current(open) } },
+    );
+  }, [unlocked, hosts, notify]);
+
   const handleLock = useCallback(async () => {
+    rememberOpenRef.current();
     for (const t of tabs) void client.disconnectSession(t.sessionId).catch(() => {});
     resetWorkspace();
     try {
@@ -739,6 +774,7 @@ function AppShell({ client }: { client: BackendClient }) {
         .then((st) => {
           if (st.unlocked) return;
           takeTile(ACORN);
+          rememberOpenRef.current();
           resetWorkspace();
           setVault(st);
           notify(why);
@@ -1442,6 +1478,56 @@ function AppShell({ client }: { client: BackendClient }) {
     [panes, updatePrefs, notify],
   );
 
+  /** Connect to several, three at a time. Questions wait for each other, and one line sums up. */
+  const openHosts = useCallback(
+    async (list: readonly HostSummary[]) => {
+      const round = lockRound.current;
+      const waiting = [...list];
+      const failed: string[] = [];
+      const work = async () => {
+        for (let h = waiting.shift(); h; h = waiting.shift()) {
+          const session = await connectHost(h);
+          if (round !== lockRound.current) return;
+          if (!session) failed.push(h.label);
+        }
+      };
+      await Promise.all([work(), work(), work()]);
+      if (round !== lockRound.current || list.length < 2) return;
+      const open = list.length - failed.length;
+      if (failed.length)
+        notify(`${open} of ${list.length} open. Not open: ${failed.join(", ")}`, "error");
+      else notify(`All ${open} are open`, "success");
+    },
+    [connectHost, notify],
+  );
+  const openHostsRef = useRef(openHosts);
+  openHostsRef.current = openHosts;
+  const [openingAll, setOpeningAll] = useState<HostSummary[] | null>(null);
+  const openGroup = (group: GroupSummary) => {
+    const busy = new Set(
+      tabs.flatMap((t) => (t.hostId && !t.disconnectedReason ? [t.hostId] : [])),
+    );
+    const list = hosts.filter((h) => h.groupId === group.id && !busy.has(h.id));
+    if (list.length === 0) notify(`All of ${group.label} is open already`);
+    else if (list.length > OPEN_AT_MOST)
+      notify(`${list.length} servers are too many at once. Open up to ${OPEN_AT_MOST}.`, "error");
+    else if (list.length > OPEN_UNASKED || list.some((h) => isProtected(h.environment)))
+      setOpeningAll(list);
+    else void openHosts(list);
+  };
+  /** Another address of this server, from now on and on this computer only. */
+  const connectAt = async (host: HostSummary, address: string) => {
+    const hostAddresses = { ...prefs.hostAddresses, [host.id]: address };
+    updatePrefs((p) => ({ ...p, hostAddresses: { ...p.hostAddresses, [host.id]: address } }));
+    // The backend has to know before it connects.
+    await client.chooseAddresses?.(hostAddresses).catch(() => {});
+    await connectHost({
+      ...host,
+      hostname: address,
+      otherAddresses: [host.hostname, ...(host.otherAddresses ?? []).filter((a) => a !== address)],
+    });
+  };
+
   const openWorkspace = useCallback(
     async (w: Workspace) => {
       let missing = 0;
@@ -1996,7 +2082,7 @@ function AppShell({ client }: { client: BackendClient }) {
               group: "Commands" as const,
               label: "Add hosts from a copied message",
               icon: <FileDown size={16} />,
-              keywords: "paste clipboard chat email password",
+              keywords: "import paste clipboard chat email password",
               run: () => setReadingMessage(true),
             },
           ]
@@ -2144,6 +2230,14 @@ function AppShell({ client }: { client: BackendClient }) {
       nav("sftp", "Files (SFTP)", <FolderTree size={16} />),
       nav("tunnels", "Port forwarding", <ArrowLeftRight size={16} />),
       nav("snippets", "Snippets", <Code size={16} />),
+      ...SETTINGS.map(([id, label, where, keywords]) => ({
+        id: `go-${id}`,
+        group: "Navigate" as const,
+        label,
+        icon: <Settings2 size={16} />,
+        keywords,
+        run: () => setView(where),
+      })),
       nav("keychain", "Keychain", <KeyRound size={16} />),
       nav("vault", "Vault & sync", <Vault size={16} />),
       nav("appearance", "Appearance", <Palette size={16} />),
@@ -2415,6 +2509,92 @@ function AppShell({ client }: { client: BackendClient }) {
       })
       .catch((err) => notify(errorText(err), "error"));
   };
+  /** What a right click on a server or a session offers. */
+  const menuOf = (target: Element, e: MouseEvent) => {
+    const terminal = target.closest<HTMLElement>("[data-terminal-id]");
+    if (terminal) {
+      // A program that uses the mouse, such as htop, gets this click. Shift keeps it here.
+      if (target.closest(".enable-mouse-events") && !e.shiftKey) return null;
+      const ask = (what: TerminalAction) => () =>
+        terminal.dispatchEvent(new CustomEvent(TERMINAL_ACTION, { detail: what }));
+      return {
+        label: "Terminal",
+        items: [
+          { id: "copy", label: "Copy", run: ask("copy") },
+          { id: "paste", label: "Paste", run: ask("paste") },
+          { id: "find", label: "Find", run: ask("find") },
+          { id: "all", label: "Select all", run: ask("all") },
+          { id: "right", label: "Split right", run: () => splitFocused("row") },
+          { id: "down", label: "Split down", run: () => splitFocused("column") },
+        ],
+      };
+    }
+    const session = target.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId;
+    const tab = tabs.find((t) => t.id === session);
+    if (tab)
+      return {
+        label: tab.customTitle ?? tab.title,
+        items: [
+          { id: "show", label: "Show", run: () => selectTab(tab.id) },
+          ...(!tab.disconnectedReason && client.sftpListDir
+            ? [
+                {
+                  id: "files",
+                  label: "Files",
+                  run: () => {
+                    if (tab.id !== focusedId || !filesShown) openFiles(tab);
+                  },
+                },
+              ]
+            : []),
+          {
+            id: "rename",
+            label: "Rename",
+            run: () =>
+              target
+                .closest("[data-tab-id]")
+                ?.querySelector('[role="tab"]')
+                ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })),
+          },
+          { id: "close", label: "Close session", run: () => closeTab(tab) },
+        ],
+      };
+    const id = target.closest<HTMLElement>("[data-host]")?.dataset.host;
+    const host = hosts.find((h) => h.id === id);
+    if (!host) return null;
+    const isOpen = tabs.some((t) => t.hostId === host.id && !t.disconnectedReason);
+    const copy = (text: string) =>
+      void navigator.clipboard?.writeText(text).then(() => notify(`Copied ${text}`, "success"));
+    return {
+      label: host.label,
+      items: [
+        {
+          id: "connect",
+          label: isOpen ? "New session" : "Connect",
+          run: () => void connectHost(host),
+        },
+        {
+          id: "details",
+          label: "Details",
+          run: () => {
+            setServerId(host.id);
+            setView("server");
+          },
+        },
+        { id: "edit", label: "Edit", run: () => setEditingHost(host) },
+        { id: "duplicate", label: "Duplicate", run: () => duplicateHost(host) },
+        { id: "address", label: "Copy address", run: () => copy(host.hostname) },
+        {
+          id: "command",
+          label: "Copy SSH command",
+          run: () =>
+            copy(
+              `ssh${host.port === 22 ? "" : ` -p ${host.port}`} ${host.username ? `${host.username}@` : ""}${host.hostname}`,
+            ),
+        },
+      ],
+    };
+  };
   const showSection = (s: ServerSection) => {
     if (s === "details") {
       if (server) setServerId(server.id);
@@ -2630,6 +2810,7 @@ function AppShell({ client }: { client: BackendClient }) {
                       setView("hosts");
                       setEditingHost(h);
                     }}
+                    onOther={(h, address) => void connectAt(h, address)}
                     onDismiss={cancelAttempt}
                   />
                 )}
@@ -2888,6 +3069,7 @@ function AppShell({ client }: { client: BackendClient }) {
                           onEdit={(h) => setEditingHost(h)}
                           onEditGroup={client.saveGroup ? setEditingGroup : undefined}
                           onDuplicate={duplicateHost}
+                          onOpenAll={openGroup}
                           onAdd={(address) => {
                             setNewAddress(address);
                             setEditingHost(null);
@@ -2988,6 +3170,11 @@ function AppShell({ client }: { client: BackendClient }) {
                           client={client}
                           notify={notify}
                           hosts={hosts}
+                          onOpenItem={(id) => {
+                            const host = savedHosts.find((h) => h.id === id);
+                            if (host) setEditingHost(host);
+                            else setView("keychain");
+                          }}
                           syncServer={prefs.syncServer}
                           onSyncServer={(syncServer) => {
                             updatePrefs((p) => ({ ...p, syncServer }));
@@ -3255,6 +3442,19 @@ function AppShell({ client }: { client: BackendClient }) {
               onClose={() => setNamingWorkspace(false)}
             />
           )}
+          {openingAll && (
+            <ConfirmDialog
+              title={`Open ${openingAll.length} ${openingAll.some((h) => isProtected(h.environment)) ? "servers, also in production" : "servers"}?`}
+              body={`Each gets a session of its own: ${openingAll.map((h) => h.label).join(", ")}.`}
+              confirmLabel={`Open ${openingAll.length}`}
+              onCancel={() => setOpeningAll(null)}
+              onConfirm={() => {
+                setOpeningAll(null);
+                void openHosts(openingAll);
+              }}
+            />
+          )}
+          <ContextMenu find={menuOf} />
           {confirmBroadcast && (
             <ConfirmDialog
               title="Broadcast to a production host?"

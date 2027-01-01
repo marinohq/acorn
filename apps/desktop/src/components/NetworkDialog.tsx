@@ -42,7 +42,7 @@ export function NetworkDialog({ client, onClose, onImported }: Props) {
   const nothingInstalled = found && !found.networks.length && !found.problems.length;
   return (
     <Modal
-      title="Add devices from your network"
+      title="Add devices from Tailscale or NetBird"
       onClose={onClose}
       footer={
         <>

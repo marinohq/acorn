@@ -32,6 +32,8 @@ interface Props {
   /** The user's own server to sync through. It counts before the folder. */
   syncServer?: SyncServer | null;
   onSyncServer?: (server: SyncServer) => void;
+  /** Show a host or a credential that the health check names. */
+  onOpenItem?: (id: string) => void;
   syncFolder: string;
   onSyncFolder: (path: string) => void;
   autoSync: boolean;
@@ -58,6 +60,7 @@ export function VaultView({
   hosts = [],
   syncServer: savedServer = null,
   onSyncServer,
+  onOpenItem,
   syncFolder: savedFolder,
   onSyncFolder,
   autoSync,
@@ -225,7 +228,19 @@ export function VaultView({
                       )}
                       <span className="sr-only">{f.severity}:</span>
                       <span>
-                        {f.item_label && <strong>{f.item_label}: </strong>}
+                        {f.item_label &&
+                          (f.item_id && onOpenItem ? (
+                            <button
+                              type="button"
+                              className="link-btn"
+                              onClick={() => onOpenItem(f.item_id as string)}
+                            >
+                              {f.item_label}
+                            </button>
+                          ) : (
+                            <strong>{f.item_label}</strong>
+                          ))}
+                        {f.item_label && ": "}
                         {f.message}
                         {f.remediation && <span className="muted"> {f.remediation}</span>}
                       </span>
@@ -472,7 +487,7 @@ export function VaultView({
               notify={notify}
               synced={Boolean(savedFolder || savedServer)}
               onChanged={() => {
-                if (savedFolder)
+                if (savedFolder || savedServer)
                   void act(
                     "sync",
                     () =>

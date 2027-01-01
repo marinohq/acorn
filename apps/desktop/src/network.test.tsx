@@ -13,7 +13,7 @@ async function open(extra: Partial<BackendClient>) {
   await backend.createVault("Lab", "my-passphrase-123");
   const user = userEvent.setup();
   render(<App client={Object.assign(backend, extra)} />);
-  await user.click(await screen.findByRole("button", { name: "Find devices" }));
+  await user.click(await screen.findByRole("button", { name: "From Tailscale or NetBird" }));
   return user;
 }
 

@@ -8,7 +8,7 @@ You can bring your servers from OpenSSH, PuTTY, KiTTY, MobaXterm, Termius, Tails
 | PuTTY, KiTTY | **From another app** | A `.reg` file |
 | MobaXterm | **From another app** | A `.mxtsessions` file |
 | Termius, or a spreadsheet | **From another app** | A `.csv` file |
-| Tailscale, NetBird | **Find devices** | The program on this computer |
+| Tailscale, NetBird | **From Tailscale or NetBird** | The program on this computer |
 
 Acorn shows what it found before it saves anything. Hosts you already have, with the same address, port and username, are skipped.
 
@@ -91,7 +91,7 @@ English and Arabic messages are understood, also several servers in one message.
 
 ## Tailscale and NetBird
 
-**Find devices** asks the Tailscale or NetBird program on this computer for the other computers in your network. You choose which ones to add. Phones are left out.
+**From Tailscale or NetBird** asks the Tailscale or NetBird program on this computer for the other computers in your network. You choose which ones to add. Phones are left out.
 
 ## Go back
 

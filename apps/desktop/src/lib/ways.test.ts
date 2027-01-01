@@ -43,7 +43,7 @@ it("sorts servers by the way that leads to them", () => {
     ["jump", "gate → Deleted host", ["deep"]],
     ["proxy", "127.0.0.1:9050", ["onion"]],
     ["group", "shop", ["gate"]],
-    ["direct", "Straight there", ["box"]],
+    ["direct", "Direct", ["box"]],
   ]);
   expect(ways[0]?.group?.id, "all of them are in it").toBe("shop");
   expect(new Set(ways.map((w) => w.id)).size).toBe(ways.length);

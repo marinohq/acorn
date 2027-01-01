@@ -1,7 +1,7 @@
 import { Check, KeyRound, Pencil, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { connectAdvice } from "../lib/connectAdvice";
+import { connectAdvice, worthAnotherAddress } from "../lib/connectAdvice";
 import { modalHasFocus } from "../lib/modal";
 import { GLIDE, landTile } from "../lib/motion";
 import { type Break, whyBroken } from "../lib/trip";
@@ -51,6 +51,8 @@ interface Props {
   awaitingSignIn?: boolean;
   onRetry: (a: ConnectAttempt) => void;
   onEdit?: (h: HostSummary) => void;
+  /** Use another address of this server from now on, and connect. */
+  onOther?: (h: HostSummary, address: string) => void;
   /** Stops it if it is still running. */
   onDismiss: (a: ConnectAttempt) => void;
 }
@@ -66,6 +68,7 @@ export function ConnectTimeline({
   awaitingSignIn = false,
   onRetry,
   onEdit,
+  onOther,
   onDismiss,
 }: Props) {
   const running = attempt.state === "connecting";
@@ -153,6 +156,20 @@ export function ConnectTimeline({
             <button type="button" className="btn btn-primary" onClick={() => onRetry(attempt)}>
               <RotateCcw size={15} aria-hidden="true" /> Try again
             </button>
+            {onOther &&
+              attempt.host &&
+              attempt.error &&
+              worthAnotherAddress(attempt.error) &&
+              (attempt.host.otherAddresses ?? []).map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  className="btn"
+                  onClick={() => onOther(attempt.host as HostSummary, a)}
+                >
+                  Try {a}
+                </button>
+              ))}
             {attempt.host && onEdit && (
               <button
                 type="button"

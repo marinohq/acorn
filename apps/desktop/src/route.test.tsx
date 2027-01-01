@@ -100,7 +100,7 @@ it("arrow keys walk the map and fold it", async () => {
   await user.keyboard("{ArrowDown}");
   expect(connect("db")).toHaveFocus();
   await user.keyboard("{ArrowDown}");
-  expect(stop(/^Straight there/)).toHaveFocus();
+  expect(stop(/^Direct/)).toHaveFocus();
   await user.keyboard("{Home}");
   expect(gate).toHaveFocus();
   await user.keyboard("{ArrowRight}{ArrowLeft}");

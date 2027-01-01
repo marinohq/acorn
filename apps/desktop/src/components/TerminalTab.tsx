@@ -67,6 +67,7 @@ import { ShellMarks } from "../lib/shellMarks";
 import { isMac, matchShortcut, shortcutLabel } from "../lib/shortcuts";
 import { rememberedAs, Suggestions } from "../lib/suggest";
 import { keepSurface } from "../lib/surface";
+import { TERMINAL_ACTION, type TerminalAction } from "../lib/terminalAction";
 import type { Break } from "../lib/trip";
 import { inTurn } from "../lib/turns";
 import {
@@ -1221,6 +1222,20 @@ export function TerminalTab({
     else sendPaste(text);
   }
 
+  const actions = useRef<Record<TerminalAction, () => void>>(null);
+  actions.current = {
+    copy: () => void handleCopy(),
+    paste: () => void handlePasteButton(),
+    find: () => setFindOpen(true),
+    all: () => termRef.current?.selectAll(),
+  };
+  useEffect(() => {
+    const el = containerRef.current;
+    const act = (e: Event) => actions.current?.[(e as CustomEvent<TerminalAction>).detail]?.();
+    el?.addEventListener(TERMINAL_ACTION, act);
+    return () => el?.removeEventListener(TERMINAL_ACTION, act);
+  }, []);
+
   function closeFind() {
     setFindOpen(false);
     setFound(null);
@@ -1593,7 +1608,12 @@ export function TerminalTab({
           {tab.customTitle || tab.title}
         </div>
       )}
-      <div ref={containerRef} className="terminal-host" style={hostStyle} />
+      <div
+        ref={containerRef}
+        className="terminal-host"
+        style={hostStyle}
+        data-terminal-id={tab.id}
+      />
       {scrolledUp && (
         <button
           type="button"

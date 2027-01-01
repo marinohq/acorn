@@ -158,6 +158,12 @@ export function SidebarPeek({
 const isSidebarRight = () => document.documentElement.dataset.sidebar === "right";
 
 /** Every page, as a narrow strip of icons beside the server list. */
+/** Locking ends the sessions. Who points at the button should know. */
+const lockLabel = (sessions: number) =>
+  sessions === 0
+    ? "Lock vault"
+    : `Lock vault and close ${sessions} ${sessions === 1 ? "session" : "sessions"}`;
+
 export function NavRail({
   view,
   mascotUrl,
@@ -205,7 +211,7 @@ export function NavRail({
         type="button"
         className="rail-btn"
         aria-label="Lock vault"
-        title={`Lock vault (${shortcutLabel("lock")})`}
+        title={`${lockLabel(sessionCount)} (${shortcutLabel("lock")})`}
         onClick={onLock}
       >
         <Lock size={16} />
@@ -559,47 +565,50 @@ export function StatusBar({
   const wait = useSyncExternalStore(onLatency, () => (focused ? latencyOf(focused.id) : null));
 
   return (
-    <footer
-      className={`statusbar${focused?.isProd ? " is-protected" : ""}`}
-      {...envAttributes(focused?.environment)}
-    >
-      {focused?.environment && <EnvPill env={focused.environment} />}
-      <span className="sb-item">
-        {sessionCount} session{sessionCount === 1 ? "" : "s"}
-      </span>
-      {focused && !focused.disconnectedReason && (
-        <button
-          type="button"
-          className="sb-btn sb-key"
-          title="How this connection is protected"
-          onClick={() => setShowSafety(true)}
-        >
-          <ShieldCheck size={12} aria-hidden="true" />
-          <span>Host key verified</span>
-          <span className="mono">{shortFingerprint(focused.hostFingerprint)}</span>
-        </button>
-      )}
-      {wait !== null && !focused?.disconnectedReason && (
-        <span
-          className="sb-item sb-slow"
-          title="Time from a key to the server's answer. Wi-Fi is the usual reason."
-        >
-          <Timer size={12} aria-hidden="true" /> Slow connection <b>{wait} ms</b>
+    <>
+      <footer
+        className={`statusbar${focused?.isProd ? " is-protected" : ""}`}
+        {...envAttributes(focused?.environment)}
+      >
+        {focused?.environment && <EnvPill env={focused.environment} />}
+        <span className="sb-item">
+          {sessionCount} session{sessionCount === 1 ? "" : "s"}
         </span>
-      )}
-      <span className="spacer" />
-      {onShortcuts && (
-        <button
-          type="button"
-          className="sb-btn"
-          title="Keyboard shortcuts (?)"
-          onClick={onShortcuts}
-        >
-          <Keyboard size={11} aria-hidden="true" /> Shortcuts
-        </button>
-      )}
+        {focused && !focused.disconnectedReason && (
+          <button
+            type="button"
+            className="sb-btn sb-key"
+            title="How this connection is protected"
+            onClick={() => setShowSafety(true)}
+          >
+            <ShieldCheck size={12} aria-hidden="true" />
+            <span>Host key verified</span>
+            <span className="mono">{shortFingerprint(focused.hostFingerprint)}</span>
+          </button>
+        )}
+        {wait !== null && !focused?.disconnectedReason && (
+          <span
+            className="sb-item sb-slow"
+            title="Time from a key to the server's answer. Wi-Fi is the usual reason."
+          >
+            <Timer size={12} aria-hidden="true" /> Slow connection <b>{wait} ms</b>
+          </span>
+        )}
+        <span className="spacer" />
+        {onShortcuts && (
+          <button
+            type="button"
+            className="sb-btn"
+            title="Keyboard shortcuts (?)"
+            onClick={onShortcuts}
+          >
+            <Keyboard size={11} aria-hidden="true" /> Shortcuts
+          </button>
+        )}
+      </footer>
+      {/* Outside, or it takes over the small text on one line. */}
       {showSafety && focused && <SafetyDialog tab={focused} onClose={() => setShowSafety(false)} />}
-    </footer>
+    </>
   );
 }
 

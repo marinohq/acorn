@@ -214,11 +214,18 @@ export function Sheet({ title, subtitle, onClose, children, footer, label }: She
   useDialogFocus(ref, slip);
   const overlay = useLeave();
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only notes what its controls did
+    // biome-ignore lint/a11y/useKeyWithClickEvents: keys press the same controls
     <div
       className="overlay overlay-sheet"
       ref={overlay}
       onInput={() => {
         typed.current = true;
+      }}
+      // A choice is an entry too. Any other click, such as on a heading, is not.
+      onClick={(e) => {
+        if ((e.target as Element).closest('[role="radio"], [role="option"], [aria-pressed]'))
+          typed.current = true;
       }}
     >
       <button
@@ -307,7 +314,8 @@ export function EmptyState({
 interface SegmentedProps<T extends string> {
   label: string;
   value: T;
-  options: Array<{ value: T; label: string; icon?: ReactNode }>;
+  /** `title`: what it means, for those who wait on it. */
+  options: Array<{ value: T; label: string; icon?: ReactNode; title?: string }>;
   onChange: (v: T) => void;
 }
 
@@ -326,6 +334,7 @@ export function Segmented<T extends string>({
           type="button"
           role="radio"
           aria-checked={value === o.value}
+          title={o.title}
           className={value === o.value ? "is-on" : ""}
           onClick={() => onChange(o.value)}
         >

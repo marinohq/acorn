@@ -39,6 +39,12 @@ const ADVICE: Array<[RegExp, string]> = [
   ],
 ];
 
+/** Whether another address of the same server may help: nobody answered at this one. */
+export const worthAnotherAddress = (message: string): boolean =>
+  /timed out|os error 1006[01]|no route|unreachable|network is down|refused|lookup|name or service|nodename|no such host|name resolution|os error 11001/i.test(
+    message,
+  ) && !/authentication|permission denied/i.test(message);
+
 export function connectAdvice(message: string): string {
   return (
     ADVICE.find(([re]) => re.test(message))?.[1] ??
