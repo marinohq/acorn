@@ -71,6 +71,18 @@ The recovery key stays valid. Without the password and without the recovery key,
 
 "This vault was last used by a newer version of Acorn" means that another copy of Acorn, or `acorn-tui`, is newer than this one. Update this one.
 
+## Updates
+
+**Appearance → About → Look for an update** asks GitHub for a newer version. Acorn never does that by itself.
+
+| What it says | What to do |
+|---|---|
+| This Acorn can't replace itself | You installed a `.deb` or `.rpm`, or built it yourself. Update it the same way, or download the new package from the [releases page](https://github.com/marinohq/acorn/releases) |
+| This build can't update itself | It was built without the key that updates are checked with. Use the releases page |
+| This file is not the version it claims to be | The download was damaged or changed on the way. Nothing was installed. Try once more; if it says so again, please [report it](../SECURITY.md) |
+| Acorn could not replace itself | Your user may not write where Acorn is, or the disk is full. The old version stays. Move Acorn to a folder of your own, or install the new version by hand |
+| Another vault is open | Close the windows of your other vaults first. They would lose their program |
+
 ### The vault keeps locking
 
 It locks after 15 minutes without use, and when the computer sleeps. Change this under **Vault & sync → Lock by itself**.

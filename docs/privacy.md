@@ -1,6 +1,6 @@
 # Privacy
 
-Acorn has no account and no usage data, sends no crash reports and has no check for updates. Nobody but you learns that you use it.
+Acorn has no account and no usage data, sends no crash reports, and looks for updates only when you press the button. Until you do, nobody but you learns that you use it.
 
 ## What it connects to
 
@@ -9,8 +9,11 @@ Acorn has no account and no usage data, sends no crash reports and has no check 
 | You connect to a host | That host, its jump hosts, and the proxy you set for it |
 | You sync through your own server | That server, at unlock, after a change and every minute while Acorn is open, if you turned on **Sync by itself** |
 | You add a shared look or an extension by its address | That address, over HTTPS, under the plain name `acorn` |
+| You press **Look for an update** in **Appearance → About**, or **Download** after that | GitHub, over HTTPS, under the plain name `acorn` |
 
 That is all. Folder sync writes to a folder; a program such as Syncthing or Nextcloud may then copy it elsewhere, encrypted. **From Tailscale or NetBird** asks the Tailscale or NetBird program on your computer.
+
+**Updates:** Acorn never looks by itself, not even at the start. When you press the button, GitHub sees your internet address, the time, and that somebody asks for the list of Acorn's versions. If you download, it also sees for which system. Acorn sends no version, no name and no number that stands for you. What arrives is used only if the maintainers of Acorn [signed it](release-signing.md).
 
 Host names are looked up by your system, so your DNS server sees them, as with any program.
 

@@ -42,3 +42,4 @@ New here? Read [Getting started](getting-started.md). Something doesn't work? Se
 - [Command line](command-line.md): every `acorn-tui` command with an example
 - [Troubleshooting](troubleshooting.md): error messages, forgotten password, slow computers, reporting a bug, common questions
 - [Installers and packaging](packaging.md): what is built for each system, and where your vault is stored
+- [How releases are signed](release-signing.md): why an update can be trusted, and what maintainers do for it

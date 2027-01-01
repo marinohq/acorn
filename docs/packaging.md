@@ -48,6 +48,12 @@ Linux packages run on the system they were built on and on newer ones, not on ol
 
 Installers can't be cross-compiled reliably (WebView2, codesign and AppImage tooling are OS-specific). Use the workflow, or build on each OS.
 
+## Updates
+
+Acorn can replace itself when it runs as an AppImage, from the Windows installer, or from the macOS app. A `.deb`, an `.rpm` and a build of your own are updated the way they were installed; Acorn only says that there is a newer version.
+
+It looks for one only when the user asks, in **Appearance → About**. This needs the public key `apps/desktop/src-tauri/update.pub`, which is built into the app. Without that file the app builds as well, but shows only a link to the releases page. How the key is made and used: [How releases are signed](release-signing.md).
+
 ## Code signing (before the first public release)
 
 What costs nothing:
