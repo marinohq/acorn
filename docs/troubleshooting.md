@@ -115,6 +115,10 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 acorn
 
 `0` instead of `1` refuses the plainer way.
 
+## Acorn doesn't start on Linux
+
+A message such as ``version `GLIBC_2.35' not found`` means that your system is older than Ubuntu 22.04, Debian 12 or Fedora 37. Acorn needs one of these or a newer one; `ldd --version` shows the version you have.
+
 ## Questions
 
 **Do I need an account?**

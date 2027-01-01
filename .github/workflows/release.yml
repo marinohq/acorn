@@ -64,6 +64,7 @@ jobs:
             artifact_paths: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           - name: linux
             os: ubuntu-24.04
+            container: docker.io/library/ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
             args: "--config src-tauri/tauri.bundle.conf.json"
             rust_targets: ""
             artifact_paths: |
@@ -72,6 +73,7 @@ jobs:
               apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
           - name: linux-arm64
             os: ubuntu-24.04-arm
+            container: docker.io/library/ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
             args: "--config src-tauri/tauri.bundle.conf.json"
             rust_targets: ""
             artifact_paths: |
@@ -79,6 +81,8 @@ jobs:
               apps/desktop/src-tauri/target/release/bundle/deb/*.deb
               apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
     runs-on: ${{ matrix.os }}
+    # Linux: the oldest system we promise. Packages need at least the system they were built on.
+    container: ${{ matrix.container }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,10 +91,7 @@ jobs:
 
       - name: Linux system libraries
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm libssl-dev pkg-config
+        run: tools/linux-build-tools.sh
 
       # rust-toolchain.toml pins the compiler; rustup installs it on first use.
       - name: Rust targets
@@ -106,6 +107,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/src-tauri -> target
+
+      # The bare container has no Node, which the next step needs on ARM.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os == 'Linux'
+        with:
+          node-version-file: .node-version
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -125,6 +132,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NO_STRIP: ${{ runner.os == 'Linux' && 'true' || '' }}
+          # A container can't mount an AppImage, so the tools that are one unpack themselves.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
         with:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
@@ -134,6 +143,10 @@ jobs:
           releaseBody: "Draft built by CI. Review the assets, verify SHA256SUMS.txt, then publish."
           releaseDraft: true
           prerelease: true
+
+      - name: Runs on the oldest Linux we promise
+        if: runner.os == 'Linux'
+        run: tools/linux-needs.sh apps/desktop/src-tauri/target/release/bundle/deb/*.deb
 
       # Always upload artifacts so finalize can generate SHA256SUMS, SBOMs, and provenance.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -153,21 +166,36 @@ jobs:
         include:
           - name: linux
             os: ubuntu-24.04
+            container: docker.io/library/ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
           - name: linux-arm64
             os: ubuntu-24.04-arm
+            container: docker.io/library/ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
     runs-on: ${{ matrix.os }}
+    # Linux: the oldest system we promise. Packages need at least the system they were built on.
+    container: ${{ matrix.container }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Linux system libraries
+        run: tools/linux-build-tools.sh
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
 
       - name: Build acorn-tui
         run: cargo build --release --locked -p acorn-tui
 
+      - name: Runs on the oldest Linux we promise
+        run: tools/linux-needs.sh target/release/acorn-tui
+
       - name: Package Linux tarball
+        shell: bash
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}

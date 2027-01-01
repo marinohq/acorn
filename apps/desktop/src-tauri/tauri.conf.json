@@ -42,6 +42,11 @@
     "publisher": "Marino",
     "copyright": "Copyright \u00a9 2026 Marino and the Acorn authors",
     "license": "MIT OR Apache-2.0",
+    "linux": {
+      "deb": {
+        "depends": ["libc6 (>= 2.35)"]
+      }
+    },
     "category": "DeveloperTool",
     "shortDescription": "Local-first SSH workspace",
     "longDescription": "A local-first, open-source SSH client: encrypted vault, hosts, tunnels, SFTP, snippets and themes. No account, no cloud.",
