@@ -229,11 +229,8 @@ jobs:
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
 
       - name: Install cargo-cyclonedx
-        run: |
-          if ! command -v cargo-binstall >/dev/null 2>&1; then
-            cargo install --locked cargo-binstall@1.28.0
-          fi
-          cargo binstall --no-confirm --locked cargo-cyclonedx@0.5.10
+        # Built from source: no ready-made program from elsewhere runs next to the release.
+        run: cargo install --locked cargo-cyclonedx@0.5.10
 
       - name: Generate CycloneDX SBOMs and frontend license inventory
         run: |

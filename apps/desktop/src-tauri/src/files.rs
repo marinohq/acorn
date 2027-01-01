@@ -70,6 +70,32 @@ fn list_local(path: &Path) -> std::io::Result<(String, Option<String>, Vec<Local
     ))
 }
 
+/// Acorn's own files: the vault and what lies beside it. The Files page has no business there, and
+/// a page that was taken over must not be able to send them away or put others in their place.
+fn is_our_own(path: &Path, database: &Path) -> bool {
+    let (Ok(path), Some(ours)) = (std::path::absolute(path), database.parent()) else {
+        return true;
+    };
+    // As the disk sees it, without links. What doesn't exist yet goes by the folder it will be in.
+    let real = path.ancestors().find_map(|a| {
+        let rest = path.strip_prefix(a).ok()?;
+        Some(a.canonicalize().ok()?.join(rest))
+    });
+    let (Some(real), Ok(ours)) = (real, ours.canonicalize()) else {
+        return false;
+    };
+    let Ok(inside) = real.strip_prefix(&ours) else {
+        return false;
+    };
+    // Someone may keep the vault in a folder with other things. Then only its own files count.
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    ours.ends_with(core_platform::DATA_DIR_NAME)
+        || match (name(inside), name(database)) {
+            (Some(file), Some(db)) => inside.components().count() == 1 && file.starts_with(&db),
+            _ => false,
+        }
+}
+
 /// Copy a file or folder to or from the server. Progress shows up in `sftp_transfers`.
 #[tauri::command]
 pub(crate) async fn sftp_transfer(
@@ -79,6 +105,12 @@ pub(crate) async fn sftp_transfer(
     local_path: String,
     remote_path: String,
 ) -> Result<TransferJob, String> {
+    if is_our_own(Path::new(&local_path), &state.db_path) {
+        return Err(
+            "Acorn keeps your vault there. To copy it, make a backup on the page Vault & sync."
+                .to_owned(),
+        );
+    }
     let queue = state.transfer_queue.lock().await.clone();
     if queue.list().len() > 32 {
         queue.clear_finished();
@@ -250,6 +282,37 @@ pub(crate) async fn sftp_cancel(state: State<'_, AppState>, id: String) -> Resul
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn the_vault_is_never_copied_as_a_file() {
+        let base = std::env::temp_dir().join(format!("acorn-own-{}", Uuid::now_v7()));
+        let ours = base.join(core_platform::DATA_DIR_NAME);
+        std::fs::create_dir_all(ours.join("edits")).unwrap();
+        let db = ours.join("vault.db");
+        std::fs::write(&db, "").unwrap();
+        for own in [
+            db.clone(),
+            ours.clone(),
+            ours.join("vault.db-wal"),
+            ours.join("new/file"),
+            ours.join("edits/../vault.db"),
+        ] {
+            assert!(is_our_own(&own, &db), "{}", own.display());
+        }
+        assert!(!is_our_own(&base.join("notes.txt"), &db));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&ours, base.join("link")).unwrap();
+            assert!(is_our_own(&base.join("link/vault.db"), &db));
+        }
+
+        // A vault of one's own choice, among other files.
+        let db = base.join("my.db");
+        std::fs::write(&db, "").unwrap();
+        assert!(is_our_own(&db, &db) && is_our_own(&base.join("my.db-wal"), &db));
+        assert!(!is_our_own(&base.join("notes.txt"), &db));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn a_path_is_one_word_for_the_shell() {

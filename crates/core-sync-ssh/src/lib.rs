@@ -340,24 +340,28 @@ async fn fetch(
         .collect();
     let mut reading = stream::iter(files)
         .map(|(name, entry)| async move {
-            let bytes = match sftp.read_small(&entry.path, MAX_FILE_BYTES).await {
-                Ok(bytes) => Some(bytes),
+            // What was read counts, whatever the server says and whether or not it is of use.
+            let (bytes, read) = match sftp.read_small(&entry.path, MAX_FILE_BYTES).await {
+                Ok(bytes) => {
+                    let read = bytes.len() as u64;
+                    (Some(bytes), read)
+                }
                 // No file of ours. Kept as rubbish, so that it is reported.
-                Err(SftpError::TooLarge) => Some(Vec::new()),
-                Err(_) => None,
+                Err(SftpError::TooLarge) => (Some(Vec::new()), MAX_FILE_BYTES),
+                Err(_) => (None, 0),
             };
             let seen = bytes.map(|bytes| Seen {
                 size: entry.size,
                 modified: entry.modified_at,
                 bytes,
             });
-            (name, seen)
+            (name, seen, read)
         })
         .buffer_unordered(AT_ONCE);
     let mut found = BTreeMap::new();
     let mut size = 0u64;
-    while let Some((name, seen)) = reading.next().await {
-        size = size.saturating_add(seen.as_ref().map_or(0, |s| s.bytes.len() as u64));
+    while let Some((name, seen, read)) = reading.next().await {
+        size = size.saturating_add(read);
         if size > MAX_FOLDER_BYTES {
             return Err(SyncError::TooBig.into());
         }

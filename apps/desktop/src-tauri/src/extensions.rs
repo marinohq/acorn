@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use core_domain::{Extension, parse_json_rows, parse_rows, render_command};
+use core_domain::{Extension, MAX_COLUMNS, parse_json_rows, parse_rows, render_command};
 use serde::Serialize;
 use tauri::State;
 
@@ -47,6 +47,10 @@ pub(crate) async fn extension_run(
     columns: usize,
     json: Option<Vec<String>>,
 ) -> Result<ExtensionOutputDto, String> {
+    // The page checked the file already, but what it sends is only what it says.
+    if columns > MAX_COLUMNS || json.as_ref().is_some_and(|j| j.len() > MAX_COLUMNS) {
+        return Err("too many columns".to_owned());
+    }
     let command = render_command(&command, &values).map_err(|e| e.to_string())?;
     let session = {
         let sessions = state.sessions.lock().await;

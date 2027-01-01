@@ -563,6 +563,12 @@ class Journeys:
         a.click(button("Save tunnel"))
         a.click(button("Start"))
         wait_for("an SSH banner through the tunnel", lambda: ssh_banner(port))
+        a.js("""window.__again = null; const call = window.__TAURI_INTERNALS__.invoke;
+            call('tunnels_active').then(([t]) => call('tunnel_start', {tunnelId: t.tunnel_id, sessionId: t.session_id}))
+                .then(() => 'started twice', String).then((r) => { window.__again = r; })""")
+        again = wait_for("the answer to a second start", lambda: a.js("return window.__again"))
+        assert "already running" in again, again
+        assert ssh_banner(port), "the second start ended the first tunnel"
         self.pw.sh("pkill -u tester")
         wait_for("the tunnel port to close", lambda: not port_open(port))
         a.see("Your version is in")

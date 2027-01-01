@@ -726,6 +726,12 @@ impl Session {
             bound_port
         };
         if let Ok(mut map) = self.remote_forwards.lock() {
+            // The server may name another port than it was asked for.
+            if map.contains_key(&actual_port) {
+                return Err(SshError::Channel {
+                    message: format!("the server gave port {actual_port} to two tunnels"),
+                });
+            }
             map.insert(
                 actual_port,
                 RemoteForward {

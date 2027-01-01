@@ -78,9 +78,13 @@ impl server::Handler for Server {
     async fn tcpip_forward(
         &mut self,
         _: &str,
-        _: &mut u32,
+        port: &mut u32,
         _: &mut server::Session,
     ) -> Result<bool, Self::Error> {
+        // Any port will do, and this server always picks the same.
+        if *port == 0 {
+            *port = 8080;
+        }
         Ok(true)
     }
 
@@ -219,6 +223,17 @@ async fn a_remote_forward_reaches_its_target_and_stops_with_the_tunnel() {
 
     tunnel.stop();
     assert!(ends(&mut target).await, "still connected after the stop");
+}
+
+/// A server can name a port that another tunnel has, and so lead its connections astray.
+#[tokio::test]
+async fn a_server_cannot_give_one_port_to_two_tunnels() {
+    let (session, _server) = connected().await;
+    let register = |port, target| {
+        session.register_remote_forward("127.0.0.1", port, "127.0.0.1".into(), target)
+    };
+    assert_eq!(register(8080, 1).await.unwrap(), 8080);
+    assert!(register(0, 2).await.is_err());
 }
 
 #[tokio::test]
