@@ -132,6 +132,8 @@ The chips below narrow the list to a group or a tag. With more than four hosts, 
 
 A right click on a server, or `Shift+F10`, opens a menu with **Connect**, **Details**, **Edit**, **Duplicate**, **Copy address** and **Copy SSH command**.
 
+Connections to an address you didn't save stand under **Quick connections** in the server list while they are open.
+
 Each row has buttons to copy the SSH command, open the host in your preferred terminal, show its details, or edit it.
 
 ### Map, network, list and grid

@@ -32,7 +32,7 @@ When you create a vault, a random 256-bit **recovery key** is generated and show
 ## Locking
 
 - Lock it yourself with `Ctrl+Shift+L` (`⌘⇧L` on macOS).
-- The vault locks by itself after 15 minutes without use. Change the time in **Vault & sync → Lock by itself**, from 1 minute to 8 hours. Locking closes every open session.
+- The vault locks by itself after 15 minutes without use. Change the time in **Vault & sync → Lock by itself**, from 1 minute to 8 hours. Locking closes every open session. After you unlock, **Open again** brings them back as new shells.
 - It also locks when the computer sleeps. On Linux (with systemd) it locks when the screen locks too. Windows and macOS don't tell Acorn about the screen yet. One switch turns this off.
 - Saved secrets stay in the part of Acorn written in Rust. They are not handed to the part that draws the window, and not written to logs.
 - **What this can't do:** once the vault is open, malware that runs as your user can read memory or record your keys. Keep your system updated, encrypt your disk, and lock the vault when you step away.
@@ -59,7 +59,7 @@ Keep work and home apart, each with its own password. Work can stay locked while
 |---|---|
 | Private key | The key in the OpenSSH or PEM format, its passphrase if it has one, and a certificate if you have one |
 | Password | The password |
-| SSH agent | Nothing. The agent on your computer holds the key |
+| SSH agent | Nothing. The agent on your computer holds the key. It can be [your password manager's](tui-and-ssh-agent.md#sign-in-with-the-agent-of-your-password-manager) |
 
 Each has a label, and a username if you want one. A credential can be used by many hosts, and its details list them under **Used by**.
 

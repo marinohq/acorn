@@ -157,4 +157,4 @@ A recording holds everything the terminal showed and is not encrypted. Look thro
 
 **Zen mode** (`Ctrl+Shift+Z`) hides everything but the terminal.
 
-**Appearance → Integrations** lists the terminal features that programs can use. The Kitty keyboard protocol, images and OSC 99 notifications are not supported.
+**Appearance → Integrations** lists the terminal features that programs can use. The Kitty keyboard protocol, Kitty's picture format and OSC 99 notifications are not supported. Other [pictures](themes-and-external-terminals.md#pictures-in-the-terminal) can be switched on.

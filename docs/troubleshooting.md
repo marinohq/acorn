@@ -119,6 +119,14 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 acorn
 
 A message such as ``version `GLIBC_2.35' not found`` means that your system is older than Ubuntu 22.04, Debian 12 or Fedora 37. Acorn needs one of these or a newer one; `ldd --version` shows the version you have.
 
+## Report a bug
+
+1. Open **Appearance → About**. **For a bug report** copies the version and your system, and nothing that says who you are.
+2. If Acorn crashed, its note is on the same page. Read it, then copy it.
+3. Open an [issue](https://github.com/marinohq/acorn/issues) and say what you did, what happened, and what you expected. Leave out passwords, keys and real server names.
+
+Report a security problem [privately](../SECURITY.md) instead.
+
 ## Questions
 
 **Do I need an account?**
@@ -138,6 +146,9 @@ No. Acorn reads `config` and `known_hosts` there and writes neither.
 
 **Can I use Acorn and OpenSSH side by side?**
 Yes. [Export your hosts](command-line.md#import-and-export-hosts) for `ssh`, and use the [built-in agent](tui-and-ssh-agent.md#built-in-ssh-agent) for the keys.
+
+**Which software by others is inside?**
+**Appearance → About → Show licences** lists all of it with its licences.
 
 **Is there an app for phones?**
 Not yet. See [Mobile](packaging.md#mobile).

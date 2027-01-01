@@ -29,7 +29,7 @@ To add one by hand, choose **New host** on the Hosts page, or **+** in the sideb
 | Environment | `prod`, if a mistake there would hurt |
 
 - [Hosts and groups](hosts-and-groups.md) explains every field.
-- [Coming from another app](importing.md) covers PuTTY, KiTTY, MobaXterm, Termius, Tailscale and NetBird.
+- [Coming from another app](importing.md) covers PuTTY, KiTTY, MobaXterm, WindTerm, Termius, Tailscale and NetBird.
 
 ### What a host can do when it connects
 
@@ -39,7 +39,7 @@ After the first connection Acorn asks the server which system it runs, to show t
 
 ### The map
 
-**Hosts** has three layouts: **Map**, **List** and **Grid**. The map sorts your servers by the way that leads to them:
+**Hosts** has four layouts: **Map**, **Network**, **List** and **Grid**. The map sorts your servers by the way that leads to them:
 
 - **A ring** is a jump host or a proxy that the connection goes through.
 - **A dot** is only a name: a group, or **Direct**. Nothing stands in between.
@@ -78,6 +78,16 @@ After a connection drops, the same line stands above the terminal until you are 
 | Lock the vault | `Ctrl+Shift+L` | `⌘⇧L` |
 
 All of them are in [Keyboard shortcuts](keyboard-shortcuts.md).
+
+**The command palette finds nearly everything**, so it is the one to remember. Type a few letters of:
+
+| You want | For example |
+|---|---|
+| A server, or an address you haven't saved | `web1`, `alex@192.0.2.10` |
+| To change a server, or see its files | `edit nas`, `files nas` |
+| A setting | `font size`, `backup`, `auto-lock` |
+| A snippet, or a command you typed earlier on this server | `journalctl` |
+| A closed tab | `reopen` |
 
 ## 5. Where to go next
 
