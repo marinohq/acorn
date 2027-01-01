@@ -1,32 +1,35 @@
-# TUI (`acorn-tui`) & Built-in SSH Agent
+# The terminal app and the SSH agent
 
-## Interactive Ratatui TUI
+## The terminal app
 
-`acorn-tui` uses the same encrypted vault file, host-key policy, and Rust SSH core as the desktop app while using minimal RAM:
+`acorn-tui` is Acorn without a window. It uses the same vault, the same host-key checks and the same SSH code as the desktop app, and little memory.
 
 ```sh
-acorn-tui                        # Launch interactive Hosts / Snippets / Tunnels / Health browser
-acorn-tui connect prod-api       # Direct raw TTY SSH passthrough (supports UUID, label, or user@host:port)
-acorn-tui export-config          # Print sanitized OpenSSH ssh_config(5) (zero secrets)
-acorn-tui health                 # Run vault security & hygiene audit
-acorn-tui sync /path/to/folder   # Sync the vault with a folder
-acorn-tui join /path/to/folder   # Open a vault another computer put in a folder
-acorn-tui change-password        # Change the master password (asks for the present one or the recovery key)
-acorn-tui new-recovery-key       # Make a new recovery key; the old one stops working
-acorn-tui check-extension x.json # Check an extension and list its commands
+acorn-tui
 ```
 
 ![Unlocking the vault, choosing a theme, searching, the list of keys, options, and connecting to a server](assets/tui-demo.gif)
 
-Press `?` for all keys. Type to narrow the list, and press `Enter` to do what is selected. The usual ones:
-- `j` / `k` or `↑` / `↓`: move through the list, `Page Up` / `Page Down`: ten rows, `g` / `G` or `Home` / `End`: first and last
-- `/`: search while you type, words in any order. `Enter` keeps the result, `Esc` shows everything again
-- `Tab` / `Shift+Tab`: switch between Hosts, Snippets, Tunnels, and Health
-- `Enter`: connect with raw TTY passthrough
-- `K`: open the selected host in its preferred terminal, or in Kitty if none is set
-- `1` to `4`: go to a page
-- `p`: show or hide the details, `t`: themes, `o`: options
-- `l`: lock vault and exit, `q` or `Ctrl+C`: quit
+It has four pages: **Hosts**, **Snippets**, **Tunnels** and **Health**. You connect from Hosts. The others only show what is in your vault; run snippets and start tunnels in the desktop app.
+
+The keys you need most:
+
+| Key | What it does |
+|---|---|
+| `↑` `↓` or `k` `j` | Move through the list |
+| `/` | Search. `Enter` keeps the result, `Esc` shows everything again |
+| `Enter` | Connect to the selected host |
+| `K` | Open it in its preferred terminal, or in Kitty if none is set |
+| `Tab` | Next page |
+| `?` | All keys |
+| `l` | Lock the vault and leave |
+| `q` | Quit |
+
+[Keyboard shortcuts](keyboard-shortcuts.md#terminal-app) has all of them.
+
+To skip the browser, name the host: `acorn-tui connect web1`. It can also import, export, sync and more. See [Command line](command-line.md).
+
+If you start `acorn-tui` on a computer without a vault, it makes one and shows its recovery key.
 
 ### Themes and options
 
@@ -58,11 +61,19 @@ Actions: `connect`, `own-window`, `down`, `up`, `page-down`, `page-up`, `first`,
 
 If something in the file is wrong, `acorn-tui` says what at the bottom and leaves the file alone.
 
-## Built-in Vault SSH Agent
+## Built-in SSH agent
 
-Serve private keys directly from your unlocked vault in memory (never written to disk) so `git`, `rsync`, `ansible`, and `ssh` can authenticate through `SSH_AUTH_SOCK`:
+An SSH agent holds private keys, so that `git`, `rsync`, `ansible` and `ssh` can sign in without reading a key file. Acorn's agent serves the private keys in your unlocked vault. They stay in memory and are never written to disk.
 
-- **Desktop:** Open **Vault & sync** and choose **Start agent**.
-- **CLI:** Run `acorn-tui agent` (creates a `0700` directory and `0600` Unix socket).
+- **Desktop:** open **Vault & sync**, find **Built-in SSH agent** and choose **Start agent**. It shows the path of its socket.
+- **Terminal:** run `acorn-tui agent`. It prints the line you need and runs until you press `Ctrl+C`.
 
-All keys are cleared from memory immediately when you stop the agent or lock your vault.
+Then tell your programs where it is:
+
+```sh
+export SSH_AUTH_SOCK=/run/user/1000/acorn/ssh-agent.sock   # the path that Acorn shows
+ssh-add -l                                                 # lists the keys
+git pull
+```
+
+Only your own user can open the socket. The keys leave the agent when you stop it or lock the vault. The agent isn't available on Windows yet.

@@ -1,38 +1,57 @@
-# Host-Key Verification
+# Host-key verification
 
-SSH host-key verification protects you against man-in-the-middle (MITM) attacks and server impersonation. This client enforces strict verification on every connection, including every hop in a `ProxyJump` chain.
+Every SSH server has a **host key** that proves which server it is. Its short form is the **fingerprint**, such as `SHA256:` followed by 43 characters. Acorn checks the key at every connection and for every jump host on the way. That is how you notice when somebody pretends to be your server.
 
-## First-seen hosts
+## The first connection
 
-When connecting to a host whose key is not yet in your vault or `~/.ssh/known_hosts`:
+When Acorn doesn't know the server's key yet, it stops before you sign in and shows the key's type and fingerprint.
 
-1. The connection pauses before authentication and displays the server's **key algorithm** and **SHA-256 fingerprint** (in OpenSSH `SHA256:...` format).
-2. Verify the fingerprint out-of-band (for example, from your cloud console or by running `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server).
-3. Confirming saves the key into your encrypted vault and completes the connection.
+1. Get the real fingerprint another way, for example from the console of your cloud provider, or from whoever runs the server. On the server itself:
 
-## Host-key mismatch (hard block)
+   ```sh
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   ```
 
-If a server presents a key that **does not match** the key recorded for that host and port:
+2. Compare the two. If Acorn shows another type of key, such as RSA, look at the file for that type.
+3. If they are the same, choose **Trust and connect**. The key is saved in your vault.
 
-- **The connection is immediately aborted.** There is no "connect anyway" button and no silent trust-on-first-use (TOFU) overwrite.
-- A full-pane warning shows both the expected fingerprint(s) and the newly presented fingerprint.
-- If the key change is unexpected, treat it as a potential attack and investigate before connecting.
-- If you know the server was legitimately rebuilt or re-keyed, explicitly remove the old host-key entry from your vault (or `~/.ssh/known_hosts`), then reconnect and verify the new fingerprint.
+## The key changed
 
-## OpenSSH `known_hosts` interoperability
+If a server shows a key that **does not match** the one saved for its address and port:
 
-The client reads your existing `~/.ssh/known_hosts` file (read-only), including:
+- **The connection ends at once.** There is no "connect anyway" button, and the saved key is never replaced silently.
+- A warning shows the expected fingerprint and the new one.
+- If you didn't expect this, treat it as a possible attack and find out why first.
+- If you know that the server was reinstalled, choose **Remove old key from vault**, connect again and check the new fingerprint.
+
+In the terminal:
+
+```sh
+acorn-tui known-hosts rm web1.example.com
+```
+
+If the old key is in `~/.ssh/known_hosts`, the block stays until you remove it there too: `ssh-keygen -R web1.example.com`.
+
+You find all trusted keys in **Keychain**, with **Forget this key** for each.
+
+## OpenSSH `known_hosts`
+
+Acorn and `acorn-tui` also read your `~/.ssh/known_hosts` at every connection and never change it.
+
+The desktop app understands:
 
 - Plain hostnames, wildcards (`*`, `?`), negations (`!`), and `[host]:port` entries
 - Hashed entries (`|1|...`)
 - `@revoked` markers (revoked keys are always rejected, even if listed elsewhere)
-- `@cert-authority` markers
+- `@cert-authority` markers: a server with a valid certificate from that authority is accepted
 
-You can also import non-hashed entries from `~/.ssh/known_hosts` directly into your encrypted vault.
+**From ~/.ssh/config** under **Hosts → Import hosts** copies the entries into your vault. Hashed and negated entries can't be copied. The desktop app still checks them in the file.
 
-## Cryptographic defaults
+## Other defaults
 
-- **Strict-KEX** (Terrapin mitigation) is enabled by default.
-- Post-quantum hybrid key exchange (`mlkem768x25519-sha256`) is preferred when supported by the server.
-- Legacy SHA-1 `ssh-rsa` signatures are disabled by default (`rsa-sha2-512` and `rsa-sha2-256` remain enabled).
-- **SSH agent forwarding is off by default.** Prefer `ProxyJump` over agent forwarding so jump hosts never gain access to your agent.
+- Strict key exchange is offered, which closes the Terrapin attack when the server has it too.
+- The post-quantum key exchange `mlkem768x25519-sha256` comes first when the server has it.
+- Old `ssh-rsa` signatures with SHA-1 are refused. RSA keys with SHA-2 work.
+- **SSH agent forwarding is off.** Use a [jump host](tunnels-and-proxyjump.md#jump-hosts) instead, so that the server in between never gets access to your agent.
+
+[How Acorn encrypts](encryption.md#ssh-connections) has the full list.

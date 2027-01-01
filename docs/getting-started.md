@@ -1,24 +1,35 @@
-# Getting Started
+# Getting started
 
-This application is a local-first SSH client and infrastructure manager. Your hosts, credentials, and trusted host keys stay on your device inside an encrypted vault—no cloud account is required.
+Acorn is an SSH client: it opens terminals on other computers, copies files and forwards ports. Your hosts, keys and passwords stay on your computer in an encrypted file, the **vault**. There is no account.
+
+This page takes you from the first start to the first connection.
 
 ## 1. Create a vault
 
-On first launch, you are guided through creating a local vault:
+1. Enter a **vault name**, for example `Personal` or `Work`.
+2. Choose a **master password** and type it twice. It needs at least 8 characters. Four or more random words are a good choice.
+3. Choose **Create vault**. Acorn shows your **recovery key** once. Save it outside this computer, for example on paper.
+4. Confirm that you saved it, and continue.
 
-1. Choose a **vault name** (for example, `Personal` or `Work`).
-2. Set a strong **master password**. There is no password-reset service: if you lose your master password and do not have your recovery key, your vault cannot be decrypted.
-3. Save your **recovery key** in a safe offline location (such as a password manager or printed sheet). It is displayed once at creation time.
-4. Optionally enable **OS keychain unlock** (Secret Service on Linux, Keychain on macOS, Credential Manager on Windows) if you want faster unlock on this device.
+Nobody can reset the password for you. If you lose both the password and the recovery key, the vault can't be opened. More in [Vault and recovery](vault-and-recovery.md).
 
-## 2. Add or import hosts
+**You use Acorn on another computer already?** Choose **I already use Acorn on another computer** instead. See [Self-hosting your sync](self-hosting.md#on-another-computer).
 
-You can fill your vault in several ways:
+## 2. Add your servers
 
-- **Import from `~/.ssh/config`**: Use the onboarding import button (or the Command Palette) to read your existing OpenSSH configuration. Supported directives (`Host`, `HostName`, `User`, `Port`, `IdentityFile`, `ProxyJump`, and `Include`) are imported into your vault; unsupported directives (such as `Match` or `ProxyCommand`) are reported as warnings so nothing is silently dropped. Your `~/.ssh/config` file is never modified.
-- **From another app**: Reads sessions exported from PuTTY or KiTTY (`.reg`), MobaXterm (`.mxtsessions`), or a table with a host column (`.csv`, as Termius exports). Acorn shows what it found, what it skipped and which servers you already have. Folders become tags. Passwords and keys in the file are not imported, so delete the file afterwards.
-- **Find devices**: Adds computers from your Tailscale or NetBird network. Acorn asks the program already on this computer and only reads its answer. You choose which devices to add; phones are left out.
-- **Add a host manually**: Choose **+** in the server list to enter a label, hostname, port, username, environment (`dev`, `staging`, `prod`, or one you name yourself), and credential (password, private key, or system SSH agent).
+If you use OpenSSH, choose **Import ~/.ssh/config & known_hosts** during the first start, or later under **Hosts → Import hosts**. Your files are only read.
+
+To add one by hand, choose **New host** on the Hosts page, or **+** in the sidebar:
+
+| Field | Example |
+|---|---|
+| Hostname | `web1.example.com` |
+| Username | `alex` |
+| Credential | **System SSH agent**, or **New credential** for a key or password |
+| Environment | `prod`, if a mistake there would hurt |
+
+- [Hosts and groups](hosts-and-groups.md) explains every field.
+- [Coming from another app](importing.md) covers PuTTY, KiTTY, MobaXterm, Termius, Tailscale and NetBird.
 
 ### What a host can do when it connects
 
@@ -37,12 +48,15 @@ Click a stop to fold it. With more than 40 servers the ways start folded, except
 
 The map shows only what Acorn already knows: open sessions, when you last connected, and the delay of a slow connection you are typing on. It never contacts your servers to find out more.
 
-## 3. Connect safely
+## 3. Connect
 
-Choose a server in the list and **Connect**, or press `Ctrl+Shift+P` (`⌘K` on macOS) to open the **Command Palette** and search by label, hostname, tag or kind of device. First letters are enough (`ppp` finds `prod-pg-primary`), and a typing mistake is forgiven. You can also type `user@host:port` directly into the palette for a quick connection.
+Choose a server and **Connect**. Or press `Ctrl+Shift+P` (`⌘K` on macOS) for the **command palette**, type part of its name and press `Enter`. You can also type an address there, such as `alex@192.0.2.10:2222`, without saving a host.
 
-- The first time you connect to a server, you are shown its **SHA-256 host-key fingerprint** to verify out-of-band before trusting it.
-- Once trusted, a terminal tab opens. Tabs for `prod` hosts are highlighted with a distinct indicator to help prevent accidental commands.
+**The first time**, Acorn shows the server's **fingerprint**, a short code that identifies it. Compare it with the real one, then choose **Trust and connect**. [Host-key verification](host-key-verification.md) says where to find the real one.
+
+**If the server asks** for a password or a one-time code, a window opens for it. You can save the password in your vault there.
+
+![Connecting through a jump host](assets/connecting.webp)
 
 ### When a connection breaks
 
@@ -50,16 +64,27 @@ Acorn draws the way to the server and where it broke. A closed line means that t
 
 After a connection drops, the same line stands above the terminal until you are back. Where a running session was cut nobody can tell, so the line shows question marks until a new try knows more.
 
+[Troubleshooting](troubleshooting.md#a-connection-fails) explains each message.
+
 ## 4. Useful keyboard shortcuts
 
-| Shortcut | Action |
-|---|---|
-| `Ctrl+K` | Open Command Palette / Quick Connect |
-| `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / Paste in terminal |
-| `Ctrl+Shift+F` | Find in terminal output, and choose words that are always coloured |
-| `Ctrl+Shift+K` | Clear the scrollback |
-| `Ctrl` with `+`, `-` or `0` | Change the terminal font size |
-| `Ctrl+L` (outside terminal) | Lock vault immediately |
+| Action | Linux, Windows | macOS |
+|---|---|---|
+| Command palette | `Ctrl+Shift+P` | `⌘K` |
+| Copy, paste in the terminal | `Ctrl+Shift+C`, `Ctrl+Shift+V` | `⌘C`, `⌘V` |
+| Find in the terminal | `Ctrl+Shift+F` | `⌘F` |
+| Split to the right | `Ctrl+Shift+D` | `⌘D` |
+| Next tab | `Ctrl+Tab` | `⌘⇧]` |
+| Lock the vault | `Ctrl+Shift+L` | `⌘⇧L` |
+
+All of them are in [Keyboard shortcuts](keyboard-shortcuts.md).
+
+## 5. Where to go next
+
+- Reach a database behind another server: [Tunnels and jump hosts](tunnels-and-proxyjump.md)
+- Copy files and save commands: [Files and snippets](sftp-and-snippets.md)
+- Get more out of the terminal: [The terminal](terminal.md)
+- Use a second computer: [Self-hosting your sync](self-hosting.md)
 
 ## Old and small computers
 

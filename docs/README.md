@@ -1,20 +1,44 @@
 # Documentation
 
-Local-first, cross-platform SSH client and infrastructure manager. Zero cloud accounts, zero telemetry, MIT OR Apache-2.0.
+Acorn is a free SSH client that keeps your hosts, keys and passwords in an encrypted file on your own computer. It has a desktop app and a terminal app, `acorn-tui`. Both use the same vault.
 
-## User Guides
+New here? Read [Getting started](getting-started.md). Something doesn't work? See [Troubleshooting](troubleshooting.md).
 
-- [Getting Started](getting-started.md) — Create a vault, import `~/.ssh/config`, and connect safely
-- [Vault & Recovery Key](vault-and-recovery.md) — Encryption, auto-lock, recovery keys, and `age` backups
-- [How Acorn encrypts](encryption.md): the methods used for the vault, sync, SSH and Mosh, and how they compare
-- [Host-Key Verification](host-key-verification.md) — Strict first-seen verification, mismatch blocking, and `known_hosts`
-- [Port-Forwarding Tunnels & ProxyJump](tunnels-and-proxyjump.md) — Multi-hop bastions and `-L` / `-R` / `-D` SOCKS5 tunnels
-- [SFTP Browser & Snippets](sftp-and-snippets.md) — Two-pane file transfers and `{{variable}}` command snippets
-- [Themes, Contrast Guard & External Terminals](themes-and-external-terminals.md) — Looks, 13 presets, importers, WCAG 2.2 AA guard, and Kitty/Ghostty/WezTerm/tmux delegation
-- [TUI & Built-in SSH Agent](tui-and-ssh-agent.md) — `acorn-tui` terminal app with themes and your own keys, CLI passthrough, and local `SSH_AUTH_SOCK`
-- [Self-hosting your sync](self-hosting.md): through your own server, without any cloud
-- [Sync and Mosh](sync-and-mosh.md): sync through your own folder, and sessions that survive sleep
-- [Installers & Packaging](packaging.md) — Windows setup.exe, macOS universal dmg, Linux packages, signing, and mobile status
+## Start
+
+- [Getting started](getting-started.md): create a vault, add a server and connect
+- [Coming from another app](importing.md): OpenSSH, PuTTY, KiTTY, MobaXterm, Termius, Tailscale and NetBird
+
+## Every day
+
+- [Hosts and groups](hosts-and-groups.md): every field of a host, shared settings, environments and search
+- [Draw your network](network-map.md): routers, switches and what is plugged into them
+- [The terminal](terminal.md): find, panels, past commands, pasted pictures, production hosts and reconnecting
+- [Files and snippets](sftp-and-snippets.md): copy and edit files, save commands with placeholders
+- [Tunnels and jump hosts](tunnels-and-proxyjump.md): reach a database behind a bastion, browse through a server
+- [Looks, layout and your own terminal](themes-and-external-terminals.md): themes, fonts, icons, and Kitty, WezTerm or tmux
+- [The terminal app and the SSH agent](tui-and-ssh-agent.md): `acorn-tui`, its themes and keys, and keys for `git`
+
+## Sync and self-hosting
+
+- [Self-hosting your sync](self-hosting.md): through your own server, with a Raspberry Pi as an example
+- [Sync through a folder, and Mosh](sync-and-mosh.md): Syncthing and others, what happens in a conflict, and sessions that survive sleep
+
+## Security
+
+- [Vault and recovery](vault-and-recovery.md): master password, recovery key, Keychain, locking and backups
+- [Host-key verification](host-key-verification.md): what a fingerprint is, and what to do when it changes
+- [How Acorn encrypts](encryption.md): the methods used for the vault, sync, SSH and Mosh
 - [Privacy](privacy.md): what Acorn connects to, and what it keeps
-- [Extensions](building-plugins.md): server tools next to the terminal, and how to write your own
-- [Extension format](extension-format.md): every field and rule, for other apps that want to read them
+
+## Extend
+
+- [Extensions](building-plugins.md): tools for a server next to the terminal, and how to write your own
+- [Extension format](extension-format.md): every field and rule
+
+## Reference
+
+- [Keyboard shortcuts](keyboard-shortcuts.md): desktop and terminal app, on Linux, Windows and macOS
+- [Command line](command-line.md): every `acorn-tui` command with an example
+- [Troubleshooting](troubleshooting.md): error messages, forgotten password, slow computers, common questions
+- [Installers and packaging](packaging.md): what is built for each system, and where your vault is stored

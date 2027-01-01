@@ -2,7 +2,7 @@
 
 ## Folder sync
 
-Acorn can keep several computers in step through a folder that something else already syncs: Syncthing, iCloud Drive, a Git repository or a network drive. There is no Acorn account or server.
+Acorn can keep several computers in step through a folder that something else already syncs: Syncthing, iCloud Drive, a Git repository or a network drive. Acorn writes encrypted files into it, and the other program carries them.
 
 If you have a server you reach over SSH, you don't need another program: see [Self-hosting your sync](self-hosting.md). The rest of this page is true for both.
 
@@ -34,11 +34,18 @@ You can rename or move the folder. Folders written by a version of Acorn from be
 
 ## Mosh
 
-Mosh keeps a terminal alive through sleep, Wi-Fi changes and packet loss. Turn on **Use Mosh** in the host editor.
+Mosh is another way to carry a terminal. It keeps it alive through sleep, Wi-Fi changes and packet loss. Turn on **Use Mosh** in the host editor.
+
+On a Debian or Ubuntu server, this sets it up:
+
+```sh
+sudo apt install mosh
+sudo ufw allow 60000:61000/udp    # only if you use ufw
+```
 
 - The server needs `mosh-server` installed and UDP ports 60000 to 61000 open.
 - Acorn signs in over SSH first, with the same host-key check, then moves the terminal to encrypted UDP.
 - If Mosh can't start, the session uses SSH and Acorn tells you why.
 - Files and tunnels always use the SSH connection. If that drops, they stop, but the terminal continues.
 
-Not supported yet: jump hosts, the TUI, and showing your typing before the server answers. As with any Mosh client, only the visible screen is kept in sync. Use tmux on the server for scrollback.
+Not supported yet: jump hosts, proxies, `acorn-tui`, and showing your typing before the server answers. As with any Mosh client, only the visible screen is kept in sync. Use tmux on the server for scrollback.

@@ -1,12 +1,22 @@
-# Vault Security and Recovery Keys
+# Vault and recovery
+
+Your **vault** is one encrypted file on your computer. It holds your hosts, keys, passwords, snippets, tunnels and trusted server keys. The **master password** opens it. The **recovery key** opens it when you forgot the password.
+
+## Forgot your password?
+
+1. Choose **Forgot your password?** on the lock screen.
+2. Enter the recovery key.
+3. Choose a new master password, or **Not now**.
+
+The recovery key stays valid. In the terminal, `acorn-tui change-password` accepts it too.
 
 ## How your vault is encrypted
 
-Every vault is encrypted locally using modern, vetted cryptographic primitives. [How Acorn encrypts](encryption.md) has the whole picture, connections included.
+The vault is encrypted on your computer with published, widely reviewed methods. [How Acorn encrypts](encryption.md) has the whole picture, connections included.
 
 - **Key derivation:** Your master password is stretched with **Argon2id** using a random salt for each vault. The desktop app uses 64 MiB of memory and 3 rounds. Vaults below 19 MiB and 2 rounds are refused.
 - **Key hierarchy:** The derived key is separated via **HKDF-SHA256** into a Key Encryption Key (KEK) that wraps a random 256-bit **Vault Key (VK)** using **XChaCha20-Poly1305**.
-- **Item-level encryption:** Each item (host, credential, group, known host) is individually encrypted with **XChaCha20-Poly1305** using a fresh random 192-bit nonce and Associated Data (AAD) bound to the vault ID, item ID, item kind, schema version, and revision. Even hostnames and usernames are encrypted on disk—only IDs, item types, and timestamps remain plaintext for storage.
+- **Item-level encryption:** Each item (host, credential, group, known host) is individually encrypted with **XChaCha20-Poly1305** using a fresh random 192-bit nonce and Associated Data (AAD) bound to the vault ID, item ID, item kind, schema version, and revision. Hostnames and usernames are encrypted too. Only ids, item types and timestamps stay readable.
 - **No password hash stored:** A wrong master password fails authenticated decryption when unwrapping the Vault Key.
 
 ## Recovery key
@@ -15,27 +25,72 @@ When you create a vault, a random 256-bit **recovery key** is generated and show
 
 - Store it offline in a secure place.
 - If you forget your master password, you can unlock the vault with the recovery key and set a new master password.
-- You can change the master password and make a new recovery key at any time under **Vault & sync**. A new recovery key makes the old one useless for this vault. Your other computers take both over at their next sync.
+- You can change the master password and make a new recovery key at any time under **Vault & sync → Master password and recovery key**. A new recovery key makes the old one useless for this vault. Your other computers take both over at their next sync.
 - Copies made earlier, such as an old backup of the vault or of the sync folder, still open with the old password or recovery key. Delete the ones you don't need.
-- **Important:** If you lose both your master password and your recovery key, your vault data cannot be recovered.
-- You can rotate your recovery key at any time while the vault is unlocked.
+- **If you lose both the master password and the recovery key, nobody can open your vault.**
 
-## Auto-lock and threat boundaries
+## Locking
 
+- Lock it yourself with `Ctrl+Shift+L` (`⌘⇧L` on macOS).
 - The vault locks by itself after 15 minutes without use. Change the time in **Vault & sync → Lock by itself**, from 1 minute to 8 hours. Locking closes every open session.
 - It also locks when the computer sleeps. On Linux (with systemd) it locks when the screen locks too. Windows and macOS don't tell Acorn about the screen yet. One switch turns this off.
-- Secrets are kept in the Rust core and are not exposed to the UI webview or written to logs.
-- **Limitation:** Once a vault is unlocked, malware running as your OS user account can read process memory or capture keystrokes. Keep your OS patched, use full-disk encryption, and lock your vault when stepping away.
+- Saved secrets stay in the part of Acorn written in Rust. They are not handed to the part that draws the window, and not written to logs.
+- **What this can't do:** once the vault is open, malware that runs as your user can read memory or record your keys. Keep your system updated, encrypt your disk, and lock the vault when you step away.
 
-## Encrypted backups
+## Keychain
 
-You can export a vault backup at any time. Backups are encrypted by default using the **age** format with a passphrase you choose.
+**Keychain** holds what you sign in with, and the servers you trust. There are three kinds of credentials:
 
-- Exporting asks for your master password, because a backup holds every key and password. If you forgot it, set a new one with the recovery key first.
-- Empty passphrases are never accepted for encrypted backups.
-- Store the backup file and its passphrase separately.
-- Plaintext export is disabled by default and requires explicit confirmation because it writes decrypted secrets to disk.
+| Kind | What you enter |
+|---|---|
+| Private key | The key in the OpenSSH or PEM format, its passphrase if it has one, and a certificate if you have one |
+| Password | The password |
+| SSH agent | Nothing. The agent on your computer holds the key |
 
-## SSH certificates
+Each has a label, and a username if you want one. A credential can be used by many hosts, and its details list them under **Used by**.
 
-If your organisation signs SSH keys, add the private key in **Keychain** and paste the text of its `-cert.pub` file under **Certificate**. Acorn checks that the two belong together. An expired certificate has to be replaced with a new credential.
+### Make a new key
+
+1. Choose **Create SSH key** and give it a name. Acorn makes an Ed25519 key in your vault.
+2. Copy the public key. This half is safe to share.
+3. If you are connected to a server, choose it and then **Install on server**. Otherwise add the line to `~/.ssh/authorized_keys` there yourself.
+4. Edit the host and choose the new key as its **Credential**.
+
+To see the public half again, select the key and choose **Show public key**.
+
+### Change or delete a credential
+
+You can rename a credential, replace its secret, or delete it.
+
+- **Replace the secret** when a password or key changed. Every host that uses the credential gets the new one.
+- **Before deleting**, Acorn names the hosts that use the credential. They need another way to sign in afterwards.
+- Removing a key here doesn't remove it from your servers. Delete its line from `~/.ssh/authorized_keys` there.
+
+### SSH certificates
+
+If your organisation signs SSH keys, add the private key and paste the text of its `-cert.pub` file under **Certificate**. Acorn checks that the two belong together. When a certificate expires, you need the new one from whoever signs them.
+
+## Vault health
+
+**Vault & sync → Vault health** looks for weak spots, such as:
+
+- a weak password, or a private key without a passphrase
+- a production host with its paste question off, or with clipboard access on
+- a credential or jump host that no longer exists, and jump hosts that lead in a circle
+
+`acorn-tui health` does the same in the terminal.
+
+## Backups
+
+A backup is one file, encrypted in the [age](https://age-encryption.org) format with a passphrase you choose. Syncing doesn't replace it, because a deletion reaches every computer.
+
+**Make one:** open **Vault & sync → Encrypted backup → Export**, enter a full path such as `/home/you/acorn-backup.age`, the passphrase twice, and your master password.
+
+**Get it back:** choose **Restore** and enter the path and the passphrase. Items that are newer in your vault stay. If both sides differ, the older version is put next to the newer one as "… (from backup)".
+
+- The passphrase needs at least 8 characters. Without it nobody can open the backup, so don't keep it only in this vault.
+- The master password is asked because a backup holds every key and password. If you forgot it, set a new one with the recovery key first.
+- Keep the file and its passphrase in different places.
+- A backup can be up to 64 MB.
+
+To write your hosts to a readable file without any secrets, [export an ssh_config](command-line.md#import-and-export-hosts).
