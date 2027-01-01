@@ -133,7 +133,10 @@ it("300 servers: folded ways, a few at a time, and the search finds any", async 
   await user.click(within(map()).getByRole("button", { name: "Show 21 more" }));
   expect(drawn()).toBe(29);
   expect(map().querySelectorAll(".map-fan path"), "one line, not 29").toHaveLength(0);
-  await user.type(screen.getByRole("searchbox", { name: /Search hosts/ }), "server-187");
+  // At once, not letter by letter: every letter draws all of them again.
+  fireEvent.change(screen.getByPlaceholderText(/Search hosts/), {
+    target: { value: "server-187" },
+  });
   await waitFor(() => expect(drawn()).toBe(1));
   expect(connect("server-187")).toBeInTheDocument();
   expect(within(map()).getAllByRole("button", { name: /through this server/ })).toHaveLength(1);
