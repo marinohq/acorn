@@ -11,6 +11,8 @@ publish = false
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# Reads update.pub, so that a broken key stops the build.
+minisign-verify = "0.3"
 
 [dependencies]
 core-domain = { path = "../../../crates/core-domain" }
@@ -43,6 +45,12 @@ secrecy = "0.10.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
+# Checks the signature of an update and puts it in place. We download by ourselves, with limits, so
+# it needs no TLS. Pinned: read what changed before taking a new one.
+tauri-plugin-updater = { version = "=2.14.1", default-features = false }
+# Both are parts of the updater: the key goes to it in base64, and a signature names its file.
+base64 = "0.23"
+minisign-verify = "0.3"
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "sync",
@@ -57,6 +65,10 @@ uuid = { version = "1", features = ["v7"] }
 gtk = "0.19"
 
 [dev-dependencies]
+# To sign updates with keys made in the tests. Both are in the app already, for SSH and the vault.
+blake2 = "0.11"
+ed25519-dalek = "3"
+tauri = { version = "2", features = ["test"] }
 tokio = { version = "1", features = ["io-util", "net", "test-util"] }
 
 [lints.rust]

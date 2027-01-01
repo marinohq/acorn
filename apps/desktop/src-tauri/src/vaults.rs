@@ -118,6 +118,19 @@ fn is_open(name: Option<&str>) -> bool {
     database_of(name).is_some_and(|d| core_platform::is_open(&d))
 }
 
+impl Chosen {
+    /// Whether another Acorn has another vault open.
+    pub(crate) fn others_open(&self) -> bool {
+        let own = self.name();
+        let names = core_platform::vaults_dir()
+            .map(|d| core_platform::named_vaults(&d))
+            .unwrap_or_default();
+        std::iter::once(None)
+            .chain(names.into_iter().map(Some))
+            .any(|n| n != own && is_open(n.as_deref()))
+    }
+}
+
 /// The vaults on this computer. Their names are the names of folders, and no secret.
 #[tauri::command(async)]
 pub(crate) fn vaults_list(chosen: State<'_, Chosen>) -> VaultChoiceDto {
