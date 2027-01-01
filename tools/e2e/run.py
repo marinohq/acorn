@@ -361,6 +361,20 @@ def path_field(label):
     return f"//*[contains(@class, 'path-field')][label[.='{label}']]//input"
 
 
+class WindowAttributes(ctypes.Structure):
+    """XWindowAttributes of Xlib."""
+    _fields_ = [
+        *((n, ctypes.c_int) for n in ("x", "y", "width", "height", "border_width", "depth")),
+        ("visual", ctypes.c_void_p), ("root", ctypes.c_ulong),
+        *((n, ctypes.c_int) for n in ("c_class", "bit_gravity", "win_gravity", "backing_store")),
+        ("backing_planes", ctypes.c_ulong), ("backing_pixel", ctypes.c_ulong),
+        ("save_under", ctypes.c_int), ("colormap", ctypes.c_ulong),
+        ("map_installed", ctypes.c_int), ("map_state", ctypes.c_int),
+        *((n, ctypes.c_long) for n in ("all_event_masks", "your_event_mask", "do_not_propagate_mask")),
+        ("override_redirect", ctypes.c_int), ("screen", ctypes.c_void_p),
+    ]
+
+
 def enter_in_window(display, title):
     """Press Enter in a window that isn't the app's page, which WebDriver can't reach."""
     x, test = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libXtst.so.6")
@@ -368,12 +382,20 @@ def enter_in_window(display, title):
     x.XOpenDisplay.restype = x.XDefaultRootWindow.restype = ctypes.c_void_p
     d = ctypes.c_void_p(x.XOpenDisplay(display.encode()))
     assert d, "no display"
+    # Without this, Xlib ends this whole program when a window is gone again.
+    ignore = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda *_: 0)
+    x.XSetErrorHandler(ignore)
     try:
         children, n = ctypes.POINTER(window)(), ctypes.c_uint()
         x.XQueryTree(d, window(x.XDefaultRootWindow(d)), ctypes.byref(root), ctypes.byref(root),
                      ctypes.byref(children), ctypes.byref(n))
         for w in children[: n.value]:
             if x.XFetchName(d, window(w), ctypes.byref(name)) and name.value == title.encode():
+                # It exists a moment before it is on screen, and only then takes the keyboard.
+                about = WindowAttributes()
+                x.XGetWindowAttributes(d, window(w), ctypes.byref(about))
+                if about.map_state != 2:  # IsViewable
+                    return False
                 x.XSetInputFocus(d, window(w), 1, ctypes.c_ulong(0))
                 x.XSync(d, 0)
                 time.sleep(0.5)
