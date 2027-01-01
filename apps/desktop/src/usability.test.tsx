@@ -258,6 +258,22 @@ describe("Tabs", () => {
     expect(screen.queryByRole("textbox", { name: "Tab name" })).toBeNull();
   });
 
+  it("keeps the name box when the terminal gets ready a moment later", async () => {
+    const user = userEvent.setup();
+    await twoTabs(user);
+    const late: FrameRequestCallback[] = [];
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => late.push(f));
+    try {
+      await user.dblClick(screen.getAllByRole("tab")[0]);
+      act(() => {
+        for (const f of late.splice(0)) f(0);
+      });
+      expect(screen.getByRole("textbox", { name: "Tab name" })).toHaveFocus();
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
   it("moves a tab with Alt+Shift+Arrow, the keyboard twin of dragging", async () => {
     tabsOnTop();
     const user = userEvent.setup();

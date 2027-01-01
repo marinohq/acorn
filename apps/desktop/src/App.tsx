@@ -79,6 +79,7 @@ import { ToastRegion, useToasts } from "./components/Toasts";
 import { UnlockView } from "./components/UnlockView";
 import { UnsentCopies } from "./components/UnsentCopies";
 import { ConfirmDialog, errorText, IconButton, Modal, Spinner } from "./components/ui";
+import { VaultsDialog } from "./components/VaultsDialog";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { atChosenAddress } from "./lib/addresses";
 import { afterConnect } from "./lib/afterConnect";
@@ -372,6 +373,7 @@ function AppShell({ client }: { client: BackendClient }) {
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
   const [findingDevices, setFindingDevices] = useState(false);
   const [readingMessage, setReadingMessage] = useState(false);
+  const [choosingVault, setChoosingVault] = useState(false);
   const [importingOther, setImportingOther] = useState(false);
   useEffect(installTooltips, []);
   useEffect(installFieldErrors, []);
@@ -1973,6 +1975,18 @@ function AppShell({ client }: { client: BackendClient }) {
             },
           ]
         : []),
+      ...(client.vaultsList
+        ? [
+            {
+              id: "other-vaults",
+              group: "Commands" as const,
+              label: "Open another vault",
+              icon: <Lock size={16} />,
+              keywords: "separate work home profile account window new",
+              run: () => setChoosingVault(true),
+            },
+          ]
+        : []),
       ...(client.messageRead
         ? [
             {
@@ -2192,6 +2206,7 @@ function AppShell({ client }: { client: BackendClient }) {
     prefs.extensions,
     openWorkspace,
     client.messageRead,
+    client.vaultsList,
     client.networkDevices,
     client.otherAppRead,
     closedTabs,
@@ -3169,6 +3184,10 @@ function AppShell({ client }: { client: BackendClient }) {
                 notify(`Imported ${n} ${n === 1 ? "host" : "hosts"}.`, "success");
               }}
             />
+          )}
+
+          {choosingVault && (
+            <VaultsDialog client={client} onClose={() => setChoosingVault(false)} />
           )}
 
           {readingMessage && (

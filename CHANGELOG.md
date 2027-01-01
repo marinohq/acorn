@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Separate vaults, for example for work and home: **Vault & sync → Separate vaults**, the lock screen, or `acorn --vault work`. Each has its own password, window, hosts and settings.
 - Settings that a newer Acorn saved in a host, a group, a snippet, a tunnel or a credential survive when an older Acorn changes it. Before, they were dropped, and sync carried the loss to your other computers.
 - Add hosts from a copied message, such as a chat or an email from your provider: **Hosts → Import hosts → From a copied message**. Acorn takes a password only if it is clearly one, never shows it, and can clear the clipboard afterwards.
 - Several addresses for one server, such as at home and through the VPN: enter them in its form, and choose in its details which one this computer uses. They share the host key. A different key at any of them is blocked.
@@ -160,6 +161,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- The box for a tab's new name no longer closes by itself on a slow computer.
 - **Remove the old key** says when there was none in the vault to remove, instead of reporting success.
 - Sync through your server: a file that couldn't be read once was taken for missing at the next look, and an older version from this computer could replace it.
 - A host whose credential was deleted asks how to sign in. It offered the keys of your SSH agent instead.

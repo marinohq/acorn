@@ -7,6 +7,7 @@ import { AuthLayout } from "./AuthLayout";
 import { Form } from "./Form";
 import { errorText, Spinner } from "./ui";
 import { NewPassword, passwordProblem } from "./VaultSecrets";
+import { VaultsDialog } from "./VaultsDialog";
 
 interface Props {
   client: BackendClient;
@@ -26,6 +27,7 @@ export function UnlockView({ client, vaultName, mascotUrl, onUnlocked }: Props) 
   const [error, setError] = useState<string | null>(null);
   /** Opened with the recovery key, which also allows choosing a new password right away. */
   const [recovered, setRecovered] = useState<{ key: string; status: VaultStatus } | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   function refused(why: string) {
@@ -135,7 +137,13 @@ export function UnlockView({ client, vaultName, mascotUrl, onUnlocked }: Props) 
         >
           {mode === "password" ? "Forgot your password?" : "Use master password"}
         </button>
+        {client.vaultsList && (
+          <button type="button" className="btn btn-ghost" onClick={() => setChoosing(true)}>
+            Other vaults
+          </button>
+        )}
       </Form>
+      {choosing && <VaultsDialog client={client} onClose={() => setChoosing(false)} />}
     </AuthLayout>
   );
 }

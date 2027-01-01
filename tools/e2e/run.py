@@ -32,6 +32,7 @@ import urllib.request
 ELEM = "element-6066-11e4-a52e-4f735466cecf"
 ENTER, CTRL, SHIFT, PAGE_UP = "\ue007", "\ue009", "\ue008", "\ue00e"
 MASTER = "e2e-master-passphrase"
+OTHER_MASTER = "another good password for work"
 PASSWORD = "e2e-server-password"
 FONT = ("..", "..", "apps", "desktop", "node_modules", "@fontsource", "ibm-plex-sans", "files")
 FONT += ("ibm-plex-sans-latin-400-normal.woff2",)
@@ -152,14 +153,18 @@ class SlowLink:
         self.listener.close()
 
 
+# The password in the message that becomes a host.
+IN_MESSAGE = "Xk9#mQ2v-from-chat"
+
+
 class App:
     """Minimal W3C WebDriver client for the app under WebKitWebDriver."""
 
     patience = 60  # seconds for one answer
 
-    def __init__(self, base, binary):
+    def __init__(self, base, binary, args=()):
         self.base = base
-        caps = {"webkitgtk:browserOptions": {"binary": binary, "args": []}}
+        caps = {"webkitgtk:browserOptions": {"binary": binary, "args": list(args)}}
         began = time.monotonic()
         session = self.req("POST", "/session", {"capabilities": {"alwaysMatch": caps}})
         self.launch_ms = round((time.monotonic() - began) * 1000)
@@ -864,6 +869,69 @@ class Journeys:
         a.click(f"{DIALOG}{button('Cancel')}")
         a.gone(DIALOG)
 
+    def a_copied_message_becomes_a_host(self):
+        """The password goes to the vault, and neither to the page nor back to the clipboard."""
+        a = self.app
+        if not shutil.which("xclip") or "DISPLAY" not in a.env:
+            print("SKIP a host from a message: needs xclip")
+            return
+        copy = ["xclip", "-quiet", "-selection", "clipboard"]
+        other = subprocess.Popen(copy, env=a.env, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            text = f"Your new server\nIP: 192.0.2.77\nUser: root\nPassword: {IN_MESSAGE}\n"
+            other.stdin.write(text.encode())
+            other.stdin.close()
+            time.sleep(0.5)
+            a.nav("Hosts")
+            a.click("//button[@aria-label='Import hosts']")
+            a.click("//*[@role='menuitem'][contains(., 'From a copied message')]")
+            a.find(f"{DIALOG}//*[contains(., '192.0.2.77')]")
+            assert IN_MESSAGE not in a.js("return document.body.innerHTML"), "the page has it"
+            a.fill(f"{DIALOG}{field('Label')}", "from-chat")
+            a.click(button("Add 1 host"))
+            a.find("//button[@aria-label='Connect to from-chat']")
+            left = subprocess.run(
+                ["xclip", "-selection", "clipboard", "-o"], env=a.env, capture_output=True, timeout=5
+            ).stdout
+            assert IN_MESSAGE.encode() not in left, "the clipboard still has the password"
+        finally:
+            other.terminate()
+
+    def a_separate_vault_shares_nothing(self):
+        a = self.app
+        work = self.reopen("--vault", "Work")
+        work.find(button("Create vault"), 30)
+        assert "e2e-pw" not in work.text()
+        assert "e2e" not in work.js("return JSON.stringify(localStorage)"), "it knows the hosts"
+        work.fill(field("Master password"), OTHER_MASTER)
+        work.fill(field("Confirm master password"), OTHER_MASTER)
+        work.click(button("Create vault"))
+        work.find("//*[@data-testid='recovery-key']", 30)
+        work.quit()
+        folder = os.path.join(self.home, ".local/share/acorn-ssh/vaults/Work")
+        assert sorted(os.listdir(folder))[:1] == ["page"], os.listdir(folder)
+        assert os.path.exists(os.path.join(folder, "vault.db"))
+
+        a.nav("Vault")
+        a.click(button("Other vaults"))
+        a.click(button("Open Work"))
+
+        def started():
+            for pid in filter(str.isdigit, os.listdir("/proc")):
+                try:
+                    with open(f"/proc/{pid}/cmdline", "rb") as f:
+                        options = f.read().split(b"\0")[1:3]
+                    with open(f"/proc/{pid}/environ", "rb") as f:
+                        ours = f"HOME={self.home}".encode() in f.read().split(b"\0")
+                except OSError:
+                    continue
+                if ours and options == [b"--vault", b"Work"]:
+                    return int(pid)
+            return None
+
+        os.kill(wait_for("the window of the other vault", started), signal.SIGTERM)
+        a.gone(DIALOG)
+
     def servers_from_another_app_are_imported(self):
         a = self.app
         os.makedirs(os.path.join(self.home, "Downloads"), exist_ok=True)
@@ -1401,7 +1469,7 @@ class Journeys:
                         blobs[path] = f.read()
         assert any(p.endswith("vault.db") for p in blobs), "vault.db was not in the throwaway HOME"
         for where, data in blobs.items():
-            for secret in (PASSWORD, MASTER, "OPENSSH PRIVATE KEY"):
+            for secret in (PASSWORD, MASTER, IN_MESSAGE, "OPENSSH PRIVATE KEY"):
                 assert secret.encode() not in data, f"a password is readable in {where}"
 
     def the_vault_locks_with_the_screen(self):
@@ -1479,6 +1547,8 @@ class Journeys:
         a_second_computer_gets_the_vault_through_a_folder,
         another_computer_gets_the_vault_through_the_users_server,
         devices_from_the_private_network_become_hosts,
+        a_copied_message_becomes_a_host,
+        a_separate_vault_shares_nothing,
         servers_from_another_app_are_imported,
         a_host_starts_its_command_and_tunnel_and_names_its_system,
         typing_suggests_what_was_typed_before,
@@ -1642,11 +1712,11 @@ def start(args, work, cleanup):
         os.close(write_fd)
         env["DISPLAY"] = ":" + os.read(read_fd, 16).decode().strip()
 
-    def open_app(env):
+    def open_app(env, *options):
         port = free_port()
         spawn(["WebKitWebDriver", f"--port={port}", "--host=127.0.0.1"], env=env, stdout=log)
         wait_for("WebKitWebDriver", lambda: port_open(port))
-        app = App(f"http://127.0.0.1:{port}", args.app)
+        app = App(f"http://127.0.0.1:{port}", args.app, options)
         app.env = env
         cleanup.append(app.quit)
         return app
@@ -1661,7 +1731,7 @@ def start(args, work, cleanup):
 
     journeys = Journeys(open_app(env), home, pw, otp, key, second_computer)
     journeys.logind = logind
-    journeys.reopen = lambda: open_app(env)
+    journeys.reopen = lambda *options: open_app(env, *options)
     return journeys
 
 

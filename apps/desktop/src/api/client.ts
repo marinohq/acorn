@@ -42,6 +42,7 @@ import type {
   TunnelInput,
   TunnelSummary,
   UnsentCopy,
+  VaultChoice,
   VaultStatus,
 } from "../types";
 import { readAudited, readPresets, themeForRust } from "./themes";
@@ -101,6 +102,9 @@ export interface BackendClient {
   messageRead?(text?: string): Promise<FoundServer[] | null>;
   messageTake?(chosen: TakenServer[], clearClipboard: boolean): Promise<number>;
   messageForget?(): Promise<void>;
+  vaultsList?(): Promise<VaultChoice>;
+  /** Open another vault in its own window. `null`: the usual one. */
+  vaultWindow?(name: string | null): Promise<void>;
   networkDevices?(): Promise<NetworkDevices>;
   /** Save some of them as hosts, chosen by address. Returns how many were added. */
   networkImport?(addresses: string[]): Promise<number>;
@@ -394,6 +398,14 @@ class TauriBackendClient implements BackendClient {
 
   messageTake(chosen: TakenServer[], clearClipboard: boolean): Promise<number> {
     return invoke("message_take", { chosen, clearClipboard });
+  }
+
+  vaultsList(): Promise<VaultChoice> {
+    return invoke("vaults_list");
+  }
+
+  vaultWindow(name: string | null): Promise<void> {
+    return invoke("vault_window", { name });
   }
 
   messageForget(): Promise<void> {

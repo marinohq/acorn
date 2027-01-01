@@ -27,6 +27,7 @@ mod screen_lock;
 mod stream;
 mod sync;
 mod sync_server;
+mod vaults;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -55,8 +56,8 @@ use core_vault::{
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
-use tauri::State;
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
+use tauri::{Manager as _, State};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 use uuid::Uuid;
 
@@ -1848,7 +1849,10 @@ fn collect_jump_hops(
     Ok(())
 }
 
-fn default_db_path() -> PathBuf {
+fn default_db_path(chosen: &vaults::Chosen) -> PathBuf {
+    if let Some(path) = chosen.database() {
+        return path;
+    }
     // No home and no data dir at all is a broken environment; a relative path
     // keeps the old behaviour and surfaces as a clear open error in the UI.
     core_platform::vault_path().unwrap_or_else(|| PathBuf::from("vault.db"))
@@ -1877,14 +1881,28 @@ fn block_pinch_zoom(window: &tauri::WebviewWindow) {
 }
 
 /// The one window, as `tauri.conf.json` describes it, and unable to go or open anything else.
-fn open_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+fn open_window(
+    app: &tauri::AppHandle,
+    chosen: &vaults::Chosen,
+) -> tauri::Result<tauri::WebviewWindow> {
     let config = app
         .config()
         .app
         .windows
         .first()
         .ok_or(tauri::Error::WindowNotFound)?;
-    tauri::WebviewWindowBuilder::from_config(app, config)?
+    let mut window = tauri::WebviewWindowBuilder::from_config(app, config)?;
+    if let Some(title) = chosen.title() {
+        window = window.title(title);
+    }
+    if let Some(folder) = chosen.page_storage() {
+        window = window.data_directory(folder);
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(number) = chosen.page_number() {
+        window = window.profile_identifier(number);
+    }
+    window
         .on_navigation(guard::stays_in_app)
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
         .build()
@@ -1895,11 +1913,20 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     graphics::choose_drawing();
     guard::no_memory_in_core_dumps();
-    let state = AppState::new(default_db_path());
+    let chosen = match vaults::Chosen::from_args(std::env::args_os()) {
+        Ok(chosen) => chosen,
+        // Not the usual vault instead: the user asked for another one.
+        Err(e) => {
+            eprintln!("acorn: {e}");
+            std::process::exit(2);
+        }
+    };
+    let state = AppState::new(default_db_path(&chosen));
     let app = tauri::Builder::default()
         .manage(state)
+        .manage(chosen)
         .setup(|app| {
-            let window = open_window(app.handle())?;
+            let window = open_window(app.handle(), &app.state::<vaults::Chosen>())?;
             #[cfg(target_os = "linux")]
             block_pinch_zoom(&window);
             #[cfg(target_os = "linux")]
@@ -2008,6 +2035,8 @@ pub fn run() {
             sync::sync_folder_vaults,
             sync::sync_join,
             sync::vault_use_old,
+            vaults::vaults_list,
+            vaults::vault_window,
             sync_server::sync_server_now,
             sync_server::sync_server_vaults,
             sync_server::sync_server_join,

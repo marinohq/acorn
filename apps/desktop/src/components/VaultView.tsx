@@ -23,6 +23,7 @@ import type { Notify } from "./Toasts";
 import { errorText, Segmented, Spinner, ViewHeader } from "./ui";
 import { VaultPassword } from "./VaultPassword";
 import { passwordProblem } from "./VaultSecrets";
+import { VaultsDialog } from "./VaultsDialog";
 
 interface Props {
   client: BackendClient;
@@ -69,6 +70,7 @@ export function VaultView({
   onLock,
   onVaultChanged,
 }: Props) {
+  const [choosingVault, setChoosingVault] = useState(false);
   const [findings, setFindings] = useState<HealthFinding[] | null>(null);
   const [health, setHealth] = useState<{ busy: boolean; at?: string; error?: string }>({
     busy: true,
@@ -489,6 +491,23 @@ export function VaultView({
                   });
               }}
             />
+          )}
+
+          {client.vaultsList && (
+            <section className="panel" aria-labelledby="vaults-title">
+              <h2 id="vaults-title" className="panel-title">
+                Separate vaults
+              </h2>
+              <p className="muted small">
+                Work can stay locked while home is open. Each vault has its own password and window.
+              </p>
+              <button type="button" className="btn" onClick={() => setChoosingVault(true)}>
+                Other vaults
+              </button>
+              {choosingVault && (
+                <VaultsDialog client={client} onClose={() => setChoosingVault(false)} />
+              )}
+            </section>
           )}
 
           {client.chooseAgent && (
