@@ -183,6 +183,12 @@ export function TerminalPanel({ client, settings: s, onUpdate, notify }: Props) 
             checked={drawsWithChip(s)}
             onChange={set("gpuDrawing")}
           />
+          <SwitchRow
+            label="Pictures in the terminal"
+            note="For programs such as chafa, yazi or img2sixel. A server can then make this computer draw pictures, so it is off at first."
+            checked={s.pictures === true}
+            onChange={set("pictures")}
+          />
           <SettingRow label="Scrollback" note="Longer uses more memory in every session.">
             <Select
               label="Scrollback"

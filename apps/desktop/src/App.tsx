@@ -136,6 +136,7 @@ const TO_KEY = "to-key";
 /** Settings that people look for by name. */
 const SETTINGS: ReadonlyArray<[id: string, label: string, where: View, keywords: string]> = [
   ["font", "Text size and fonts", "appearance", "zoom bigger letters terminal font settings"],
+  ["pictures", "Pictures in the terminal", "appearance", "images sixel iterm chafa yazi"],
   ["backup", "Back up or restore the vault", "vault", "export save copy file"],
   ["sync", "Sync with other computers", "vault", "folder server devices self-host"],
   ["autolock", "When the vault locks", "vault", "auto lock timeout minutes idle screen"],
@@ -2716,13 +2717,18 @@ function AppShell({ client }: { client: BackendClient }) {
     />
   );
   const navView: View = page === "prompt" ? "start" : page;
+  const showView = (next: View) => {
+    // Already there: nothing appears that would take the keyboard back from the button.
+    if (next === "terminal" && view === "terminal") backToTyping();
+    setView(next);
+  };
   const rail = (
     <NavRail
       view={navView}
       mascotUrl={settings.mascotUrl}
       sessionCount={tabs.length}
       onShowList={layout.list || peek ? undefined : toggleSidebar}
-      onView={setView}
+      onView={showView}
       onLock={() => void handleLock()}
     />
   );
@@ -2790,7 +2796,7 @@ function AppShell({ client }: { client: BackendClient }) {
                   mascotUrl={settings.mascotUrl}
                   tabs={tabStrip}
                   onShowList={toggleSidebar}
-                  onView={setView}
+                  onView={showView}
                   onPalette={() => setPaletteOpen(true)}
                   onLock={() => void handleLock()}
                 />
