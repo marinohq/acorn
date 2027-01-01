@@ -1,7 +1,7 @@
 name: labeler
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -10,13 +10,16 @@ permissions:
 jobs:
   label:
     name: auto-label PR
+    # A pull request from a fork gets no right to write, so a person labels those. GitHub blocks
+    # `pull_request_target`, which has it, on public repositories.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write
     steps:
-      # Safe pull_request_target usage: NO checkout of untrusted PR code.
+      # No checkout of the code.
       # Reads .github/labeler.yml from the default branch via the GitHub API.
       - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
