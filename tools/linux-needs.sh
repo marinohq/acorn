@@ -20,7 +20,8 @@ for file in "$@"; do
       dpkg-deb -x "$file" "$out"
       # Or an older system installs it, and the app then doesn't start.
       depends=$(dpkg-deb -f "$file" Depends)
-      if [[ "$depends" != *"libc6 (>= $promised)"* ]]; then
+      # As an entry of its own: "libc6 (>= 2.35) | libc6" would be content with any.
+      if ! tr ',' '\n' <<<"$depends" | sed 's/^ *//; s/ *$//' | grep -qxF "libc6 (>= $promised)"; then
         echo "$(basename "$file") doesn't ask for libc6 $promised. It asks for: $depends" >&2
         bad=1
       fi

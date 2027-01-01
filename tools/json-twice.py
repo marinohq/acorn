@@ -32,8 +32,9 @@ def main():
             try:
                 keys = twice(file.read())
             except ValueError as error:
-                # Files with comments (tsconfig, editor settings) are not plain JSON.
-                print(f"skipped, not plain JSON: {path} ({error})")
+                # Not skipped: a broken file would otherwise never be checked again.
+                print(f"{path} can't be read as JSON: {error}", file=sys.stderr)
+                bad = 1
                 continue
         for key in keys:
             print(f'{path}: "{key}" is there twice', file=sys.stderr)
