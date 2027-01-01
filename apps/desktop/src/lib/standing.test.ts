@@ -20,14 +20,14 @@ describe("how a session stands", () => {
     expect(standingOf(tab("a"), "attention")).toEqual({ is: "needs", text: "Terminal bell" });
     expect(
       standingOf(tab("a"), "attention", { last: { ms: 12_000, exitCode: 2 }, unseen: true }),
-    ).toEqual({ is: "needs", text: "Command failed after 12 s (exit code 2)" });
+    ).toEqual({ is: "needs", text: "Failed (exit code 2) after 12 s" });
   });
 
   it("is finished until you have looked, then quiet", () => {
     const last = { ms: 252_000, exitCode: 0 };
     expect(standingOf(tab("a"), "attention", { last, unseen: true })).toEqual({
       is: "done",
-      text: "Command finished after 4 min 12 s",
+      text: "Finished after 4 min 12 s",
     });
     expect(standingOf(tab("a"), "connected", { last, unseen: false }).is).toBe("quiet");
   });

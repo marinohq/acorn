@@ -24,18 +24,18 @@ function duration(ms: number): string {
 const STOPPED = [130, 143];
 export const failed = ({ exitCode }: CommandDone) => !!exitCode && !STOPPED.includes(exitCode);
 
+function howOf(done: CommandDone): string {
+  if (done.exitCode === undefined) return "ended";
+  if (done.exitCode === 0) return "finished";
+  return failed(done) ? "failed" : "stopped";
+}
+
+/** For a narrow list: what counts comes first. */
 export function commandText(done: CommandDone): string {
-  const { ms, exitCode } = done;
-  const how =
-    exitCode === undefined
-      ? "ended"
-      : exitCode === 0
-        ? "finished"
-        : failed(done)
-          ? "failed"
-          : "stopped";
-  return `Command ${how} after ${duration(ms)}${failed(done) ? ` (exit code ${exitCode})` : ""}`;
+  const how = howOf(done);
+  const code = failed(done) ? ` (exit code ${done.exitCode})` : "";
+  return `${how[0]?.toUpperCase()}${how.slice(1)}${code} after ${duration(done.ms)}`;
 }
 
 export const doneText = (where: string, done: CommandDone): string =>
-  `${where}: ${commandText(done).replace("C", "c")}`;
+  `${where}: command ${howOf(done)} after ${duration(done.ms)}${failed(done) ? ` (exit code ${done.exitCode})` : ""}`;
