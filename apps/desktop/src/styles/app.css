@@ -776,7 +776,8 @@ textarea[aria-invalid="true"] {
   display: flex;
   height: calc(100vh - var(--strip, 0px));
   width: 100vw;
-  overflow: hidden;
+  /* Not hidden: that can still be scrolled by bringing something into view. */
+  overflow: clip;
 }
 
 .main {

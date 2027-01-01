@@ -425,6 +425,8 @@ export interface TerminalSettings {
   cursorTrail?: boolean;
   /** Show how a command probably goes on. */
   suggestions?: boolean;
+  /** Show pictures that programs draw in the terminal. */
+  pictures?: boolean;
   /** Draw typing before a slow server has answered. */
   quickEcho?: boolean;
   /** Say when a long command ended in a session nobody watches. */
