@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use core_domain::{ItemId, QuickConnect, Timestamp, Username, VaultId};
+use core_domain::{Hostname, ItemId, QuickConnect, Timestamp, Username, VaultId};
 use core_sftp::SftpClient;
 use core_ssh::{
     AuthMethod, ConnectError, ConnectTarget, HostKeyDecision, Session, TrustSnapshot, connect,
@@ -33,7 +33,7 @@ pub(crate) struct SyncLink {
     host: ItemId,
     typed: String,
     /// What it was opened with. After a change there, the old connection leads to the wrong place.
-    way: Vec<(ItemId, u64)>,
+    way: Way,
     session: Session,
     sftp: SftpClient,
     folder: RemoteFolder,
@@ -130,8 +130,12 @@ pub(crate) async fn sync_server_now(
 
 const TOO_LONG: &str = "the server took too long";
 
-/// Everything in the vault that says how to reach and trust `host`, with its revision.
-fn what_leads_to(index: &VaultIndex, host: ItemId) -> Vec<(ItemId, u64)> {
+/// Items with their revision, and the address in use of each host.
+type Way = (Vec<(ItemId, u64)>, Vec<Hostname>);
+
+/// Everything that says how to reach and trust `host`.
+fn what_leads_to(index: &VaultIndex, host: ItemId) -> Way {
+    let mut addresses = Vec::new();
     let mut way: BTreeSet<_> = index
         .known_hosts()
         .map(|(m, _)| (m.id, m.revision))
@@ -144,6 +148,7 @@ fn what_leads_to(index: &VaultIndex, host: ItemId) -> Vec<(ItemId, u64)> {
         }
         if let Some((m, h)) = index.host(id) {
             way.insert((id, m.revision));
+            addresses.push(crate::addresses::address_of(id, h));
             next.extend(h.group);
             next.extend(h.credential);
             next.extend(&h.jump_hosts);
@@ -156,7 +161,7 @@ fn what_leads_to(index: &VaultIndex, host: ItemId) -> Vec<(ItemId, u64)> {
             way.insert((id, m.revision));
         }
     }
-    way.into_iter().collect()
+    (way.into_iter().collect(), addresses)
 }
 
 /// Why a sync didn't happen.
@@ -229,12 +234,7 @@ fn as_sync_error(e: RemoteError) -> SyncError {
     }
 }
 
-async fn open(
-    state: &AppState,
-    host: ItemId,
-    typed: &str,
-    way: Vec<(ItemId, u64)>,
-) -> Result<SyncLink, Failed> {
+async fn open(state: &AppState, host: ItemId, typed: &str, way: Way) -> Result<SyncLink, Failed> {
     let folder = RemoteFolder::new(typed).map_err(|e| e.to_string())?;
     let (target, trust, config) = {
         let guard = state

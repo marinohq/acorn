@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Several addresses for one server, such as at home and through the VPN: enter them in its form, and choose in its details which one this computer uses. They share the host key. A different key at any of them is blocked.
 - Sign in with the SSH agent of your password manager, such as Bitwarden or 1Password: **Vault & sync → Agent for signing in**. The keys stay there.
 - [Hosts → Network](docs/network-map.md) draws what is plugged into what: routers, switches, access points and the devices on them, with their ports. Say it per device, or ask a connected server that runs `lldpd`; nothing is saved until you say yes. It syncs with the host and never changes how Acorn connects.
 - Rename a credential, replace its secret, or delete it, in **Keychain**. Before deleting, Acorn names the hosts that use it.
@@ -157,6 +158,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Remove the old key** says when there was none in the vault to remove, instead of reporting success.
 - Sync through your server: a file that couldn't be read once was taken for missing at the next look, and an older version from this computer could replace it.
 - A host whose credential was deleted asks how to sign in. It offered the keys of your SSH agent instead.
 - The built-in SSH agent stops using a key as soon as it is deleted or replaced, here or on another computer.

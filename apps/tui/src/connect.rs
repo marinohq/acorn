@@ -91,10 +91,10 @@ pub async fn sign_in(
     index: &mut VaultIndex,
     target_str: &str,
 ) -> Result<Session, String> {
-    let (target, config) = resolve_target(index, target_str)?;
+    let (target, config, on_the_way) = resolve_target(index, target_str)?;
     loop {
         let known = index.known_hosts().map(|(_, k)| k.clone()).collect();
-        let trust = TrustSnapshot::new(known, user_known_hosts());
+        let trust = TrustSnapshot::new(known, user_known_hosts()).with_addresses_of(&on_the_way);
         match connect_interactive(&target, &trust, &config, &TtyPrompter).await {
             Ok(session) => return Ok(session),
             Err(ConnectError::HostKeyRejected(rej)) => {
@@ -115,7 +115,7 @@ pub async fn sign_in(
 /// # Errors
 /// As [`sign_in`].
 pub async fn sign_in_without_vault(target_str: &str) -> Result<Session, String> {
-    let (target, config) = resolve_target(&VaultIndex::default(), target_str)?;
+    let (target, config, _) = resolve_target(&VaultIndex::default(), target_str)?;
     let mut trusted = Vec::new();
     loop {
         let trust = TrustSnapshot::new(trusted.clone(), user_known_hosts());
@@ -282,10 +282,10 @@ pub async fn run_connect(
     Ok(exit_code)
 }
 
-fn resolve_target(
-    index: &VaultIndex,
-    target_str: &str,
-) -> Result<(ConnectTarget, SshConfig), String> {
+/// Where to, how, and the saved hosts on the way there.
+type Way = (ConnectTarget, SshConfig, Vec<Host>);
+
+fn resolve_target(index: &VaultIndex, target_str: &str) -> Result<Way, String> {
     // 1. Try UUID lookup
     if let Ok(id) = target_str.parse::<ItemId>()
         && index.host(id).is_some()
@@ -315,13 +315,10 @@ fn resolve_target(
         auth: vec![AuthMethod::agent()],
         jump_chain: Vec::new(),
     };
-    Ok((target, SshConfig::default()))
+    Ok((target, SshConfig::default(), Vec::new()))
 }
 
-fn build_host_target(
-    index: &VaultIndex,
-    host_id: ItemId,
-) -> Result<(ConnectTarget, SshConfig), String> {
+fn build_host_target(index: &VaultIndex, host_id: ItemId) -> Result<Way, String> {
     let host = &index
         .complete_host(host_id)
         .ok_or_else(|| "host not found".to_owned())?;
@@ -348,7 +345,11 @@ fn build_host_target(
         env: host.env.clone(),
         ..SshConfig::default()
     };
-    Ok((target, config))
+    let on_the_way = visited
+        .iter()
+        .filter_map(|id| index.complete_host(*id))
+        .collect();
+    Ok((target, config, on_the_way))
 }
 
 fn collect_jumps(
@@ -428,7 +429,7 @@ mod tests {
             ItemPayload::Host(host),
         );
 
-        let (target, _) = resolve_target(&index, "web").unwrap();
+        let (target, _, _) = resolve_target(&index, "web").unwrap();
         assert_eq!(target.username.as_str(), "deploy");
     }
 
@@ -450,13 +451,13 @@ mod tests {
         index.insert(bastion, ItemPayload::Host(jump));
         index.insert(ItemMeta::new(vault, ItemKind::Host), ItemPayload::Host(web));
 
-        let (target, config) = resolve_target(&index, "web").unwrap();
+        let (target, config, _) = resolve_target(&index, "web").unwrap();
         assert_eq!(target.username.as_str(), "deploy");
         assert_eq!(target.jump_chain.len(), 1);
         assert_eq!(target.jump_chain[0].username.as_str(), "deploy");
         assert_eq!(config.proxy.unwrap().to_string(), "socks5://near:1080");
         // The jump host itself is reached directly.
-        let (target, _) = resolve_target(&index, "bastion").unwrap();
+        let (target, _, _) = resolve_target(&index, "bastion").unwrap();
         assert!(target.jump_chain.is_empty());
     }
 

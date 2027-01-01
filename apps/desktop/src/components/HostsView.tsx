@@ -50,6 +50,7 @@ import { type AskableSession, NeighboursDialog } from "./NeighboursDialog";
 import { NetworkMap } from "./NetworkMap";
 import { PlaceDialog } from "./PlaceDialog";
 import { WayGlyph } from "./Route";
+import { Select } from "./Select";
 import { ServerIcon } from "./ServerIcon";
 import {
   DetailPane,
@@ -91,6 +92,8 @@ interface Props {
   onLaunchExternal?: (h: HostSummary) => void;
   /** Say what a device is plugged into. */
   onPlace?: (h: HostSummary, uplink: string | null, port: string | null) => Promise<void>;
+  /** Reach a server at another of its addresses from now on. */
+  onAddress?: (h: HostSummary, address: string) => void;
   /** For asking a connected server about its neighbours. */
   client?: BackendClient;
   workspaces?: readonly Workspace[];
@@ -123,6 +126,7 @@ export function HostsView({
   onQuickConnect,
   onLaunchExternal,
   onPlace,
+  onAddress,
   client,
   workspaces = [],
   onOpenWorkspace,
@@ -768,6 +772,16 @@ export function HostsView({
             busy={connectingIds.has(shown.id)}
             onSelect={(h) => setSelectedId(h.id)}
           />
+          {onAddress && Boolean(shown.otherAddresses?.length) && (
+            <Select
+              label="Connect to this address"
+              value={shown.hostname}
+              onChange={(a) => onAddress(shown, a)}
+              options={[shown.hostname, ...(shown.otherAddresses ?? [])]
+                .sort()
+                .map((a) => ({ value: a, label: a }))}
+            />
+          )}
           {shown.notes && <p className="detail-notes">{shown.notes}</p>}
           <HostWork
             host={shown}

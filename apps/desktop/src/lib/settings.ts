@@ -204,6 +204,8 @@ export interface UiPrefs {
   lockWithScreen: boolean;
   /** Socket of the SSH agent to sign in with. Empty means the system's. */
   agentSocket: string;
+  /** Host id -> the address this computer uses, if not the main one. */
+  hostAddresses: Record<string, string>;
 }
 
 /** A set of sessions to open together. */
@@ -216,6 +218,11 @@ export interface Workspace {
 }
 
 const MAX_WORKSPACES = 50;
+
+function textsFrom(v: unknown): Record<string, string> {
+  if (!v || typeof v !== "object") return {};
+  return Object.fromEntries(Object.entries(v).filter(([, t]) => typeof t === "string"));
+}
 
 function looksFrom(v: unknown): Look[] {
   if (!Array.isArray(v)) return [];
@@ -275,6 +282,7 @@ const DEFAULT_UI_PREFS: UiPrefs = {
   lockMinutes: 15,
   lockWithScreen: true,
   agentSocket: "",
+  hostAddresses: {},
 };
 
 /** Copy only entries whose value passes `ok`, capped so storage can't balloon. */
@@ -310,6 +318,7 @@ export function loadUiPrefs(storage: Storage | undefined = safeStorage()): UiPre
       autoSync: raw?.autoSync === true,
       lockMinutes: LOCK_MINUTES.find((m) => m === raw?.lockMinutes) ?? 15,
       lockWithScreen: raw?.lockWithScreen !== false,
+      hostAddresses: textsFrom(raw?.hostAddresses),
       agentSocket: typeof raw?.agentSocket === "string" ? raw.agentSocket.slice(0, 1024) : "",
       recentHostIds: strings(raw?.recentHostIds),
       extensions: Array.isArray(raw?.extensions)

@@ -3,6 +3,7 @@
 //! Security boundary: secrets live only inside [`AppState`] (Rust core) and are
 //! never serialized to the webview. Terminal bytes stream over `tauri::ipc::Channel`.
 
+mod addresses;
 mod agent_choice;
 mod auth_prompt;
 mod extensions;
@@ -372,6 +373,7 @@ struct HostSummaryDto {
     env: BTreeMap<String, String>,
     uplink: Option<String>,
     uplink_port: Option<String>,
+    other_addresses: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -414,6 +416,8 @@ struct HostInputDto {
     uplink: Option<String>,
     #[serde(default)]
     uplink_port: Option<String>,
+    #[serde(default)]
+    other_addresses: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -573,6 +577,7 @@ fn host_to_dto(meta: &ItemMeta, h: &Host) -> HostSummaryDto {
         env: h.env.clone(),
         uplink: h.uplink.map(|u| u.to_string()),
         uplink_port: h.uplink_port.clone(),
+        other_addresses: h.other_addresses.iter().map(ToString::to_string).collect(),
     }
 }
 
@@ -1017,6 +1022,7 @@ fn hosts_save(state: State<'_, AppState>, input: HostInputDto) -> Result<HostSum
         })?;
     host.env = input.env;
     host.icon = input.icon;
+    host.other_addresses = addresses::others(input.other_addresses, &host.hostname)?;
     let own = input.id.as_deref().and_then(|id| id.parse().ok());
     place::set(&mut host, own, input.uplink.as_deref(), input.uplink_port)?;
     // The form doesn't know what the server said about itself. Another server has to say it again.
@@ -1329,6 +1335,12 @@ fn known_hosts_remove(
         .filter(|(_, k)| k.pattern == hostname && k.port.get() == port)
         .map(|(m, _)| *m)
         .collect();
+    if matches.is_empty() {
+        return Err(format!(
+            "The vault has no key for {hostname}:{port}. The old key is in ~/.ssh/known_hosts, or \
+             belongs to another address of this server: see Keychain."
+        ));
+    }
     let store = state.open_store()?;
     for m in matches {
         store
@@ -1583,14 +1595,20 @@ pub(crate) fn way_to(
         collect_jump_hops(&active.index, *jump_id, &mut visited, &mut jump_chain)?;
     }
     let target = ConnectTarget {
-        host: host.hostname.clone(),
+        host: addresses::address_of(item_id, &host),
         port: host.port,
         username,
         auth,
         jump_chain,
     };
     let vault_kh: Vec<KnownHost> = active.index.known_hosts().map(|(_, k)| k.clone()).collect();
-    let trust = TrustSnapshot::new(vault_kh, load_user_known_hosts());
+    // Only of the hosts on this way: two networks may both have a 192.168.1.10.
+    let on_the_way: Vec<Host> = visited
+        .iter()
+        .filter_map(|id| active.index.complete_host(*id))
+        .collect();
+    let trust =
+        TrustSnapshot::new(vault_kh, load_user_known_hosts()).with_addresses_of(&on_the_way);
     let ssh = SshConfig {
         proxy: first_proxy(&host, |id| active.index.complete_host(id)),
         env: host.env.clone(),
@@ -1794,7 +1812,7 @@ fn collect_jump_hops(
         .ok_or_else(|| format!("jump host '{}' requires a username", hop.label))?;
     let auth = auth_of(index, &hop);
     out.push(JumpHop {
-        host: hop.hostname.clone(),
+        host: addresses::address_of(jump_id, &hop),
         port: hop.port,
         username,
         auth,
@@ -1878,6 +1896,7 @@ pub fn run() {
             hosts_list,
             hosts_save,
             hosts_delete,
+            addresses::hosts_use_addresses,
             place::hosts_place,
             place::hosts_neighbours,
             groups::groups_list,

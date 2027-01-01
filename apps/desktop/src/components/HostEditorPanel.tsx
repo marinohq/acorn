@@ -107,6 +107,7 @@ export function HostEditorPanel({
   const [tagsText, setTagsText] = useState(from?.tags.join(", ") ?? "");
   const [credentialId, setCredentialId] = useState(from?.credentialId ?? "");
   const [notes, setNotes] = useState(from?.notes ?? "");
+  const [otherText, setOtherText] = useState(host?.otherAddresses?.join("\n") ?? "");
   const [uplink, setUplink] = useState(from?.uplink ?? "");
   const [uplinkPort, setUplinkPort] = useState(host?.uplinkPort ?? "");
   const [jumpHosts, setJumpHosts] = useState<string[]>(from?.jumpHosts ?? []);
@@ -247,6 +248,10 @@ export function HostEditorPanel({
         credentialId: credentialId || null,
         notes: notes.trim() || null,
         jumpHosts,
+        otherAddresses: otherText
+          .split(/[\n,]/)
+          .map((a) => a.trim())
+          .filter(Boolean),
         uplink: uplink || null,
         uplinkPort: uplinkPort.trim() || null,
         osc52Clipboard,
@@ -370,6 +375,17 @@ export function HostEditorPanel({
               />
             </label>
           </div>
+          <label className="field">
+            <span>Other addresses of the same server</span>
+            <textarea
+              className="mono"
+              rows={2}
+              value={otherText}
+              onChange={(e) => setOtherText(e.target.value)}
+              placeholder={"One per line, such as its VPN address"}
+              spellCheck={false}
+            />
+          </label>
           <label className="field">
             <span>Username</span>
             <input

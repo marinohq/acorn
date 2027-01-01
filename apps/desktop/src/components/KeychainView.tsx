@@ -266,7 +266,11 @@ export function KeychainView({
           <HostLinks
             title="Hosts at this address"
             empty="None of your saved hosts use this address."
-            hosts={hosts.filter((h) => h.hostname === shownKey.pattern && h.port === shownKey.port)}
+            hosts={hosts.filter(
+              (h) =>
+                [h.hostname, ...(h.otherAddresses ?? [])].includes(shownKey.pattern) &&
+                h.port === shownKey.port,
+            )}
             onEditHost={onEditHost}
           />
         </DetailPane>
