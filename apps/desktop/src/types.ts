@@ -686,3 +686,20 @@ export function rgbToHex(c: RgbColor): string {
       .padStart(2, "0");
   return `#${hex(c.r)}${hex(c.g)}${hex(c.b)}`;
 }
+
+/** `never`: this build has no key to check an update with. */
+export type UpdateWay = "itself" | "by_hand" | "never";
+
+/** In bytes. The server may not say how many there are. */
+export interface UpdateProgress {
+  done: number;
+  total: number | null;
+}
+
+/** What ends when Acorn starts again. */
+export interface UpdateCloses {
+  sessions: number;
+  tunnels: number;
+  /** Another vault is open in an Acorn of its own. */
+  otherWindows: boolean;
+}

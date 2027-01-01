@@ -44,6 +44,9 @@ import type {
   TunnelInput,
   TunnelSummary,
   UnsentCopy,
+  UpdateCloses,
+  UpdateProgress,
+  UpdateWay,
   VaultChoice,
   VaultStatus,
 } from "../types";
@@ -112,6 +115,17 @@ export interface BackendClient {
   /** What is left of the last crash, or null. It stays on this computer. */
   crashNote?(): Promise<string | null>;
   crashNoteForget?(): Promise<void>;
+  /** How this Acorn gets its next version. */
+  updateWay?(): Promise<UpdateWay>;
+  /** Asks GitHub for a newer version, or null. Only when the user asks. */
+  updateLook?(): Promise<string | null>;
+  /** Whether the file is here and its signature is right. False if the user stopped it. */
+  updateDownload?(onProgress: (p: UpdateProgress) => void): Promise<boolean>;
+  updateStop?(): Promise<void>;
+  /** What ends when Acorn starts again. */
+  updateCloses?(): Promise<UpdateCloses>;
+  /** Installs the download and starts Acorn again. Ask the user before. */
+  updateInstall?(): Promise<void>;
   /** Whether this is still the message, for where only the page can clear the clipboard. */
   messageCopied?(text: string): Promise<boolean>;
   messageForget?(): Promise<void>;
@@ -441,6 +455,26 @@ class TauriBackendClient implements BackendClient {
   }
   crashNoteForget(): Promise<void> {
     return invoke("crash_note_forget");
+  }
+  updateWay(): Promise<UpdateWay> {
+    return invoke("update_way");
+  }
+  updateLook(): Promise<string | null> {
+    return invoke("update_look");
+  }
+  updateDownload(onProgress: (p: UpdateProgress) => void): Promise<boolean> {
+    const channel = new Channel<UpdateProgress>();
+    channel.onmessage = onProgress;
+    return invoke("update_download", { onProgress: channel });
+  }
+  updateStop(): Promise<void> {
+    return invoke("update_stop");
+  }
+  updateCloses(): Promise<UpdateCloses> {
+    return invoke("update_closes");
+  }
+  updateInstall(): Promise<void> {
+    return invoke("update_install");
   }
   messageCopied(text: string): Promise<boolean> {
     return invoke("message_copied", { text });

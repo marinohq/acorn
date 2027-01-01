@@ -2349,7 +2349,7 @@ function AppShell({ client }: { client: BackendClient }) {
         group: "Navigate",
         label: `About ${APP_NAME}`,
         icon: <Info size={16} />,
-        keywords: "version licences licenses bug report",
+        keywords: "version update newest licences licenses bug report",
         run: () => {
           setAppearanceTab("about");
           setView("appearance");

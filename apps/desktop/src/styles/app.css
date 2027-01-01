@@ -7642,6 +7642,16 @@ input[type="range"]:active::-webkit-slider-thumb {
 .main .start {
   max-width: calc(100% - 2.5rem);
 }
+.update-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+}
+.update-progress span {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
 .crash-note {
   margin: 0 0 var(--space-3);
   padding: var(--space-3);
