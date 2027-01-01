@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Linux packages for 64-bit ARM, such as a Raspberry Pi 4 or 5 with a 64-bit system. Built, but not yet tried on a real one.
 - When a server is about to change its host key and announces the new one, Acorn asks whether to remember it. The change then doesn't stop you. It asks only after the server proved that the key is its own, over a connection that the saved key opened. Keys the server no longer has can be forgotten the same way.
 - From a password to a key: **Vault & sync → Vault health** lists servers that sign in with a saved password. **Switch to a key** makes a key, puts it on the server and tests it over a second connection. Only then does the server use it.
 - If Acorn crashes, it keeps a short note on your computer: version, system, and the place in its code. Nothing is sent. Read, copy or delete it in **Appearance → About**. `acorn-tui` now also leaves the terminal usable after a crash.

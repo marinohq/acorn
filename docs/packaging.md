@@ -14,7 +14,7 @@ The product is **Acorn**: that is what the logo, the window and the commands (`a
 |---|---|---|
 | Windows | `Acorn.SSH_<version>_x64-setup.exe` | One NSIS installer (binary: `acorn.exe`). It installs per user into `%LOCALAPPDATA%`, so there's no admin prompt, and adds Start-menu and uninstall entries. If WebView2 is missing (rare on Windows 10/11) it downloads it during setup. `acorn-tui.exe` is installed next to it, not as a separate download. |
 | macOS | `Acorn SSH.app`, `Acorn.SSH_<version>_universal.dmg` | With `--target universal-apple-darwin`, one app (binary: `acorn`) runs natively on Apple silicon and Intel. Needs macOS 10.15 or later. `acorn-tui` is inside the app (`Acorn SSH.app/Contents/MacOS/acorn-tui`), not a separate download. |
-| Linux | `.AppImage`, `.deb`, `.rpm`, optional `acorn-tui-<version>-x86_64-unknown-linux-gnu.tar.gz` | Desktop packages (binaries: `acorn` and `acorn-tui`, both in `/usr/bin` with the .deb and .rpm) need WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 37+). An optional standalone `acorn-tui` tarball is published for Linux only. |
+| Linux | `.AppImage`, `.deb`, `.rpm`, optional `acorn-tui-<version>-<x86_64 or aarch64>-unknown-linux-gnu.tar.gz` | Each for Intel/AMD and for 64-bit ARM, such as a Raspberry Pi 4 or 5 with a 64-bit system. Desktop packages (binaries: `acorn` and `acorn-tui`, both in `/usr/bin` with the .deb and .rpm) need WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 37+). An optional standalone `acorn-tui` tarball is published for Linux only. |
 
 The logo, the app icon and the mascot are in [`docs/assets/brand`](assets/brand), each as SVG and PNG, all drawn from [`brand-sheet.jpg`](assets/brand/brand-sheet.jpg). They are traced, so they stay sharp at any size and have no background.
 

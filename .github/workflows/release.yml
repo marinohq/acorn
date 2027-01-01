@@ -12,7 +12,7 @@ name: release
 #                                                       with Acorn SSH.app (binary: acorn).
 #                                                       acorn-tui is inside, no separate download.
 #   Linux    .AppImage, .deb, .rpm                      Desktop packages (binaries: acorn, acorn-tui)
-#            acorn-tui-<ver>-x86_64-unknown-linux-gnu.tar.gz   Optional TUI/CLI tarball (Linux only)
+#            acorn-tui-<ver>-{x86_64,aarch64}-unknown-linux-gnu.tar.gz   Optional TUI/CLI tarball (Linux only)
 #   All      SHA256SUMS.txt, CycloneDX SBOMs, SLSA build provenance attestations (on tags)
 #
 # Code signing is opt-in. See docs/packaging.md before adding secrets: unsigned
@@ -64,6 +64,14 @@ jobs:
             artifact_paths: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           - name: linux
             os: ubuntu-24.04
+            args: "--config src-tauri/tauri.bundle.conf.json"
+            rust_targets: ""
+            artifact_paths: |
+              apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+              apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+              apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
             args: "--config src-tauri/tauri.bundle.conf.json"
             rust_targets: ""
             artifact_paths: |
@@ -138,8 +146,16 @@ jobs:
   # Optional standalone TUI/CLI tarball for Linux ONLY (Windows and macOS ship one installer).
   linux-tui:
     needs: version
-    name: acorn-tui (linux)
-    runs-on: ubuntu-24.04
+    name: acorn-tui (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-24.04
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -162,7 +178,7 @@ jobs:
           else
             ver="0.0.0-dev"
           fi
-          pkg="acorn-tui-${ver}-x86_64-unknown-linux-gnu"
+          pkg="acorn-tui-${ver}-$(uname -m)-unknown-linux-gnu"
           mkdir -p "$pkg"
           cp target/release/acorn-tui LICENSE-MIT LICENSE-APACHE README.md "$pkg/"
           node apps/desktop/scripts/build-notices.mjs --tui "$pkg/THIRD-PARTY.txt"
@@ -171,8 +187,8 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-linux-tui
-          path: acorn-tui-*-x86_64-unknown-linux-gnu.tar.gz
+          name: release-tui-${{ matrix.name }}
+          path: acorn-tui-*-unknown-linux-gnu.tar.gz
           if-no-files-found: error
           retention-days: 14
 
@@ -274,7 +290,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$TAG" \
-            dist-assets/acorn-tui-*-x86_64-unknown-linux-gnu.tar.gz \
+            dist-assets/acorn-tui-*-unknown-linux-gnu.tar.gz \
             dist-assets/SHA256SUMS.txt \
             dist-assets/sbom-*.json \
             --clobber
