@@ -238,6 +238,10 @@ impl NegotiatedInfo {
 
 /// Build the `russh` algorithm preference table: `russh` defaults with SHA-1 `ssh-rsa`
 /// signatures removed and strict-KEX kept enabled.
+///
+/// AES comes first. With a server that has no strict key exchange, somebody on the line can remove
+/// its first messages unnoticed if the cipher is ChaCha20-Poly1305 (Terrapin, CVE-2023-48795), and
+/// what a server has is only known once our list is sent.
 #[must_use]
 pub fn build_preferred_algorithms() -> Preferred {
     let mut pref = Preferred::default();
@@ -248,6 +252,9 @@ pub fn build_preferred_algorithms() -> Preferred {
         .cloned()
         .collect();
     pref.key = Cow::Owned(filtered_keys);
+    pref.cipher
+        .to_mut()
+        .sort_by_key(|c| *c == russh::cipher::CHACHA20_POLY1305);
     pref
 }
 
