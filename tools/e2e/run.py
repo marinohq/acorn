@@ -231,7 +231,7 @@ class App:
                 return True
             except urllib.error.HTTPError as e:
                 why[0] = e.read().decode(errors="replace")[:300]
-                if "not interactable" in why[0]:
+                if "not interactable" in why[0] or "intercepted" in why[0]:
                     # Messages make the page shorter, and half a button can end up below its
                     # edge. The driver calls that visible; a person would scroll.
                     self.js("arguments[0].scrollIntoView({block: 'center'})", {ELEM: found})
