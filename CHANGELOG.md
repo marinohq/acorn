@@ -133,6 +133,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- Sync notices a folder that was put back to an older state also when the file with a computer's counter was taken away, or when a third computer wrote something in between.
 - File names and titles that a server chose can't hide their real ending by turning the text around.
 - What a file server gives as its reason for an error can no longer send commands to the terminal that `acorn-tui` runs in.
 - A server that stops answering, or floods Acorn, in the middle of connecting is really left: the connection stayed open in the background. Signing in and opening a channel have time limits now.

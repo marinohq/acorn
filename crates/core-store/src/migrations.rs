@@ -2,7 +2,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use crate::StoreError;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 3;
+pub const CURRENT_SCHEMA_VERSION: u32 = 4;
 
 const MIGRATION_V1: &str = r"
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -81,6 +81,11 @@ CREATE TABLE sync_devices (
 );
 ";
 
+/// Whether a device's file is known not to be in the folder, so that only a new loss is told.
+const MIGRATION_V4: &str = "
+ALTER TABLE sync_devices ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
+";
+
 pub fn migrate(conn: &Connection) -> Result<(), StoreError> {
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
@@ -108,7 +113,12 @@ pub fn migrate(conn: &Connection) -> Result<(), StoreError> {
     if current > CURRENT_SCHEMA_VERSION {
         return Err(StoreError::NewerDatabase(current));
     }
-    for (version, sql) in [(1, MIGRATION_V1), (2, MIGRATION_V2), (3, MIGRATION_V3)] {
+    for (version, sql) in [
+        (1, MIGRATION_V1),
+        (2, MIGRATION_V2),
+        (3, MIGRATION_V3),
+        (4, MIGRATION_V4),
+    ] {
         if current < version {
             tx.execute_batch(sql)?;
             tx.execute(

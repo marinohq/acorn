@@ -19,6 +19,7 @@
 //! Reading and writing the folder can take long, so [`read_folder`] and [`Outgoing::write`] need
 //! neither the vault nor the database.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
@@ -474,6 +475,25 @@ struct Checked {
     ignored_files: usize,
 }
 
+impl Checked {
+    /// Nobody has synced this vault here yet.
+    fn is_empty(&self) -> bool {
+        let Bad {
+            items,
+            devices,
+            unread_items,
+            unread_devices,
+        } = &self.bad;
+        self.vault.is_none()
+            && self.devices.is_empty()
+            && self.items.is_empty()
+            && items.is_empty()
+            && devices.is_empty()
+            && unread_items.is_empty()
+            && unread_devices.is_empty()
+    }
+}
+
 impl FolderContents {
     fn check(self, vault_id: VaultId, signer: &Signer<'_>) -> Result<Checked, SyncError> {
         // A bad one is left out and written again, so that it can't lock anybody out.
@@ -527,6 +547,7 @@ pub struct Outgoing {
     files: Vec<(PathBuf, Vec<u8>)>,
     own_device: Tag,
     devices: BTreeMap<Tag, u64>,
+    gone: BTreeSet<Tag>,
     report: SyncReport,
 }
 
@@ -602,7 +623,8 @@ impl Outgoing {
         written: Result<(), SyncError>,
     ) -> (SyncReport, Result<(), SyncError>) {
         let done = written.and_then(|()| {
-            Ok(store.save_sync_devices(self.vault_id, self.own_device, &self.devices)?)
+            let (own, devices, gone) = (self.own_device, &self.devices, &self.gone);
+            Ok(store.save_sync_devices(self.vault_id, own, devices, gone)?)
         });
         self.report.not_written = done.as_ref().err().map(ToString::to_string);
         (self.report, done)
@@ -669,14 +691,26 @@ fn merge(
     accept: Accept,
 ) -> Result<(SyncChanges, Outgoing), SyncError> {
     let vault_id = vault.vault_id();
-    // Each file has one writer, so its number never goes back unless the file does. If another
-    // device got further meanwhile, the folder is alive and only a file is behind.
+    // Each file has one writer, so its number never goes back unless the file does. Nobody takes
+    // a file away either, unless this is a new folder. If another device got further meanwhile,
+    // the folder is alive and only a file is behind.
     let seen = |id: &Tag| here.devices.get(id).copied();
-    let went_back = folder
+    let new_folder = folder.is_empty();
+    let went_back = here
         .devices
         .iter()
-        .filter_map(|(id, found)| Some((seen(id)?, *found)))
-        .find(|(seen, found)| found < seen);
+        .filter(|(id, _)| {
+            let Bad {
+                devices,
+                unread_devices,
+                ..
+            } = &folder.bad;
+            !devices.contains(*id) && !unread_devices.contains(*id)
+        })
+        .find_map(|(id, seen)| match folder.devices.get(id) {
+            Some(found) => (found < seen).then_some((*seen, *found)),
+            None => (!new_folder && !here.gone.contains(id)).then_some((*seen, 0)),
+        });
     let went_on = folder
         .devices
         .iter()
@@ -806,6 +840,26 @@ fn merge(
         abouts.insert(own_device, about);
     }
     merge.report.computers = computers(&devices, abouts, &own_device);
+    // What the next sync compares with. Going back takes the user's yes.
+    let mut gone = BTreeSet::new();
+    for (id, seen) in &here.devices {
+        if *id == own_device {
+            continue;
+        }
+        match devices.entry(*id) {
+            Entry::Occupied(mut found) if !accept.older => {
+                let most = (*found.get()).max(*seen);
+                found.insert(most);
+            }
+            Entry::Occupied(_) => {}
+            Entry::Vacant(missing) => {
+                missing.insert(*seen);
+                if new_folder || accept.older || here.gone.contains(id) {
+                    gone.insert(*id);
+                }
+            }
+        }
+    }
     for id in folder.bad.devices.iter().chain(&folder.bad.unread_devices) {
         let name = format!("devices/{}.json", to_hex(id));
         if *id == own_device {
@@ -825,6 +879,7 @@ fn merge(
             files,
             own_device,
             devices,
+            gone,
             report: merge.report,
         },
     ))

@@ -267,6 +267,112 @@ fn a_folder_that_went_back_is_refused_until_accepted_and_loses_nothing() {
     assert_eq!(Device::join(dir.path()).labels(), ["newer"]);
 }
 
+const YES: core_sync::Accept = core_sync::Accept {
+    older: true,
+    deletions: true,
+};
+
+fn went_back(d: &Device, folder: &Path) -> bool {
+    let r = sync_vault(&d.store, &d.vault, folder, core_sync::Accept::default());
+    matches!(r, Err(SyncError::RollbackDetected { .. }))
+}
+
+fn device_files(folder: &Path, d: &Device) -> Vec<PathBuf> {
+    let dir = folder.join(d.vault.vault_id().to_string()).join("devices");
+    let files = std::fs::read_dir(dir).unwrap();
+    files.map(|e| e.unwrap().path()).collect()
+}
+
+/// Whoever carries the files can't sign another number, but could take the file with it away.
+#[test]
+fn a_folder_that_went_back_cannot_hide_it_by_leaving_out_a_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = tempfile::tempdir().unwrap();
+    let a = Device::first(dir.path());
+    let id = a.add("web").id;
+    a.sync(dir.path());
+    let [number_of_a] = device_files(dir.path(), &a).try_into().unwrap();
+    let b = Device::join(dir.path());
+    let vault_dir = dir.path().join(a.vault.vault_id().to_string());
+    copy_dir(&vault_dir, old.path());
+    a.edit(id, "newer");
+    a.sync(dir.path());
+    b.sync(dir.path());
+
+    std::fs::remove_dir_all(&vault_dir).unwrap();
+    copy_dir(old.path(), &vault_dir);
+    std::fs::remove_file(&number_of_a).unwrap();
+    assert!(went_back(&b, dir.path()));
+
+    // Said yes to once, it doesn't ask again. The old number coming back does.
+    sync_vault(&b.store, &b.vault, dir.path(), YES).unwrap();
+    b.sync(dir.path());
+    assert_eq!(b.labels(), ["newer"]);
+    std::fs::copy(
+        old.path()
+            .join("devices")
+            .join(number_of_a.file_name().unwrap()),
+        &number_of_a,
+    )
+    .unwrap();
+    assert!(went_back(&b, dir.path()));
+}
+
+/// News from a third computer is no reason to forget how far the others were.
+#[test]
+fn an_old_number_is_still_old_after_news_from_somebody_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::first(dir.path());
+    let id = a.add("web").id;
+    a.sync(dir.path());
+    let [number_of_a] = device_files(dir.path(), &a).try_into().unwrap();
+    let old = std::fs::read(&number_of_a).unwrap();
+    let b = Device::join(dir.path());
+    a.edit(id, "newer");
+    a.sync(dir.path());
+    b.sync(dir.path());
+
+    let c = Device::join(dir.path());
+    c.add("from-c");
+    c.sync(dir.path());
+    std::fs::write(&number_of_a, old).unwrap();
+    // The folder is alive, so a single file may lag behind.
+    assert_eq!(b.labels(), ["newer"]);
+    b.sync(dir.path());
+    assert_eq!(b.labels(), ["from-c", "newer"]);
+    // But not for ever.
+    assert!(went_back(&b, dir.path()));
+    a.add("next");
+    a.sync(dir.path());
+    b.sync(dir.path());
+    assert!(has(&b, "next"));
+}
+
+#[test]
+fn moving_to_an_empty_folder_asks_nothing() {
+    let one = tempfile::tempdir().unwrap();
+    let two = tempfile::tempdir().unwrap();
+    let a = Device::first(one.path());
+    a.add("web");
+    a.sync(one.path());
+    let b = Device::join(one.path());
+    a.add("db");
+    a.sync(one.path());
+    b.sync(one.path());
+    for _ in 0..3 {
+        b.sync(two.path());
+    }
+    a.sync(two.path());
+    b.sync(two.path());
+    assert_eq!(a.labels(), b.labels());
+    // The numbers from before still count.
+    std::fs::remove_dir_all(two.path().join(a.vault.vault_id().to_string())).unwrap();
+    b.sync(two.path());
+    let b_dir = one.path().join(a.vault.vault_id().to_string());
+    copy_dir(&b_dir, &two.path().join(a.vault.vault_id().to_string()));
+    assert!(went_back(&b, two.path()));
+}
+
 #[test]
 fn only_someone_who_can_open_the_vault_can_write_to_it() {
     let dir = tempfile::tempdir().unwrap();
