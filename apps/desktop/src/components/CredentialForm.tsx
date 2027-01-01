@@ -191,11 +191,13 @@ export function CredentialForm({ onCreate, onCreated, onCancel, credential, onUp
           is stored.
         </p>
       )}
-      <p className="muted small">
-        {replacing
-          ? "Encrypted into your vault. It never comes back to this window."
-          : "What it signs in with stays as it is."}
-      </p>
+      {!(replacing && method === "agent") && (
+        <p className="muted small">
+          {replacing
+            ? "Encrypted into your vault. It never comes back to this window."
+            : "What it signs in with stays as it is."}
+        </p>
+      )}
       <div className="row-end">
         {onCancel && (
           <button type="button" className="btn" onClick={onCancel}>

@@ -134,15 +134,36 @@ const OPEN_AT_MOST = 30;
 /** In place of a tab, for questions that come up while a host switches to a key. */
 const TO_KEY = "to-key";
 /** Settings that people look for by name. */
-const SETTINGS: ReadonlyArray<[id: string, label: string, where: View, keywords: string]> = [
-  ["font", "Text size and fonts", "appearance", "zoom bigger letters terminal font settings"],
-  ["pictures", "Pictures in the terminal", "appearance", "images sixel iterm chafa yazi"],
-  ["backup", "Back up or restore the vault", "vault", "export save copy file"],
-  ["sync", "Sync with other computers", "vault", "folder server devices self-host"],
-  ["autolock", "When the vault locks", "vault", "auto lock timeout minutes idle screen"],
-  ["password", "Change the master password", "vault", "recovery key"],
-  ["new-key", "Create an SSH key", "keychain", "generate key ed25519 public"],
-  ["host-keys", "Trusted host keys", "keychain", "known hosts fingerprint"],
+const SETTINGS: ReadonlyArray<
+  [id: string, label: string, where: View, keywords: string, element: string]
+> = [
+  [
+    "font",
+    "Text size and fonts",
+    "appearance",
+    "zoom bigger letters terminal font settings",
+    "set-font",
+  ],
+  [
+    "pictures",
+    "Pictures in the terminal",
+    "appearance",
+    "images sixel iterm chafa yazi",
+    "set-pictures",
+  ],
+  ["backup", "Back up or restore the vault", "vault", "export save copy file", "backup-title"],
+  ["sync", "Sync with other computers", "vault", "folder server devices self-host", "sync-title"],
+  [
+    "autolock",
+    "When the vault locks",
+    "vault",
+    "auto lock timeout minutes idle screen",
+    "lock-title",
+  ],
+  ["password", "Change the master password", "vault", "recovery key", "password-title"],
+  ["agent", "SSH agent", "vault", "ssh-agent keys forward socket", "agent-title"],
+  ["new-key", "Create an SSH key", "keychain", "generate key ed25519 public", "cred-title"],
+  ["host-keys", "Trusted host keys", "keychain", "known hosts fingerprint", "kh-title"],
 ];
 /** Fetched one after the other once the app is at rest, so that each opens at once. */
 const PAGES = [
@@ -159,6 +180,7 @@ const PAGES = [
 
 import { ToKeyDialog } from "./components/ToKeyDialog";
 import { isProtected } from "./lib/environment";
+import { goToSetting } from "./lib/goToSetting";
 import { DEFAULT_STYLE, readableOn, UI_FONTS } from "./lib/look";
 import {
   arrange,
@@ -415,10 +437,18 @@ function AppShell({ client }: { client: BackendClient }) {
   const [sftpSessionId, setSftpSessionId] = useState<string | null>(null);
   const restyleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [namingWorkspace, setNamingWorkspace] = useState(false);
-  const [snippetRun, setSnippetRun] = useState<{ id: string; nonce: number } | null>(null);
+  const [snippetRun, setSnippetRun] = useState<{
+    id: string;
+    nonce: number;
+    showOnly?: boolean;
+  } | null>(null);
+  /** The snippet somebody is opening a terminal for. */
+  const waitingSnippet = useRef<string | null>(null);
   // It counts for this visit of the page. Kept, it would run again at the next one.
   useEffect(() => {
     if (view !== "snippets") setSnippetRun(null);
+    // These lead to a terminal. Whoever goes elsewhere has something else in mind.
+    if (!["terminal", "hosts", "server", "start"].includes(view)) waitingSnippet.current = null;
   }, [view]);
 
   const listenersRef = useRef<Map<string, Set<(ev: TerminalEvent) => void>>>(new Map());
@@ -623,12 +653,18 @@ function AppShell({ client }: { client: BackendClient }) {
   }, [settings.customCss]);
 
   // ---------- vault ----------
+  /** Nothing read yet, or why not. Without it, an unread vault would look like an empty one. */
+  const [unread, setUnread] = useState<{ error: string | null } | null>({ error: null });
   const refreshVaultData = useCallback(async () => {
     const [h, g, c] = await Promise.all([
       client.listHosts(),
       client.listGroups(),
       client.listCredentials(),
-    ]);
+    ]).catch((err) => {
+      setUnread((u) => u && { error: errorText(err) });
+      throw err;
+    });
+    setUnread(null);
     setSavedHosts(h);
     setGroups(g);
     setCredentials(c);
@@ -639,6 +675,11 @@ function AppShell({ client }: { client: BackendClient }) {
         .catch(() => {});
     }
   }, [client]);
+
+  const readAgain = useCallback(() => {
+    setUnread({ error: null });
+    refreshVaultData().catch(() => {});
+  }, [refreshVaultData]);
 
   useEffect(() => {
     let mounted = true;
@@ -665,6 +706,7 @@ function AppShell({ client }: { client: BackendClient }) {
     setFocusedId(null);
     setBroadcastTo(null);
     setZen(false);
+    setUnread({ error: null });
     setSavedHosts([]);
     setGroups([]);
     setCredentials([]);
@@ -748,6 +790,14 @@ function AppShell({ client }: { client: BackendClient }) {
       { action: { label: "Open again", run: () => void openHostsRef.current(open) } },
     );
   }, [unlocked, hosts, notify]);
+
+  async function filesOn(h: HostSummary) {
+    const open = tabs.find((t) => t.hostId === h.id && !t.disconnectedReason);
+    const sid = open?.sessionId ?? (await connectHost(h));
+    if (!sid) return;
+    setSftpSessionId(sid);
+    setView("sftp");
+  }
 
   const handleLock = useCallback(async () => {
     rememberOpenRef.current();
@@ -1092,6 +1142,10 @@ function AppShell({ client }: { client: BackendClient }) {
           },
           asSplit,
         );
+        if (waitingSnippet.current && !ended) {
+          setSnippetRun({ id: waitingSnippet.current, nonce: Date.now(), showOnly: true });
+          setView("snippets");
+        }
         if (ended?.lost && settingsRef.current.autoReconnect !== false)
           scheduleReconnectRef.current(tabId, 1);
         if (h && !ended) {
@@ -2036,11 +2090,17 @@ function AppShell({ client }: { client: BackendClient }) {
 
   // ---------- palette commands ----------
   const commands = useMemo<PaletteCommand[]>(() => {
-    const nav = (view: View, label: string, icon: React.ReactNode): PaletteCommand => ({
+    const nav = (
+      view: View,
+      label: string,
+      icon: React.ReactNode,
+      keywords?: string,
+    ): PaletteCommand => ({
       id: `nav-${view}`,
       group: "Navigate",
       label: `Go to ${label}`,
       icon,
+      keywords,
       run: () => setView(view),
     });
     const list: PaletteCommand[] = [
@@ -2254,19 +2314,28 @@ function AppShell({ client }: { client: BackendClient }) {
       nav("hosts", "Hosts", <Server size={16} />),
       nav("terminal", "Terminals", <SquareTerminal size={16} />),
       nav("sftp", "Files (SFTP)", <FolderTree size={16} />),
-      nav("tunnels", "Port forwarding", <ArrowLeftRight size={16} />),
+      nav("tunnels", "Port forwarding", <ArrowLeftRight size={16} />, "tunnel forward socks proxy"),
       nav("snippets", "Snippets", <Code size={16} />),
-      ...SETTINGS.map(([id, label, where, keywords]) => ({
+      ...SETTINGS.map(([id, label, where, keywords, element]) => ({
         id: `go-${id}`,
         group: "Navigate" as const,
         label,
         icon: <Settings2 size={16} />,
         keywords,
-        run: () => setView(where),
+        run: () => {
+          if (where === "appearance") setAppearanceTab("terminal");
+          setView(where);
+          goToSetting(element);
+        },
       })),
       nav("keychain", "Keychain", <KeyRound size={16} />),
       nav("vault", "Vault & sync", <Vault size={16} />),
-      nav("appearance", "Appearance", <Palette size={16} />),
+      nav(
+        "appearance",
+        "Appearance",
+        <Palette size={16} />,
+        "theme looks preferences settings options colours",
+      ),
       nav("extensions", "Extensions", <Puzzle size={16} />),
       {
         id: "about",
@@ -2735,6 +2804,7 @@ function AppShell({ client }: { client: BackendClient }) {
   const serverTree = (
     <ServerTree
       hosts={hosts}
+      unread={unread !== null}
       groups={groups}
       tabs={tabs}
       activity={activity}
@@ -3092,6 +3162,8 @@ function AppShell({ client }: { client: BackendClient }) {
                       {page === "hosts" && (
                         <HostsView
                           hosts={hosts}
+                          unread={unread}
+                          onReadAgain={readAgain}
                           groups={groups}
                           credentials={credentials}
                           details={prefs.hostDetails}
@@ -3156,12 +3228,7 @@ function AppShell({ client }: { client: BackendClient }) {
                           sessionId={sftpSid}
                           onSessionChange={setSftpSessionId}
                           hosts={recentFirst(hosts, prefs.recentHostIds)}
-                          onConnect={async (h) => {
-                            const sid = await connectHost(h);
-                            if (!sid) return;
-                            setSftpSessionId(sid);
-                            setView("sftp");
-                          }}
+                          onConnect={filesOn}
                           onGoHosts={() => setView("hosts")}
                           onAddHost={() => setEditingHost(null)}
                           notify={notify}
@@ -3187,7 +3254,10 @@ function AppShell({ client }: { client: BackendClient }) {
                               environment: t.environment,
                             }))}
                           onSend={sendSnippet}
-                          onOpenTerminal={() => setView("terminal")}
+                          onOpenTerminal={(id) => {
+                            waitingSnippet.current = id;
+                            setView("terminal");
+                          }}
                           onSnippetsChanged={setSnippets}
                           notify={notify}
                           runRequest={snippetRun}
@@ -3197,6 +3267,8 @@ function AppShell({ client }: { client: BackendClient }) {
                         <KeychainView
                           client={client}
                           credentials={credentials}
+                          unread={unread}
+                          onReadAgain={readAgain}
                           onCreateCredential={handleCreateCredential}
                           hosts={hosts}
                           onEditHost={setEditingHost}
@@ -3546,6 +3618,10 @@ function AppShell({ client }: { client: BackendClient }) {
             commands={withPast}
             onClose={() => setPaletteOpen(false)}
             onConnectHost={(h) => void connectHost(h)}
+            hostVerbs={[
+              { word: "edit", label: "Edit", run: setEditingHost },
+              { word: "files", label: "Files on", run: (h) => void filesOn(h) },
+            ]}
             onQuickConnect={(t) => void quickConnect(t)}
           />
 

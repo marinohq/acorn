@@ -1,7 +1,7 @@
 import { Copy, Laptop, Play, Plus, Square, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { search } from "../lib/search";
-import { type ParsedTunnel, parseTunnelSummary } from "../lib/tunnel";
+import { type ParsedTunnel, parseTunnelSummary, sshOption } from "../lib/tunnel";
 import { type TunnelOptions, useTunnels } from "../lib/useTunnels";
 import type { ActiveTunnel, HostSummary, TunnelInput, TunnelSummary } from "../types";
 import { Form } from "./Form";
@@ -17,6 +17,7 @@ import {
   Found,
   formatBytes,
   IconButton,
+  NotRead,
   PickRow,
   SEARCH_FROM,
   SearchField,
@@ -42,7 +43,7 @@ export function TunnelsView({
   onAddHost,
   notify,
 }: Props) {
-  const { tunnels, runOf, busyId, load, start, stop } = useTunnels({
+  const { tunnels, failed, runOf, busyId, load, start, stop } = useTunnels({
     client,
     hosts,
     sessionForHost,
@@ -96,6 +97,8 @@ export function TunnelsView({
         <div className="view-body">
           {!supported ? (
             <EmptyState title="Tunnels unavailable" body="This backend does not support tunnels." />
+          ) : failed !== null && tunnels.length === 0 ? (
+            <NotRead what="tunnels" error={failed} onRetry={() => void load()} />
           ) : tunnels.length === 0 ? (
             <EmptyState
               title="No tunnels yet"
@@ -232,7 +235,11 @@ function TunnelDetail({
           </button>
           <span className="spacer" />
           {onDelete && (
-            <IconButton label={`Delete ${tunnel.label}`} disabled={Boolean(run)} onClick={onDelete}>
+            <IconButton
+              label={run ? "Stop the tunnel to delete it" : `Delete ${tunnel.label}`}
+              disabled={Boolean(run)}
+              onClick={onDelete}
+            >
               <Trash2 size={15} />
             </IconButton>
           )}
@@ -260,7 +267,7 @@ function TunnelDetail({
           run && ["Connections", `${run.activeConnections} open, ${run.totalConnections} so far`],
           run && ["Sent", formatBytes(run.bytesTx)],
           run && ["Received", formatBytes(run.bytesRx)],
-          ["OpenSSH option", <code key="t">{tunnel.summary}</code>],
+          ["OpenSSH option", <code key="t">{sshOption(p)}</code>],
         ]}
       />
     </DetailPane>
@@ -458,9 +465,9 @@ function TunnelEditor({
           value={mode}
           onChange={setMode}
           options={[
-            { value: "local", label: "Local -L" },
-            { value: "remote", label: "Remote -R" },
-            { value: "dynamic", label: "SOCKS -D" },
+            { value: "local", label: "Server to here", title: "ssh -L" },
+            { value: "remote", label: "Here to server", title: "ssh -R" },
+            { value: "dynamic", label: "SOCKS proxy", title: "ssh -D" },
           ]}
         />
         <TunnelFlow parsed={preview} host={hosts.find((h) => h.id === hostId)} live={false} />
@@ -502,7 +509,7 @@ function TunnelEditor({
         />
         <div className="grid-3-1">
           <label className="field">
-            <span>{mode === "remote" ? "Listen on server address" : "Bind address"}</span>
+            <span>{mode === "remote" ? "Address on the server" : "Address here"}</span>
             <input
               value={bindHost}
               spellCheck={false}
@@ -510,7 +517,7 @@ function TunnelEditor({
             />
           </label>
           <label className="field">
-            <span>Bind port</span>
+            <span>{mode === "remote" ? "Port on the server" : "Port here"}</span>
             <input
               inputMode="numeric"
               value={bindPort}
@@ -529,8 +536,8 @@ function TunnelEditor({
             <label className="field">
               <span>
                 {mode === "remote"
-                  ? "Forward to (from this computer)"
-                  : "Target host (seen from server)"}
+                  ? "Goes to (seen from this computer)"
+                  : "Goes to (seen from the server)"}
               </span>
               <input
                 value={targetHost}
@@ -539,7 +546,7 @@ function TunnelEditor({
               />
             </label>
             <label className="field">
-              <span>Target port</span>
+              <span>Its port</span>
               <input
                 inputMode="numeric"
                 value={targetPort}

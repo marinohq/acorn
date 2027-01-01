@@ -1,4 +1,4 @@
-import { CornerDownLeft, Plug, Search } from "lucide-react";
+import { CornerDownLeft, Plug, Search, Server } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { isProtected } from "../lib/environment";
 import { address, rankHosts, whyFound } from "../lib/findHost";
@@ -29,6 +29,8 @@ interface Props {
   onClose: () => void;
   onConnectHost: (host: HostSummary) => void;
   onQuickConnect: (target: string) => void;
+  /** What else can be done with a server by name, such as "edit nas". */
+  hostVerbs?: ReadonlyArray<{ word: string; label: string; run: (host: HostSummary) => void }>;
 }
 
 const QUICK_CONNECT_RE = /^(?:ssh:\/\/)?(?:\S+@)?[a-zA-Z0-9._\-[\]:]+(?::\d{1,5})?$/;
@@ -55,6 +57,7 @@ function PaletteDialog({
   onClose,
   onConnectHost,
   onQuickConnect,
+  hostVerbs,
 }: Props) {
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -68,6 +71,20 @@ function PaletteDialog({
     const q = query.trim();
     const out: Item[] = [];
     if (looksLikeQuickConnect(q)) out.push({ kind: "quick", key: "quick", target: q });
+    const [first = "", ...rest] = q.split(/\s+/);
+    const verb = rest.length > 0 && hostVerbs?.find((v) => v.word === first.toLowerCase());
+    if (verb)
+      for (const { item: host } of rankHosts(hosts, rest.join(" ")).slice(0, 4)) {
+        const key = `${verb.word}-${host.id}`;
+        const cmd: PaletteCommand = {
+          id: key,
+          group: "Commands",
+          label: `${verb.label} ${host.label}`,
+          icon: <Server size={16} />,
+          run: () => verb.run(host),
+        };
+        out.push({ kind: "cmd", key, cmd });
+      }
     const recent = (id: string) => (recentHostIds.indexOf(id) + 1 || Number.POSITIVE_INFINITY) - 1;
     const hostHits = q
       ? rankHosts(hosts, q).slice(0, 8)
@@ -92,7 +109,7 @@ function PaletteDialog({
     const commandsFirst = q && (cmdHits[0]?.score ?? 0) > (hostHits[0]?.score ?? 0);
     out.push(...(commandsFirst ? [...cmdItems, ...hostItems] : [...hostItems, ...cmdItems]));
     return out;
-  }, [query, hosts, commands, recentHostIds]);
+  }, [query, hosts, commands, recentHostIds, hostVerbs]);
 
   const active = Math.min(cursor, Math.max(0, items.length - 1));
 

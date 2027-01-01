@@ -98,7 +98,7 @@ export function FirstHost({
           <Way
             icon={<Radar size={18} />}
             title="From Tailscale or NetBird"
-            note="From Tailscale or NetBird"
+            note="Pick from the devices in your private network"
             onClick={onFindDevices}
           />
         )}

@@ -30,16 +30,19 @@ export function SettingRow({
   label,
   note,
   wide,
+  id,
   children,
 }: {
   label: string;
+  /** For the command palette to find it. */
+  id?: string;
   note?: ReactNode;
   /** The control goes below, over the full width. */
   wide?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className={`set-row${wide ? " is-wide" : ""}`}>
+    <div id={id} className={`set-row${wide ? " is-wide" : ""}`}>
       <Text label={label} note={note} />
       <div className="set-control">{children}</div>
     </div>
@@ -58,14 +61,16 @@ export function SwitchRow({
   note,
   checked,
   onChange,
+  id,
 }: {
   label: string;
+  id?: string;
   note?: ReactNode;
   checked: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
-    <label className="set-row is-switch">
+    <label id={id} className="set-row is-switch">
       <Text label={label} note={note} />
       <span className="switch">
         <input

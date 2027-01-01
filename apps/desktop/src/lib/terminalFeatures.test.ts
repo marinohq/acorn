@@ -1,6 +1,8 @@
+import { ImageAddon } from "@xterm/addon-image";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { describe, expect, it } from "vitest";
+import { PICTURE_LIMITS } from "./pictures";
 import { ShellMarks } from "./shellMarks";
 import { TERMINAL_FEATURES, type TerminalFeature } from "./terminalFeatures";
 
@@ -51,12 +53,12 @@ const PROBES: Record<TerminalFeature, () => Promise<boolean>> = {
   },
   clipboard: async () => true, // our own handler; usability.test.tsx covers it
   kittyKeyboard: async () => (await terminal().ask("\x1b[?u")) !== "",
-  images: async () => {
+  pictures: async () => {
     const t = terminal();
-    const kitty = await t.ask("\x1b_Gi=1,a=q,s=1,v=1;AAAA\x1b\\");
-    const sixel = /[?;]4[;c]/.test(await t.ask("\x1b[c"));
-    return kitty !== "" || sixel;
+    t.term.loadAddon(new ImageAddon(PICTURE_LIMITS));
+    return /[?;]4[;c]/.test(await t.ask("\x1b[c"));
   },
+  kittyGraphics: async () => (await terminal().ask("\x1b_Gi=1,a=q,s=1,v=1;AAAA\x1b\\")) !== "",
   notifications: async () => (await terminal().ask("\x1b]99;i=1:p=?;\x1b\\")) !== "",
 };
 

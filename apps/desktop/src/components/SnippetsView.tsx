@@ -13,6 +13,7 @@ import {
   errorText,
   Found,
   IconButton,
+  NotRead,
   PickRow,
   SaveError,
   SearchField,
@@ -28,11 +29,12 @@ interface Props {
   sessions?: RunSession[];
   /** Says whether it went out: a dangerous one can be called off. */
   onSend: (text: string, title: string) => Promise<boolean>;
-  onOpenTerminal: () => void;
+  /** To run this snippet in it. */
+  onOpenTerminal: (snippetId: string) => void;
   onSnippetsChanged?: (s: SnippetSummary[]) => void;
   notify: Notify;
   /** Snippet the palette asked to run. */
-  runRequest?: { id: string; nonce: number } | null;
+  runRequest?: { id: string; nonce: number; showOnly?: boolean } | null;
 }
 
 const PLACEHOLDER_RE = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
@@ -53,6 +55,7 @@ export function SnippetsView({
 }: Props) {
   const [snippets, setSnippets] = useState<SnippetSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<SnippetSummary | null | undefined>(undefined);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -68,13 +71,14 @@ export function SnippetsView({
     try {
       const list = await client.listSnippets();
       setSnippets(list);
+      setFailed(null);
       onSnippetsChanged?.(list);
     } catch (err) {
-      notify(errorText(err), "error");
+      setFailed(errorText(err));
     } finally {
       setLoaded(true);
     }
-  }, [client, notify, onSnippetsChanged]);
+  }, [client, onSnippetsChanged]);
 
   useEffect(() => {
     void load();
@@ -114,7 +118,7 @@ export function SnippetsView({
     if (!s) return;
     setSelectedId(s.id);
     if (s.placeholders.length > 0) setFocusId(s.id);
-    else void run(s, {});
+    else if (!runRequest.showOnly) void run(s, {});
   }, [runRequest, loaded, snippets, run]);
 
   const filtered = search(snippets, query, (s) => [s.label, s.command, s.tags.join(" ")]);
@@ -162,6 +166,8 @@ export function SnippetsView({
               title="Snippets unavailable"
               body="This backend does not support snippets."
             />
+          ) : failed !== null && snippets.length === 0 ? (
+            <NotRead what="snippets" error={failed} onRetry={() => void load()} />
           ) : loaded && snippets.length === 0 ? (
             <EmptyState
               title="No snippets yet"
@@ -213,7 +219,7 @@ export function SnippetsView({
               ? (values) => void runMany(current, values)
               : undefined
           }
-          onOpenTerminal={onOpenTerminal}
+          onOpenTerminal={() => onOpenTerminal(current.id)}
           onEdit={canEdit ? () => setEditing(current) : undefined}
           onDelete={client.deleteSnippet ? () => setDeleting(current) : undefined}
         />

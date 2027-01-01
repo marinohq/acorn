@@ -57,6 +57,7 @@ import {
   EmptyState,
   Found,
   IconButton,
+  NotRead,
   Segmented,
   Spinner,
   ViewHeader,
@@ -65,6 +66,9 @@ import {
 
 interface Props {
   hosts: HostSummary[];
+  /** Set while the hosts haven't been read, with the reason if that failed. */
+  unread?: { error: string | null } | null;
+  onReadAgain?: () => void;
   groups: GroupSummary[];
   credentials?: CredentialSummary[];
   /** Whether the details pane is open, and how to change that. */
@@ -105,6 +109,8 @@ interface Props {
 }
 
 export function HostsView({
+  unread,
+  onReadAgain,
   hosts,
   groups,
   credentials = [],
@@ -307,7 +313,7 @@ export function HostsView({
             {!said && <EnvPill env={h.environment} query={q} />}
             {q && <Why texts={whyFound(h, q)} query={q} />}
           </span>
-          <span className="host-addr">
+          <span className="host-addr" title={address}>
             <Found text={address} query={q} />
           </span>
           <span className="host-route">
@@ -631,7 +637,9 @@ export function HostsView({
         )}
 
         <div className="view-body">
-          {hosts.length === 0 ? (
+          {hosts.length === 0 && unread ? (
+            <NotRead what="hosts" error={unread.error} onRetry={() => onReadAgain?.()} />
+          ) : hosts.length === 0 ? (
             <FirstHost
               onQuickConnect={onQuickConnect}
               onAdd={onAdd}

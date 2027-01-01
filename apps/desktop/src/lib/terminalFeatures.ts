@@ -16,7 +16,8 @@ export const TERMINAL_FEATURES = [
     supported: true,
   },
   { id: "kittyKeyboard", label: "Kitty keyboard protocol", supported: false },
-  { id: "images", label: "Images (Kitty graphics, sixel)", supported: false },
+  { id: "pictures", label: "Pictures (Sixel, iTerm), if you switch them on", supported: true },
+  { id: "kittyGraphics", label: "Kitty graphics", supported: false },
   { id: "notifications", label: "Desktop notifications (OSC 99)", supported: false },
 ] as const;
 
