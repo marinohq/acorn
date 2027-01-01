@@ -868,6 +868,7 @@ class Journeys:
         wait_for("automatic sync", lambda: newest() != before, 30)
         a.click(button("Sync now"))
         a.see("Sent 0, received 1.")
+        a.find("(//ul[@aria-labelledby='sync-computers']/li)[2]")
         b.quit()
         self.other = None
 

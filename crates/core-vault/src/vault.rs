@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto::{
-    INFO_KEK, INFO_RECOVERY_KEK, INFO_SYNC_MAC, SLOT_PASSWORD, SLOT_RECOVERY, WRAPPED_VK_LEN,
-    aead_decrypt, aead_encrypt, derive_pk, hex_24, hex_vec, hkdf_expand_32, item_aad, random_bytes,
-    wrap_aad,
+    INFO_KEK, INFO_RECOVERY_KEK, INFO_SYNC_DEVICE, INFO_SYNC_MAC, SLOT_PASSWORD, SLOT_RECOVERY,
+    WRAPPED_VK_LEN, aead_decrypt, aead_encrypt, derive_pk, device_aad, hex_24, hex_vec,
+    hkdf_expand_32, item_aad, random_bytes, wrap_aad,
 };
 use crate::{KdfParams, RecoveryKey, VAULT_FORMAT_VERSION, VaultError, VaultHeader, WrappedKey};
 
@@ -66,6 +66,39 @@ impl UnlockedVault {
     /// Returns [`VaultError::KdfFailed`] if key derivation fails.
     pub fn sync_mac_key(&self) -> Result<Zeroizing<[u8; 32]>, VaultError> {
         hkdf_expand_32(self.vk_bytes(), INFO_SYNC_MAC)
+    }
+
+    /// Encrypt what the computer `device` says about itself in a sync folder.
+    ///
+    /// # Errors
+    /// Returns [`VaultError::KdfFailed`], [`VaultError::RandomnessFailed`] or
+    /// [`VaultError::EncryptionFailed`].
+    pub fn seal_device(
+        &self,
+        device: &[u8; 16],
+        sequence: u64,
+        plaintext: &[u8],
+    ) -> Result<SealedItem, VaultError> {
+        let key = hkdf_expand_32(self.vk_bytes(), INFO_SYNC_DEVICE)?;
+        let nonce = random_bytes::<24>()?;
+        let aad = device_aad(self.vault_id, device, sequence);
+        let ciphertext = aead_encrypt(&key, &nonce, &aad, plaintext)?;
+        Ok(SealedItem { nonce, ciphertext })
+    }
+
+    /// The opposite of [`UnlockedVault::seal_device`].
+    ///
+    /// # Errors
+    /// Returns [`VaultError::DecryptionFailed`] if it is from another vault, computer or time.
+    pub fn open_device(
+        &self,
+        device: &[u8; 16],
+        sequence: u64,
+        sealed: &SealedItem,
+    ) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+        let key = hkdf_expand_32(self.vk_bytes(), INFO_SYNC_DEVICE)?;
+        let aad = device_aad(self.vault_id, device, sequence);
+        aead_decrypt(&key, &sealed.nonce, &aad, &sealed.ciphertext)
     }
 
     /// Encrypt and authenticate an [`ItemPayload`] under its [`ItemMeta`] AAD.

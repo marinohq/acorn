@@ -38,6 +38,48 @@ pub(crate) struct SyncResultDto {
     recovery_changed: bool,
 }
 
+/// A computer that syncs this vault.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncComputerDto {
+    name: Option<String>,
+    /// Milliseconds since 1970, by its own clock.
+    wrote_at: Option<i64>,
+    is_this: bool,
+}
+
+/// Those of the last sync, until the vault is locked. Their names aren't written to this disk.
+#[derive(Default)]
+pub(crate) struct Computers(Mutex<Vec<SyncComputerDto>>);
+
+impl Computers {
+    pub(crate) fn keep(&self, report: &SyncReport) {
+        if let Ok(mut all) = self.0.lock() {
+            *all = report
+                .computers
+                .iter()
+                .map(|c| SyncComputerDto {
+                    name: c.name.clone(),
+                    wrote_at: c.wrote_at.map(|t| t.0),
+                    is_this: c.is_this,
+                })
+                .collect();
+        }
+    }
+
+    pub(crate) fn clear(&self) {
+        if let Ok(mut all) = self.0.lock() {
+            all.clear();
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) fn sync_computers(state: State<'_, AppState>) -> Vec<SyncComputerDto> {
+    let all = state.computers.0.lock();
+    all.map(|c| c.clone()).unwrap_or_default()
+}
+
 impl SyncResultDto {
     /// The folder went back in time.
     fn older() -> Self {
@@ -168,7 +210,10 @@ pub(crate) fn sync_folder_now(
         deletions: accept_deletions,
     };
     match sync(&state, &folder, accept, Outgoing::write) {
-        Ok(report) => Ok(SyncResultDto::from_report(report)),
+        Ok(report) => {
+            state.computers.keep(&report);
+            Ok(SyncResultDto::from_report(report))
+        }
         Err(e) => SyncResultDto::question(e).map_err(|e| e.to_string()),
     }
 }

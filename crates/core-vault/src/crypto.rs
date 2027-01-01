@@ -19,6 +19,8 @@ pub(crate) const INFO_KEK: &[u8] = b"vault/kek/v1";
 pub(crate) const INFO_RECOVERY_KEK: &[u8] = b"vault/recovery-kek/v1";
 pub(crate) const INFO_KEYCHAIN_KEK: &[u8] = b"vault/keychain-kek/v1";
 pub(crate) const INFO_SYNC_MAC: &[u8] = b"vault/sync-mac/v1";
+/// Key for what a computer says about itself in a sync folder.
+pub(crate) const INFO_SYNC_DEVICE: &[u8] = b"vault/sync-device/v1";
 
 pub(crate) const WRAP_AAD_PREFIX: &[u8] = b"vault/wrap/v1";
 pub(crate) const ITEM_AAD_PREFIX: &[u8] = b"vault/item/v1";
@@ -75,6 +77,17 @@ pub(crate) fn item_aad(meta: &ItemMeta) -> [u8; 57] {
     aad[45..47].copy_from_slice(&meta.kind.as_u16().to_be_bytes());
     aad[47..49].copy_from_slice(&meta.schema_version.to_be_bytes());
     aad[49..57].copy_from_slice(&meta.revision.to_be_bytes());
+    aad
+}
+
+/// Binds what a computer says about itself to the vault, the computer and its number, so that an
+/// older or another computer's can't be put in its place.
+pub(crate) fn device_aad(vault_id: VaultId, device: &[u8; 16], sequence: u64) -> [u8; 60] {
+    let mut aad = [0u8; 60];
+    aad[..20].copy_from_slice(INFO_SYNC_DEVICE);
+    aad[20..36].copy_from_slice(vault_id.as_bytes());
+    aad[36..52].copy_from_slice(device);
+    aad[52..60].copy_from_slice(&sequence.to_be_bytes());
     aad
 }
 

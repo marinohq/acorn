@@ -20,6 +20,7 @@ import type {
   RemoteEntry,
   SnippetInput,
   SnippetSummary,
+  SyncComputer,
   SyncResult,
   SystemFont,
   TerminalEvent,
@@ -1315,6 +1316,14 @@ export class DemoBackendClient implements BackendClient {
   }
   syncServerNow(): Promise<SyncResult> {
     return this.syncFolderNow();
+  }
+  async syncComputers(): Promise<SyncComputer[]> {
+    const ago = (hours: number) => Date.now() - hours * 3_600_000;
+    return [
+      { name: "laptop", wroteAt: ago(0), isThis: true },
+      { name: "office-pc", wroteAt: ago(2), isThis: false },
+      { name: "old-laptop", wroteAt: ago(24 * 120), isThis: false },
+    ];
   }
   async syncFolderNow(): Promise<SyncResult> {
     return {

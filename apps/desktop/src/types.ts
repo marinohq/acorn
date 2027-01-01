@@ -642,6 +642,14 @@ export interface SyncResult {
   notWritten: string | null;
 }
 
+/** A computer that syncs this vault. */
+export interface SyncComputer {
+  name: string | null;
+  /** By its own clock. */
+  wroteAt: number | null;
+  isThis: boolean;
+}
+
 /** What bringing back a backup did. */
 export interface Restore {
   restored: number;
