@@ -74,7 +74,7 @@ Commas, semicolons and tabs work as separators. Acorn also understands other com
 - **Passwords and keys in these files are not imported.** Acorn says how many it left out. Add them in the Keychain, or let Acorn save a password when you first sign in.
 - **Delete the export file** when you are done, because it may hold passwords that anyone can read.
 
-Acorn looks for such files in Downloads, Desktop, Documents and your home folder. You can also enter a path. A file can be up to 8 MB.
+Acorn looks for such files in Downloads, Desktop, Documents and your home folder. For any other place, use **Choose…** or type the path. A file can be up to 8 MB.
 
 ## A message somebody sent you
 

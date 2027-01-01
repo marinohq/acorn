@@ -6,9 +6,9 @@ Acorn can keep several computers in step through a folder that something else al
 
 If you have a server you reach over SSH, you don't need another program: see [Self-hosting your sync](self-hosting.md). The rest of this page is true for both.
 
-**On the first computer:** open **Vault & sync**, choose **A folder**, enter it and choose **Sync now**.
+**On the first computer:** open **Vault & sync**, choose **A folder**, pick it with **Choose…** or type its path, and choose **Sync now**.
 
-**On another computer:** start Acorn, choose **I already use Acorn on another computer**, then **A folder**, and enter the same folder and your master password. In the terminal: `acorn-tui join /path/to/folder`.
+**On another computer:** start Acorn, choose **I already use Acorn on another computer**, then **A folder**, pick the same folder and enter your master password. In the terminal: `acorn-tui join /path/to/folder`.
 
 After that, choose **Sync now** on either side, or turn on **Sync by itself** on each computer. Acorn then syncs at unlock, a few seconds after a change, and every minute while it is open and unlocked.
 

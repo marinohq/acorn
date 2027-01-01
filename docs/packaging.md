@@ -14,7 +14,7 @@ The product is **Acorn**: that is what the logo, the window and the commands (`a
 |---|---|---|
 | Windows | `Acorn.SSH_<version>_x64-setup.exe` | One NSIS installer (binary: `acorn.exe`). It installs per user into `%LOCALAPPDATA%`, so there's no admin prompt, and adds Start-menu and uninstall entries. If WebView2 is missing (rare on Windows 10/11) it downloads it during setup. `acorn-tui.exe` is installed next to it, not as a separate download. |
 | macOS | `Acorn SSH.app`, `Acorn.SSH_<version>_universal.dmg` | With `--target universal-apple-darwin`, one app (binary: `acorn`) runs natively on Apple silicon and Intel. Needs macOS 10.15 or later. `acorn-tui` is inside the app (`Acorn SSH.app/Contents/MacOS/acorn-tui`), not a separate download. |
-| Linux | `.AppImage`, `.deb`, `.rpm`, optional `acorn-tui-<version>-<x86_64 or aarch64>-unknown-linux-gnu.tar.gz` | Each for Intel/AMD and for 64-bit ARM, such as a Raspberry Pi 4 or 5 with a 64-bit system. Desktop packages (binaries: `acorn` and `acorn-tui`, both in `/usr/bin` with the .deb and .rpm) need WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 37+). An optional standalone `acorn-tui` tarball is published for Linux only. |
+| Linux | `.AppImage`, `.deb`, `.rpm`, optional `acorn-tui-<version>-<x86_64 or aarch64>-unknown-linux-gnu.tar.gz` | Each for Intel/AMD and for 64-bit ARM, such as a Raspberry Pi 4 or 5 with a 64-bit system. Desktop packages (binaries: `acorn` and `acorn-tui`, both in `/usr/bin` with the .deb and .rpm) need WebKitGTK 4.1 and glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 37+; `ldd --version` shows yours). An optional standalone `acorn-tui` tarball is published for Linux only. |
 
 The logo, the app icon and the mascot are in [`docs/assets/brand`](assets/brand), each as SVG and PNG, all drawn from [`brand-sheet.jpg`](assets/brand/brand-sheet.jpg). They are traced, so they stay sharp at any size and have no background.
 
@@ -43,6 +43,8 @@ Set `ACORN_VAULT_DB` to use a different file, for example from a portable USB dr
 
 - **Push a tag** such as `v0.1.0`. It has to be the version in `Cargo.toml`, `apps/desktop/src-tauri/Cargo.toml` and `apps/desktop/package.json`; `tools/version.sh` checks that: the installers, optional Linux `acorn-tui` tarball, `SHA256SUMS.txt`, CycloneDX SBOMs (`sbom-rust-desktop.cdx.json`, `sbom-rust-tui.cdx.json`, `sbom-frontend-licenses.json`), and SLSA build provenance attestations are attached to a **draft** GitHub release. Nothing is public until a maintainer opens the draft and clicks **Publish**.
 - **Run it manually** (Actions → release → Run workflow): the installers, checksums, and SBOMs are uploaded as run artifacts for 14 days. No release is created.
+
+Linux packages run on the system they were built on and on newer ones, not on older ones. The workflows therefore build them in an Ubuntu 22.04 container, and `tools/linux-needs.sh` fails if one needs more. A package you build yourself needs at least your own system.
 
 Installers can't be cross-compiled reliably (WebView2, codesign and AppImage tooling are OS-specific). Use the workflow, or build on each OS.
 

@@ -63,6 +63,8 @@ Keep work and home apart, each with its own password. Work can stay locked while
 
 Each has a label, and a username if you want one. A credential can be used by many hosts, and its details list them under **Used by**.
 
+**Security keys** such as a YubiKey (`sk-ssh-ed25519` and `sk-ecdsa`) don't work as a credential yet. Whether they work through the SSH agent of your computer hasn't been tried. Until then, use `ssh` for such a server.
+
 ### Make a new key
 
 1. Choose **Create SSH key** and give it a name. Acorn makes an Ed25519 key in your vault.
@@ -120,9 +122,9 @@ If your organisation signs SSH keys, add the private key and paste the text of i
 
 A backup is one file, encrypted in the [age](https://age-encryption.org) format with a passphrase you choose. Syncing doesn't replace it, because a deletion reaches every computer.
 
-**Make one:** open **Vault & sync → Encrypted backup → Export**, choose where to keep it, the passphrase twice, and your master password.
+**Make one:** open **Vault & sync → Encrypted backup → Export**, enter where to keep it or pick the place with **Choose…**, then the passphrase twice and your master password.
 
-**Get it back:** choose **Restore**, the file and the passphrase. Items that are newer in your vault stay. If both sides differ, the older version is put next to the newer one as "… (from backup)".
+**Get it back:** choose **Restore**, pick the file with **Choose…**, and enter the passphrase. Items that are newer in your vault stay. If both sides differ, the older version is put next to the newer one as "… (from backup)".
 
 - The passphrase needs at least 8 characters. Without it nobody can open the backup, so don't keep it only in this vault.
 - The master password is asked because a backup holds every key and password. If you forgot it, set a new one with the recovery key first.

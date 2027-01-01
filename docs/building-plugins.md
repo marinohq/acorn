@@ -8,6 +8,22 @@ An extension shows something about the server you're connected to, next to the t
 2. Connect to a server and choose **Server tools** (the wrench) above the terminal. You can also find each list in the command palette.
 3. Select an item to see what you can do with it.
 
+These come with Acorn:
+
+| Extension | What it shows and does |
+|---|---|
+| Docker | Containers: open a shell, read logs, restart |
+| Kubernetes | Pods: open a shell, follow logs |
+| PM2 | The Node.js apps PM2 keeps running: follow logs, restart |
+| Proxmox | Containers and VMs of a node: start, stop, enter |
+| Services | Failed systemd services: read logs, restart |
+| Timers | What systemd runs on a schedule, and how the last run went |
+| Sign-ins | Who is signed in now, and who was before |
+| Listening ports | Which programs accept connections, and on which address |
+| Server check | What uses the disk, the memory and the processor |
+| tmux | Sessions to pick up where you left them |
+| Debian updates | Packages with updates waiting, and installs them |
+
 Interactive commands, such as a shell or a log, are put on the terminal's prompt. Press Enter to run them. Commands that change something ask first and show the exact command. On a production host, Acorn asks before every command you choose.
 
 Commands run on the server as the user you signed in with. Only add extensions whose commands you understand.
