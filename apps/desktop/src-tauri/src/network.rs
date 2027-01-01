@@ -250,7 +250,10 @@ fn look_around() -> NetworkDevicesDto {
 }
 
 fn mark_known<'a>(devices: &mut [NetworkDevice], hosts: impl Iterator<Item = &'a Host>) {
-    let names: Vec<String> = hosts.map(|h| h.hostname.as_str().to_lowercase()).collect();
+    let names: Vec<String> = hosts
+        .flat_map(Host::addresses)
+        .map(|a| a.as_str().to_lowercase())
+        .collect();
     for d in devices {
         d.known = std::iter::once(&d.address)
             .chain(&d.also)

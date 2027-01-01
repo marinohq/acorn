@@ -751,7 +751,10 @@ fn link_open(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn vault_status(state: State<'_, AppState>) -> Result<VaultStatusDto, String> {
+async fn vault_status(
+    state: State<'_, AppState>,
+    chosen: State<'_, vaults::Chosen>,
+) -> Result<VaultStatusDto, String> {
     let with_screen = state.lock_policy()?.with_screen;
     let due = state
         .active
@@ -768,7 +771,13 @@ async fn vault_status(state: State<'_, AppState>) -> Result<VaultStatusDto, Stri
     if due {
         lock_now(&state).await?;
     }
-    current_status(&state)
+    let status = current_status(&state)?;
+    // The old vault of `acorn-tui` belongs to the usual vault, not into "Work".
+    let old_vault = status.old_vault.filter(|_| chosen.usual());
+    Ok(VaultStatusDto {
+        old_vault,
+        ..status
+    })
 }
 
 #[tauri::command(async)]
@@ -1652,9 +1661,9 @@ pub(crate) fn way_to(
     };
     let vault_kh: Vec<KnownHost> = active.index.known_hosts().map(|(_, k)| k.clone()).collect();
     // Only of the hosts on this way: two networks may both have a 192.168.1.10.
-    let on_the_way: Vec<Host> = visited
+    let on_the_way: Vec<(ItemId, Host)> = visited
         .iter()
-        .filter_map(|id| active.index.complete_host(*id))
+        .filter_map(|id| Some((*id, active.index.complete_host(*id)?)))
         .collect();
     let trust =
         TrustSnapshot::new(vault_kh, load_user_known_hosts()).with_addresses_of(&on_the_way);
@@ -1919,7 +1928,7 @@ fn open_window(
         window = window.data_directory(folder);
     }
     #[cfg(target_os = "macos")]
-    if let Some(number) = chosen.page_number() {
+    if let Some(number) = chosen.number() {
         window = window.profile_identifier(number);
     }
     window
@@ -1932,7 +1941,9 @@ fn open_window(
 pub fn run() {
     #[cfg(target_os = "linux")]
     graphics::choose_drawing();
-    guard::no_memory_in_core_dumps();
+    if let Err(e) = core_platform::no_memory_in_core_dumps() {
+        tracing::warn!(error = %e, "core dumps stay as they are");
+    }
     let chosen = match vaults::Chosen::from_args(std::env::args_os()) {
         Ok(chosen) => chosen,
         // Not the usual vault instead: the user asked for another one.
@@ -1941,11 +1952,23 @@ pub fn run() {
             std::process::exit(2);
         }
     };
-    let state = AppState::new(default_db_path(&chosen));
+    let _ = core_platform::protect_data_dir()
+        .inspect_err(|e| tracing::warn!(error = %e, "other users may see Acorn's folder"));
+    let database = default_db_path(&chosen);
+    // Kept until Acorn ends. Without it, only the list of vaults says less.
+    let _open = core_platform::mark_open(&database)
+        .inspect_err(|e| tracing::warn!(error = %e, "can't mark the vault as open"));
+    let state = AppState::new(database);
     let app = tauri::Builder::default()
         .manage(state)
         .manage(chosen)
         .setup(|app| {
+            // The page storage of the usual vault, with names and addresses of servers.
+            if let Ok(folder) = app.path().app_local_data_dir() {
+                let _ = core_platform::make_private_dir(&folder).inspect_err(
+                    |e| tracing::warn!(error = %e, "other users may see the page storage"),
+                );
+            }
             let window = open_window(app.handle(), &app.state::<vaults::Chosen>())?;
             #[cfg(target_os = "linux")]
             block_pinch_zoom(&window);
@@ -1989,6 +2012,7 @@ pub fn run() {
             clipboard_text,
             message::message_read,
             message::message_take,
+            message::message_copied,
             message::message_forget,
             clipboard_picture,
             known_hosts_list,

@@ -23,6 +23,7 @@ export function rankHosts(hosts: readonly HostSummary[], query: string): Ranked<
   return rank(hosts, query, (h) => [
     h.label,
     address(h),
+    (h.otherAddresses ?? []).join(" "),
     h.tags.join(" "),
     envName(h.environment),
     inferHostVisual(h).primary.name,
@@ -34,7 +35,7 @@ export const whyFound = (h: HostSummary, query: string) =>
   because(
     query,
     [h.label, address(h), envName(h.environment)],
-    [...h.tags, inferHostVisual(h).primary.name],
+    [...(h.otherAddresses ?? []), ...h.tags, inferHostVisual(h).primary.name],
   );
 
 export const findHosts = (hosts: readonly HostSummary[], query: string) =>

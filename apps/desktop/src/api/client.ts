@@ -101,6 +101,8 @@ export interface BackendClient {
   /** Servers in the copied text. `null`: here only the page can read the clipboard. */
   messageRead?(text?: string): Promise<FoundServer[] | null>;
   messageTake?(chosen: TakenServer[], clearClipboard: boolean): Promise<number>;
+  /** Whether this is still the message, for where only the page can clear the clipboard. */
+  messageCopied?(text: string): Promise<boolean>;
   messageForget?(): Promise<void>;
   vaultsList?(): Promise<VaultChoice>;
   /** Open another vault in its own window. `null`: the usual one. */
@@ -406,6 +408,10 @@ class TauriBackendClient implements BackendClient {
 
   vaultWindow(name: string | null): Promise<void> {
     return invoke("vault_window", { name });
+  }
+
+  messageCopied(text: string): Promise<boolean> {
+    return invoke("message_copied", { text });
   }
 
   messageForget(): Promise<void> {

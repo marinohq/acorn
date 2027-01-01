@@ -121,7 +121,8 @@ impl TuiApp {
         self.hosts
             .iter()
             .filter(|(_, h)| {
-                let mut fields = vec![h.label.as_str(), h.hostname.as_str()];
+                let mut fields = vec![h.label.as_str()];
+                fields.extend(h.addresses().map(|a| a.as_str()));
                 fields.extend(h.username.as_ref().map(|u| u.as_str()));
                 fields.extend(h.environment.name());
                 fields.extend(h.tags.iter().map(|t| t.as_str()));

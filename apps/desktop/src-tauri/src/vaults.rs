@@ -17,11 +17,18 @@ pub(crate) struct Chosen {
 impl Chosen {
     /// From the command line: `--vault <name>`.
     pub(crate) fn from_args(args: impl Iterator<Item = OsString>) -> Result<Self, String> {
-        let mut args = args.skip_while(|a| a != "--vault");
-        if args.next().is_none() {
+        const OPTION: &str = "--vault";
+        let joined = |a: &OsString| {
+            let value = a.to_string_lossy();
+            Some(OsString::from(
+                value.strip_prefix(OPTION)?.strip_prefix('=')?,
+            ))
+        };
+        let mut args = args.skip_while(|a| a != OPTION && joined(a).is_none());
+        let Some(option) = args.next() else {
             return Ok(Self::default());
-        }
-        let name = args.next().unwrap_or_default();
+        };
+        let name = joined(&option).or_else(|| args.next()).unwrap_or_default();
         let name = name
             .to_str()
             .ok_or("The name of the vault can't be read.")?;
@@ -33,6 +40,10 @@ impl Chosen {
 
     fn name(&self) -> Option<String> {
         Some(self.folder.as_ref()?.file_name()?.to_string_lossy().into())
+    }
+
+    pub(crate) fn usual(&self) -> bool {
+        self.folder.is_none()
     }
 
     pub(crate) fn database(&self) -> Option<PathBuf> {
@@ -48,9 +59,23 @@ impl Chosen {
         self.folder.as_ref().map(|f| f.join("page"))
     }
 
-    /// The same for macOS, which wants a number (and has it since macOS 14).
-    #[cfg(target_os = "macos")]
-    pub(crate) fn page_number(&self) -> Option<[u8; 16]> {
+    /// A name for the socket of the SSH agent. Short, since a path to a socket can't be long.
+    #[cfg(unix)]
+    pub(crate) fn agent_socket(&self) -> String {
+        self.number().map_or_else(
+            || "ssh-agent.sock".to_owned(),
+            |n| {
+                format!(
+                    "ssh-agent-{:02x}{:02x}{:02x}{:02x}.sock",
+                    n[0], n[1], n[2], n[3]
+                )
+            },
+        )
+    }
+
+    /// Stands for the vault where a name doesn't fit, such as the page storage of macOS.
+    #[cfg(unix)]
+    pub(crate) fn number(&self) -> Option<[u8; 16]> {
         use std::hash::{Hash as _, Hasher as _};
 
         let name = self.name()?.to_lowercase();
@@ -74,16 +99,34 @@ pub(crate) struct VaultChoiceDto {
     /// `null` is the usual vault.
     current: Option<String>,
     names: Vec<String>,
+    /// The ones that an Acorn has open now.
+    open: Vec<Option<String>>,
+}
+
+/// The database of a vault with this name, or of the usual one.
+fn database_of(name: Option<&str>) -> Option<PathBuf> {
+    let Some(name) = name else {
+        return core_platform::vault_path();
+    };
+    let folder = core_platform::vault_folder(&core_platform::vaults_dir()?, name).ok()?;
+    Some(core_platform::vault_in(&folder))
+}
+
+fn is_open(name: Option<&str>) -> bool {
+    database_of(name).is_some_and(|d| core_platform::is_open(&d))
 }
 
 /// The vaults on this computer. Their names are the names of folders, and no secret.
 #[tauri::command(async)]
 pub(crate) fn vaults_list(chosen: State<'_, Chosen>) -> VaultChoiceDto {
+    let names = core_platform::vaults_dir()
+        .map(|d| core_platform::named_vaults(&d))
+        .unwrap_or_default();
+    let all = std::iter::once(None).chain(names.iter().cloned().map(Some));
     VaultChoiceDto {
         current: chosen.name(),
-        names: core_platform::vaults_dir()
-            .map(|d| core_platform::named_vaults(&d))
-            .unwrap_or_default(),
+        open: all.filter(|n| is_open(n.as_deref())).collect(),
+        names,
     }
 }
 
@@ -91,6 +134,10 @@ pub(crate) fn vaults_list(chosen: State<'_, Chosen>) -> VaultChoiceDto {
 #[tauri::command(async)]
 pub(crate) fn vault_window(name: Option<String>) -> Result<(), String> {
     let name = name.map(|n| core_platform::vault_name(&n)).transpose()?;
+    // Two windows with one vault would overwrite each other's settings.
+    if is_open(name.as_deref()) {
+        return Err("This vault is open already, in another window.".to_owned());
+    }
     core_platform::start_with_vault(name.as_deref()).map_err(|e| e.to_string())
 }
 
@@ -115,7 +162,22 @@ mod tests {
         assert!(work.page_storage().unwrap().starts_with(&folder));
         assert_eq!(work.title().unwrap(), "Acorn: work");
 
+        let joined = chosen(&["acorn", "--vault=work"]).unwrap();
+        assert_eq!(joined.folder, work.folder);
+        #[cfg(unix)]
+        {
+            assert_eq!(usual.agent_socket(), "ssh-agent.sock");
+            assert_ne!(work.agent_socket(), usual.agent_socket());
+            assert_ne!(
+                work.agent_socket(),
+                chosen(&["acorn", "--vault", "lab"]).unwrap().agent_socket()
+            );
+            // Written into people's shell settings, so it has to stay.
+            assert_eq!(work.agent_socket(), "ssh-agent-73e70ae7.sock");
+        }
+
         // Never the usual vault by mistake.
+        assert!(chosen(&["acorn", "--vault="]).is_err());
         assert!(chosen(&["acorn", "--vault"]).is_err());
         assert!(chosen(&["acorn", "--vault", "../x"]).is_err());
     }

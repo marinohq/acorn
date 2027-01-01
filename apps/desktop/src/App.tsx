@@ -3196,9 +3196,11 @@ function AppShell({ client }: { client: BackendClient }) {
             <MessageDialog
               client={client}
               onClose={() => setReadingMessage(false)}
-              onAdded={(n) => {
+              onAdded={(n, copied) => {
                 setReadingMessage(false);
                 void refreshVaultData();
+                if (copied)
+                  notify("The message is still in your clipboard. Copy something else.", "error");
                 notify(`Added ${n} ${n === 1 ? "host" : "hosts"}.`, "success");
               }}
             />

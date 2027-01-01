@@ -11,8 +11,9 @@ use serde_json::Value;
 pub const LLDP_COMMAND: &str =
     "sh -c 'PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin; exec lldpcli -f json0 show neighbors'";
 
-/// More than a device has ports.
+/// More than a device has ports. A hostile answer could name any number.
 const MAX_NEIGHBOURS: usize = 1024;
+const MAX_ADDRESSES: usize = 16;
 const MAX_TEXT: usize = 128;
 
 /// A device at the other end of a cable.
@@ -42,8 +43,14 @@ pub fn parse_lldp(json: &str) -> Option<Vec<Neighbour>> {
         .take(MAX_NEIGHBOURS)
     {
         for chassis in items(interface, "chassis") {
+            if found.len() == MAX_NEIGHBOURS {
+                return Some(found);
+            }
             let port = items(interface, "port").next();
-            let addresses: Vec<_> = items(chassis, "mgmt-ip").filter_map(text).collect();
+            let addresses: Vec<_> = items(chassis, "mgmt-ip")
+                .filter_map(text)
+                .take(MAX_ADDRESSES)
+                .collect();
             let id = || items(chassis, "id").find_map(text);
             let Some(name) = items(chassis, "name")
                 .find_map(text)
@@ -110,6 +117,19 @@ mod tests {
     use super::*;
 
     const ANSWER: &str = include_str!("../tests/lldp-neighbours.json");
+
+    #[test]
+    fn a_flood_of_devices_or_addresses_is_cut_off() {
+        let chassis = vec![serde_json::json!({"name": [{"value": "x"}]}); MAX_NEIGHBOURS * 3];
+        let addresses = vec![serde_json::json!({"value": "192.0.2.1"}); MAX_ADDRESSES * 3];
+        let read = |chassis: Value| {
+            let answer = serde_json::json!({"lldp": [{"interface": [{"chassis": chassis}]}]});
+            parse_lldp(&answer.to_string()).unwrap()
+        };
+        assert_eq!(read(chassis.into()).len(), MAX_NEIGHBOURS);
+        let one = read(serde_json::json!([{"mgmt-ip": addresses}]));
+        assert_eq!(one[0].addresses.len(), MAX_ADDRESSES);
+    }
 
     #[test]
     fn a_switch_says_who_it_is_and_which_port() {

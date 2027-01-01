@@ -112,7 +112,7 @@ const FILES: &[&str] = &[
 /// Every server in `message`, with what is said about it.
 #[must_use]
 pub fn read_message(message: &str) -> Vec<FoundServer> {
-    let lines: Vec<Line> = message
+    let mut lines: Vec<Line> = message
         .chars()
         .take(MAX_CHARS)
         .filter(|c| !invisible(*c))
@@ -120,6 +120,12 @@ pub fn read_message(message: &str) -> Vec<FoundServer> {
         .lines()
         .map(|l| Line::new(without_sender(l)))
         .collect();
+    // Without any server, a lone "deploy@srv.example.com" may be one after all.
+    if lines.iter().all(|l| l.servers().is_empty()) {
+        for line in &mut lines {
+            line.mail_counts = true;
+        }
+    }
     let mut out: Vec<FoundServer> = Vec::new();
     for (scope, own_password) in scopes(&lines) {
         if let Some(server) = read_scope(scope, own_password)
@@ -157,6 +163,8 @@ fn without_sender(line: &str) -> &str {
 struct Line {
     raw: Vec<char>,
     plain: Vec<char>,
+    /// Whether `name@example.com` is a server here, with nothing that says so.
+    mail_counts: bool,
 }
 
 impl Line {
@@ -166,7 +174,11 @@ impl Line {
             .iter()
             .map(|c| ascii_digit(*c).to_ascii_lowercase())
             .collect();
-        Self { raw, plain }
+        Self {
+            raw,
+            plain,
+            mail_counts: false,
+        }
     }
 
     /// Words with their place.
@@ -190,7 +202,53 @@ impl Line {
     fn servers(&self) -> Vec<(usize, QuickConnect)> {
         self.words(0)
             .filter_map(|(at, w)| Some((at, server_in(&w)?)))
+            .filter(|(at, s)| !self.is_mail(*at, s))
+            .map(|(at, s)| (at, self.as_written(at, s)))
             .collect()
+    }
+
+    /// Whether this is more likely somebody's email address than a login.
+    fn is_mail(&self, at: usize, server: &QuickConnect) -> bool {
+        let Some(user) = &server.username else {
+            return false;
+        };
+        let said = self.after(HOST).iter().any(|(start, _)| *start == at)
+            || self
+                .words(0)
+                .take_while(|(start, _)| *start < at)
+                .any(|(_, w)| matches!(w.as_str(), "ssh" | "sftp" | "scp"))
+            || self.plain[at..].starts_with(&['s', 's', 'h', ':'])
+            || self.plain[at..].starts_with(&['s', 'f', 't', 'p', ':']);
+        !self.mail_counts
+            && !said
+            && server.port == Port::default()
+            && server
+                .hostname
+                .as_str()
+                .parse::<std::net::IpAddr>()
+                .is_err()
+            && !KNOWN_USERS.contains(&user.as_str())
+    }
+
+    /// Names on a server can have capitals, which [`Self::plain`] has lost.
+    fn as_written(&self, at: usize, mut server: QuickConnect) -> QuickConnect {
+        if let Some(user) = &server.username {
+            let word: Vec<char> = self.raw[at..]
+                .iter()
+                .copied()
+                .take_while(|c| !c.is_whitespace())
+                .collect();
+            let length = user.as_str().chars().count();
+            let written = word
+                .iter()
+                .rposition(|c| *c == '@')
+                .and_then(|end| word.get(end.checked_sub(length)?..end))
+                .map(|name| name.iter().collect::<String>());
+            if let Some(name) = written.and_then(|n| Username::new(n).ok()) {
+                server.username = Some(name);
+            }
+        }
+        server
     }
 
     /// Where the text after each of these labels starts, and whether a `:` or `=` stands between.
@@ -311,6 +369,8 @@ fn read_scope(scope: &[Line], own_password: bool) -> Option<FoundServer> {
         .iter()
         .flat_map(|l| l.servers().into_iter().map(|(_, s)| s))
         .collect();
+    // "Jump over a to b, password: x": whose is it?
+    let several = all.iter().any(|s| s.hostname != all[0].hostname);
     // The one after "ssh" is meant, then one with a user, then the first.
     let after_ssh = scope.iter().find_map(|l| {
         let (at, _) = l.words(0).find(|(_, w)| w == "ssh")?;
@@ -329,7 +389,9 @@ fn read_scope(scope: &[Line], own_password: bool) -> Option<FoundServer> {
         username: server.username.or_else(|| user_in(scope)),
         hostname: server.hostname,
         port,
-        password: own_password.then(|| password_in(scope)).flatten(),
+        password: (own_password && !several)
+            .then(|| password_in(scope))
+            .flatten(),
     })
 }
 
@@ -416,10 +478,15 @@ fn clear_value(line: &Line, at: usize) -> Option<(String, usize)> {
                 let begins = Line {
                     raw: line.raw[start..].to_vec(),
                     plain: line.plain[start..].to_vec(),
+                    mail_counts: false,
                 };
                 let is_label = labels.iter().any(|l| {
                     let l: Vec<char> = l.chars().collect();
                     begins.plain.starts_with(&l)
+                        && !begins
+                            .plain
+                            .get(l.len())
+                            .is_some_and(|c| c.is_alphanumeric())
                 });
                 if !is_label {
                     return None;
@@ -538,7 +605,7 @@ mod tests {
         );
         check(
             "IP 192.0.2.12 (internal 10.0.0.12) root pass=Lm0n$",
-            &[("192.0.2.12", 22, root, Some("Lm0n$"))],
+            &[("192.0.2.12", 22, root, None)],
         );
     }
 
@@ -553,13 +620,43 @@ mod tests {
         none("password for 192.0.2.50 is Summer 2026! (user root)");
         none("change the password from old123 to New456 on 192.0.2.77 user admin");
         none("192.0.2.1 password: Summer 2026!");
+        none("192.0.2.1 password: my ipad rocks");
+        none("192.0.2.1 password: open portal now");
         none("192.0.2.1 password: abc123.");
+        none("Jump over bastion.example.com to 10.0.0.5 user root password: abc12");
+        none("old 192.0.2.1 new 192.0.2.2 password: abc12");
         none("192.0.2.1 password: ********");
         none("192.0.2.1 password: <ask me>");
         none("192.0.2.1\npassword: old1\npassword: new2");
         none("192.0.2.1\npassword: ١٢٣٤");
         none("192.0.2.1 password:");
         none("الباسورد: Hello123\u{200f} للسيرفر 192.0.2.71 المستخدم root");
+    }
+
+    #[test]
+    fn an_email_address_is_no_server() {
+        let login = "From: bob@provider.com\nIP: 192.0.2.5\nUser: root\nPassword: Qw3rty9";
+        check(login, &[("192.0.2.5", 22, Some("root"), Some("Qw3rty9"))]);
+        // These are meant as servers.
+        for message in [
+            "deploy@srv.example.com",
+            "bob@example.org says: ssh -A deploy@srv.example.com",
+            "bob@example.org says: server: deploy@srv.example.com",
+        ] {
+            check(message, &[("srv.example.com", 22, Some("deploy"), None)]);
+        }
+    }
+
+    #[test]
+    fn a_name_keeps_its_capitals() {
+        check(
+            "ssh Deploy@192.0.2.1",
+            &[("192.0.2.1", 22, Some("Deploy"), None)],
+        );
+        check(
+            "ssh://Deploy@192.0.2.1:2222",
+            &[("192.0.2.1", 2222, Some("Deploy"), None)],
+        );
     }
 
     #[test]

@@ -696,6 +696,7 @@ fn backup_encrypted_round_trip_and_guards() {
                 marker: KnownHostMarker::Trusted,
                 added_at: Timestamp::now(),
                 comment: None,
+                server: None,
                 newer: core_domain::Newer::default(),
             }),
         ),

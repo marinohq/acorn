@@ -52,6 +52,8 @@ use crate::prefs::Prefs;
 
 #[tokio::main]
 async fn main() {
+    let _ = core_platform::no_memory_in_core_dumps();
+    let _ = core_platform::protect_data_dir();
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(msg) => {

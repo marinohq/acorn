@@ -128,6 +128,8 @@ export interface FoundServer {
 export interface VaultChoice {
   current: string | null;
   names: string[];
+  /** The ones that an Acorn has open now. */
+  open: (string | null)[];
 }
 
 export interface TakenServer {

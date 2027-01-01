@@ -3,7 +3,7 @@
 //! Every `Display` and `Debug` implementation in this module is guaranteed to be
 //! free of secrets (passwords, passphrases, private key material).
 
-use core_domain::{Hostname, KnownHost, KnownHostMarker, Port, Timestamp, ValidationError};
+use core_domain::{Hostname, ItemId, KnownHost, KnownHostMarker, Port, Timestamp, ValidationError};
 use thiserror::Error;
 
 use crate::hostkey::HostKeyDecision;
@@ -25,6 +25,8 @@ pub struct HostKeyRejection {
     pub algorithm: String,
     /// OpenSSH base64-encoded public key blob.
     pub public_key: String,
+    /// The saved host that this server is, if it is one.
+    pub server: Option<ItemId>,
 }
 
 impl HostKeyRejection {
@@ -51,6 +53,7 @@ impl HostKeyRejection {
             marker: KnownHostMarker::Trusted,
             added_at,
             comment: None,
+            server: self.server,
             newer: core_domain::Newer::default(),
         };
         kh.validate()?;
@@ -159,6 +162,7 @@ mod tests {
     #[test]
     fn host_key_rejection_only_converts_unknown_to_known_host() {
         let host = Hostname::new("example.com").unwrap();
+        let server = ItemId::new();
         let unknown = HostKeyRejection {
             host: host.clone(),
             port: Port::SSH,
@@ -169,6 +173,7 @@ mod tests {
             algorithm: "ssh-ed25519".into(),
             public_key: "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
                 .into(),
+            server: Some(server),
         };
         let kh = unknown
             .into_trusted_known_host(Timestamp(42))
@@ -176,6 +181,7 @@ mod tests {
             .expect("unknown converts to KnownHost");
         assert_eq!(kh.pattern, "example.com");
         assert_eq!(kh.port, Port::SSH);
+        assert_eq!(kh.server, Some(server));
         assert_eq!(kh.marker, KnownHostMarker::Trusted);
 
         let mismatch = HostKeyRejection {
@@ -188,6 +194,7 @@ mod tests {
             },
             algorithm: "ssh-ed25519".into(),
             public_key: unknown.public_key.clone(),
+            server: None,
         };
         assert!(
             mismatch
@@ -204,6 +211,7 @@ mod tests {
             },
             algorithm: "ssh-ed25519".into(),
             public_key: unknown.public_key,
+            server: None,
         };
         assert!(
             revoked

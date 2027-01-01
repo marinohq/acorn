@@ -777,7 +777,10 @@ pub async fn agent_status(state: State<'_, AppState>) -> Result<AgentStatusDto, 
 }
 
 #[tauri::command]
-pub async fn agent_start(state: State<'_, AppState>) -> Result<AgentStatusDto, String> {
+pub async fn agent_start(
+    state: State<'_, AppState>,
+    chosen: State<'_, crate::vaults::Chosen>,
+) -> Result<AgentStatusDto, String> {
     #[cfg(unix)]
     {
         // Held until the agent runs, so a lock in the meantime waits and then stops it.
@@ -794,7 +797,7 @@ pub async fn agent_start(state: State<'_, AppState>) -> Result<AgentStatusDto, S
             active.serve_keys(ring.clone());
         }
         let runtime = core_platform::runtime_dir().map_err(|e| e.to_string())?;
-        let sock_path = runtime.join("ssh-agent.sock");
+        let sock_path = runtime.join(chosen.agent_socket());
         let server =
             SshAgentServer::bind(sock_path, ring.clone(), None).map_err(|e| e.to_string())?;
         let dto = AgentStatusDto {
@@ -807,7 +810,7 @@ pub async fn agent_start(state: State<'_, AppState>) -> Result<AgentStatusDto, S
     }
     #[cfg(not(unix))]
     {
-        let _ = state;
+        let _ = (state, chosen);
         Err("built-in Unix SSH agent is currently supported on Unix targets only".into())
     }
 }

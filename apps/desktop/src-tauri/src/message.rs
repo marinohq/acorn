@@ -15,13 +15,26 @@ use crate::{AppState, clipboard_now, sync};
 
 /// The message that is looked at, until something is done with it or the vault locks.
 #[derive(Default)]
-pub(crate) struct Message(Mutex<Option<(SecretString, Vec<FoundServer>)>>);
+pub(crate) struct Message(Mutex<Read>);
+
+#[derive(Default)]
+struct Read {
+    /// What was copied, and the servers in it.
+    last: Option<(SecretString, Vec<FoundServer>)>,
+    /// Goes up when the dialog closes or the vault locks, so a slow clipboard leaves nothing here.
+    closed: u64,
+}
 
 impl Message {
     pub(crate) fn clear(&self) {
         if let Ok(mut message) = self.0.lock() {
-            *message = None;
+            message.last = None;
+            message.closed += 1;
         }
+    }
+
+    fn closed(&self) -> u64 {
+        self.0.lock().map(|m| m.closed).unwrap_or_default()
     }
 }
 
@@ -54,15 +67,16 @@ pub(crate) async fn message_read(
     state: State<'_, AppState>,
     text: Option<String>,
 ) -> Result<Option<Vec<FoundServerDto>>, String> {
+    let closed = state.message.closed();
     let text = match text {
         Some(text) => Some(text),
         None => clipboard_now(&app).await?,
     };
-    text.map(|t| look(&state, SecretString::from(t)))
+    text.map(|t| look(&state, SecretString::from(t), closed))
         .transpose()
 }
 
-fn look(state: &AppState, text: SecretString) -> Result<Vec<FoundServerDto>, String> {
+fn look(state: &AppState, text: SecretString, closed: u64) -> Result<Vec<FoundServerDto>, String> {
     let guard = state
         .active
         .lock()
@@ -82,11 +96,14 @@ fn look(state: &AppState, text: SecretString) -> Result<Vec<FoundServerDto>, Str
                 .map(|(_, h)| h.label.to_string()),
         })
         .collect();
-    *state
+    let mut message = state
         .message
         .0
         .lock()
-        .map_err(|_| "state lock poisoned".to_owned())? = Some((text, found));
+        .map_err(|_| "state lock poisoned".to_owned())?;
+    if message.closed == closed {
+        message.last = Some((text, found));
+    }
     Ok(shown)
 }
 
@@ -108,7 +125,10 @@ pub(crate) async fn message_take(
         // Somebody may have copied something else since.
         let now = clipboard_now(&app).await.ok().flatten();
         if now.is_some_and(|n| n == text.expose_secret()) {
-            crate::clear_clipboard(&app)?;
+            // The hosts are saved, so this is no reason to say that it failed.
+            if let Err(e) = crate::clear_clipboard(&app) {
+                tracing::warn!(error = %e, "the clipboard stays as it is");
+            }
         }
     }
     Ok(saved)
@@ -127,6 +147,7 @@ fn take(state: &AppState, chosen: &[TakenServerDto]) -> Result<(SecretString, us
         .lock()
         .map_err(|_| "state lock poisoned".to_owned())?;
     let (_, found) = message
+        .last
         .as_ref()
         .ok_or_else(|| "The message is gone. Copy it again.".to_owned())?;
     // Everything is checked before anything is saved.
@@ -137,11 +158,20 @@ fn take(state: &AppState, chosen: &[TakenServerDto]) -> Result<(SecretString, us
             .ok_or_else(|| "unknown server".to_owned())?;
         items.extend(items_of(server, take, active.info.id)?);
     }
+    // All or none, so that another try makes no doubles.
+    state
+        .open_store()?
+        .restore_items(&active.unlocked, &items)
+        .map_err(|e| e.to_string())?;
     for (meta, payload) in items {
-        store_item(state, active, meta, payload)?;
+        active.index.insert(meta, payload);
     }
     active.credentials_changed();
-    let text = message.take().map(|(text, _)| text).unwrap_or_default();
+    let text = message
+        .last
+        .take()
+        .map(|(text, _)| text)
+        .unwrap_or_default();
     Ok((text, chosen.len()))
 }
 
@@ -192,6 +222,20 @@ fn items_of(
     Ok(items)
 }
 
+/// Whether `text` is still the message, for systems where only the page can clear the clipboard.
+#[tauri::command]
+pub(crate) fn message_copied(state: State<'_, AppState>, text: String) -> bool {
+    is_message(&state, &SecretString::from(text))
+}
+
+fn is_message(state: &AppState, text: &SecretString) -> bool {
+    state.message.0.lock().is_ok_and(|m| {
+        m.last
+            .as_ref()
+            .is_some_and(|(t, _)| t.expose_secret() == text.expose_secret())
+    })
+}
+
 /// The dialog was closed.
 #[tauri::command]
 pub(crate) fn message_forget(state: State<'_, AppState>) {
@@ -207,11 +251,28 @@ mod tests {
     const MESSAGE: &str = "IP: 192.0.2.10\nUser: root\nPassword: Xk9#mQ2v";
 
     #[test]
+    fn a_message_read_after_the_dialog_closed_is_not_kept() {
+        let home = std::env::temp_dir().join(format!("acorn-late-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&home).unwrap();
+        let state = open_state(&home);
+        let text = || SecretString::from(MESSAGE);
+        look(&state, text(), state.message.closed()).unwrap();
+        assert!(is_message(&state, &text()));
+        assert!(!is_message(&state, &SecretString::from("else")));
+        let before = state.message.closed();
+        state.message.clear();
+        look(&state, text(), before).unwrap();
+        assert!(!is_message(&state, &text()));
+        drop(state);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
     fn the_page_learns_of_the_password_but_not_which() {
         let home = std::env::temp_dir().join(format!("acorn-message-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&home).unwrap();
         let state = open_state(&home);
-        let shown = look(&state, SecretString::from(MESSAGE)).unwrap();
+        let shown = look(&state, SecretString::from(MESSAGE), state.message.closed()).unwrap();
         let json = serde_json::to_string(&shown).unwrap();
         assert!(json.contains("\"hasPassword\":true") && !json.contains("Xk9"));
         assert_eq!(shown[0].known, None);
@@ -237,7 +298,7 @@ mod tests {
         }
         // Used once, and known the next time.
         assert!(take(&state, &[choice("web")]).is_err());
-        let again = look(&state, SecretString::from(MESSAGE)).unwrap();
+        let again = look(&state, SecretString::from(MESSAGE), state.message.closed()).unwrap();
         assert_eq!(again[0].known.as_deref(), Some("web"));
         state.message.clear();
         assert!(take(&state, &[choice("web")]).is_err());
