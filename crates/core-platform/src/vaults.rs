@@ -3,6 +3,7 @@
 use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::{DB_FILE, Platform, data_dir};
 
@@ -108,8 +109,15 @@ pub fn mark_open(database: &Path) -> io::Result<File> {
         .read(true)
         .write(true)
         .open(mark_of(database))?;
-    file.lock_shared()?;
-    Ok(file)
+    // Never waiting: who holds it alone is asking for a moment, or wants to stop us.
+    for _ in 0..50 {
+        match file.try_lock_shared() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+    }
+    Err(io::ErrorKind::WouldBlock.into())
 }
 
 /// Whether some program has the vault at `database` open.
@@ -127,8 +135,14 @@ pub fn is_open(database: &Path) -> bool {
 /// # Errors
 /// As [`mark_open`], or if there is no folder for Acorn's data.
 pub fn mark_running() -> io::Result<File> {
-    let usual = crate::vault_path().ok_or(io::ErrorKind::NotFound)?;
-    mark_open(&usual.with_file_name("acorn"))
+    mark_open(&running_in(|k| std::env::var_os(k)).ok_or(io::ErrorKind::NotFound)?)
+}
+
+/// The same place for every vault: `ACORN_VAULT_DB` can name one on a stick, and an Acorn with
+/// that one runs all the same.
+fn running_in(env: impl Fn(&str) -> Option<std::ffi::OsString> + Copy) -> Option<PathBuf> {
+    let data = data_dir(Platform::current(), env)?;
+    Some(data.join(crate::DATA_DIR_NAME).join("acorn"))
 }
 
 /// Whether another program shares the mark `own`, from [`mark_open`] or [`mark_running`]. Lets go
@@ -195,6 +209,29 @@ mod tests {
         drop(two);
         assert!(!is_open(&database));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_program_runs_whatever_vault_it_has_open() {
+        let with = |vault: Option<&'static str>| {
+            running_in(move |k| match k {
+                "ACORN_VAULT_DB" => vault.map(Into::into),
+                "HOME" | "APPDATA" => Some("/home/me".into()),
+                _ => None,
+            })
+        };
+        assert!(with(None).is_some());
+        assert_eq!(with(None), with(Some("/media/stick/work.db")));
+    }
+
+    #[test]
+    fn a_mark_that_somebody_holds_alone_does_not_stop_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("vault.db");
+        drop(mark_open(&database).unwrap());
+        let other = File::open(mark_of(&database)).unwrap();
+        other.lock().unwrap();
+        assert!(mark_open(&database).is_err());
     }
 
     #[test]

@@ -47,8 +47,8 @@ const GITHUB: Source = Source {
 const UNREACHABLE: &str = "GitHub could not be reached. Are you online?";
 const NOT_THERE: &str = "GitHub has no update for Acorn there. Look on the releases page.";
 const ODD_LIST: &str = "The list of updates is not as it should be, so Acorn ignored it.";
-const NOT_SIGNED: &str =
-    "This file is not the version it claims to be, so Acorn threw it away. Nothing was changed.";
+const NOT_SIGNED: &str = "This file was not signed by Acorn's maintainers as this version, so Acorn \
+     threw it away. Nothing was changed.";
 
 #[derive(Default)]
 enum Stage {
@@ -360,8 +360,8 @@ pub(crate) struct UpdateClosesDto {
     sessions: usize,
     tunnels: usize,
     /// Acorn is open in another window or terminal. The update would pull the program from under it,
-    /// and we can't ask there.
-    other_windows: bool,
+    /// and we can't ask there. `None` if that can't be found out.
+    other_windows: Option<bool>,
 }
 
 #[tauri::command]
@@ -432,7 +432,7 @@ pub(crate) async fn update_install(
     running: State<'_, crate::vaults::Running>,
 ) -> Result<(), String> {
     must_replace_itself(&app)?;
-    if running.others() {
+    if running.others() == Some(true) {
         return Err(
             "Acorn is open in another window or terminal too. Close that first.".to_owned(),
         );

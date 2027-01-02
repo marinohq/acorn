@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { APP_NAME } from "../brand";
 import { RELEASES, type UpdateClient, type UpdateState, updaterOf } from "../lib/update";
 import type { UpdateCloses, UpdateWay } from "../types";
@@ -13,11 +13,11 @@ function words(state: UpdateState, way: UpdateWay): [label: string, note: string
     case "start":
     case "looking":
       return [
-        "New versions",
+        state.at === "looking" ? "Looking for an update" : "New versions",
         `${APP_NAME} never looks by itself. If you do, GitHub sees your internet address, as with any page you open there.`,
       ];
     case "newest":
-      return ["New versions", `You have the newest ${APP_NAME}.`];
+      return ["New versions", `GitHub has nothing newer than this ${APP_NAME}.`];
     case "offered":
       return [
         `${APP_NAME} ${state.version} is available`,
@@ -49,7 +49,11 @@ function whatCloses({ sessions, tunnels, otherWindows }: UpdateCloses): string {
   const ends = open.length
     ? `This closes ${open.join(" and ")}, and whatever still runs there may stop.`
     : "No session is open.";
-  return `${ends} Then ${APP_NAME} starts again, and you unlock your vault.`;
+  const unsure =
+    otherWindows === null
+      ? ` ${APP_NAME} can't tell whether it is open in another window or terminal: close those first.`
+      : "";
+  return `${ends} Then ${APP_NAME} starts again, and you unlock your vault.${unsure}`;
 }
 
 export function UpdateSettings({ client, notify }: { client: UpdateClient; notify: Notify }) {
@@ -57,6 +61,14 @@ export function UpdateSettings({ client, notify }: { client: UpdateClient; notif
   const state = useSyncExternalStore(updater.subscribe, () => updater.state);
   const [way, setWay] = useState<UpdateWay | null>(null);
   const [asking, setAsking] = useState<UpdateCloses | null>(null);
+  const main = useRef<HTMLButtonElement>(null);
+  /** Stop goes with the download, and would take the keyboard's place with it. */
+  const keepFocus = useCallback(
+    (stop: HTMLButtonElement) => () => {
+      if (stop === document.activeElement) main.current?.focus();
+    },
+    [],
+  );
   useEffect(() => {
     let here = true;
     void client
@@ -103,6 +115,7 @@ export function UpdateSettings({ client, notify }: { client: UpdateClient; notif
       <SettingRow label={label} note={note}>
         {step && (
           <button
+            ref={main}
             type="button"
             className={`btn${state.at === "offered" || state.at === "ready" ? " btn-primary" : ""}`}
             aria-disabled={busy}
@@ -115,6 +128,7 @@ export function UpdateSettings({ client, notify }: { client: UpdateClient; notif
           <button
             type="button"
             className="btn"
+            ref={keepFocus}
             onClick={() => void client.updateStop?.().catch(tell)}
           >
             Stop
@@ -160,7 +174,7 @@ export function UpdateSettings({ client, notify }: { client: UpdateClient; notif
           body={whatCloses(asking)}
           confirmLabel="Install and restart"
           tone="default"
-          busy={asking.otherWindows}
+          busy={asking.otherWindows === true}
           onConfirm={() => {
             setAsking(null);
             void updater.install(state.version);

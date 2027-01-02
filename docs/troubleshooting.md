@@ -79,8 +79,9 @@ The recovery key stays valid. Without the password and without the recovery key,
 |---|---|
 | This Acorn can't replace itself | You installed a `.deb` or `.rpm`, or built it yourself. Update it the same way, or download the new package from the [releases page](https://github.com/marinohq/acorn/releases) |
 | This build can't update itself | It was built without the key that updates are checked with. Use the releases page |
-| This file is not the version it claims to be | The download was damaged or changed on the way. Nothing was installed. Try once more; if it says so again, please [report it](../SECURITY.md) |
+| This file was not signed by Acorn's maintainers as this version | The download was damaged or changed on the way. Nothing was installed. Try once more; if it says so again, please [report it](../SECURITY.md) |
 | Acorn could not replace itself | Your user may not write where Acorn is, or the disk is full. The old version stays. Move Acorn to a folder of your own, or install the new version by hand |
+| Nothing, but Acorn doesn't start after an update | The computer stopped in the middle of it. Download Acorn again from the releases page. Your vault is not part of it, and is safe |
 | Acorn is open in another window or terminal too | Close the other windows of Acorn, and `acorn-tui` in every terminal. They would lose their program |
 
 ### The vault keeps locking

@@ -701,5 +701,6 @@ export interface UpdateCloses {
   sessions: number;
   tunnels: number;
   /** Acorn is open a second time, with this vault or another. */
-  otherWindows: boolean;
+  /** Null if that can't be found out. */
+  otherWindows: boolean | null;
 }

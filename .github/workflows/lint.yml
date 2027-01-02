@@ -185,6 +185,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends minisign
           tools/sign-release.test.sh
+          tools/update-key.test.sh
 
       - name: Run actionlint
         run: |

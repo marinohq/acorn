@@ -122,12 +122,10 @@ fn is_open(name: Option<&str>) -> bool {
 pub(crate) struct Running(pub(crate) Option<std::fs::File>);
 
 impl Running {
-    /// Another window or `acorn-tui`, with this vault or any other. Without our own mark nobody
-    /// knows, and the user decides.
-    pub(crate) fn others(&self) -> bool {
-        self.0
-            .as_ref()
-            .is_some_and(core_platform::is_open_elsewhere)
+    /// Another window or `acorn-tui`, with this vault or any other. `None`: without our own mark
+    /// nobody knows, and the user is told so.
+    pub(crate) fn others(&self) -> Option<bool> {
+        self.0.as_ref().map(core_platform::is_open_elsewhere)
     }
 }
 

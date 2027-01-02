@@ -53,8 +53,9 @@ jobs:
   desktop:
     needs: version
     name: desktop (${{ matrix.name }})
+    # No right to write, and no token in the environment: everything we use runs here.
     permissions:
-      contents: write # create the draft release and upload assets
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -137,21 +138,16 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build desktop installer(s)
-        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1
+        working-directory: apps/desktop
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARGS: ${{ matrix.args }}
           NO_STRIP: ${{ runner.os == 'Linux' && 'true' || '' }}
           # A container can't mount an AppImage, so the tools that are one unpack themselves.
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        with:
-          projectPath: apps/desktop
-          tauriScript: pnpm tauri
-          args: ${{ matrix.args }}
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: "Acorn ${{ github.ref_name }}"
-          releaseBody: "Draft built by CI. Review the assets, verify SHA256SUMS.txt, then publish."
-          releaseDraft: true
-          prerelease: true
+        run: |
+          read -ra args <<<"$ARGS"
+          pnpm tauri build "${args[@]}"
 
       - name: Runs on the oldest Linux we promise
         if: runner.os == 'Linux'
@@ -245,7 +241,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write # upload tarball, SHA256SUMS, SBOMs to the draft release
+      contents: read
       id-token: write # OIDC token for Sigstore / SLSA provenance
       attestations: write # publish artifact provenance attestations
     steps:
@@ -343,34 +339,40 @@ jobs:
           BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
         run: cp "$BUNDLE" dist-assets/provenance.intoto.jsonl
 
-      - name: Upload checksums, SBOMs, and Linux TUI tarball to draft release
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: all-files
+          path: dist-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # Only GitHub's own programs run here: this job and the last one can write to a release.
+  draft:
+    name: draft release
+    needs: finalize
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the draft and upload the files
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: all-files
+          path: files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          # tauri-action packs the .app too, under a name of its own. That one is in no list.
-          gh release view "$TAG" --json assets --jq '.assets[].name | select(endswith(".app.tar.gz"))' |
-            while read -r name; do gh release delete-asset "$TAG" "$name" --yes; done
-          gh release upload "$TAG" \
-            dist-assets/acorn-tui-*-unknown-linux-gnu.tar.gz \
-            dist-assets/SHA256SUMS.txt \
-            dist-assets/sbom-*.json \
-            dist-assets/*.app.tar.gz \
-            dist-assets/provenance.intoto.jsonl \
-            --clobber
-
-      - name: Upload checksums and SBOMs as run artifact
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-metadata
-          path: |
-            dist-assets/SHA256SUMS.txt
-            dist-assets/sbom-*.json
-          if-no-files-found: error
-          retention-days: 14
+          # Run again after a failure: the draft can be there already. A published one is left alone.
+          state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          [ "$state" != false ] || { echo "$TAG is published already" >&2; exit 1; }
+          [ "$state" = true ] || gh release create "$TAG" --verify-tag --draft --prerelease \
+            --title "Acorn $TAG" \
+            --notes "Draft built by CI. Check the files and SHA256SUMS.txt, then publish."
+          gh release upload "$TAG" files/* --clobber
 
   # The only place the update key is ever used. It starts after a maintainer approved it on GitHub
   # (environment "release", version tags only), runs nothing of our dependencies, and can't write
@@ -408,7 +410,11 @@ jobs:
           UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
           UPDATE_KEY_PASSWORD: ${{ secrets.UPDATE_KEY_PASSWORD }}
           TAG: ${{ github.ref_name }}
-        run: tools/sign-release.sh dist-assets "$TAG" apps/desktop/src-tauri/update.pub
+        run: |
+          key=apps/desktop/src-tauri/update.pub
+          # While the key is changed: signed with the one that installed apps know.
+          [ ! -e "${key%.pub}.before.pub" ] || key=${key%.pub}.before.pub
+          tools/sign-release.sh dist-assets "$TAG" "$key"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: updates
@@ -419,7 +425,7 @@ jobs:
   # Apart from signing, so that the job with the key can't change a release.
   offer:
     name: add the list of updates to the draft
-    needs: sign
+    needs: [sign, draft]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

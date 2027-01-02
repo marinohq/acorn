@@ -64,7 +64,7 @@ What costs nothing:
 
 A paid certificate removes the macOS step. An `APPLE_SIGNING_IDENTITY` in the environment replaces the ad-hoc signature. To sign with your own:
 
-- **macOS:** you need an Apple Developer ID. Add `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` as repository secrets, and pass them to the `tauri-action` step's `env`. Tauri then signs and notarizes. See [Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/).
+- **macOS:** you need an Apple Developer ID. Add `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` as repository secrets, and pass them to the `env` of the step that builds. Tauri then signs and notarizes. See [Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/).
 - **Windows:** use an OV/EV certificate or Azure Trusted Signing, and set `bundle.windows.signCommand` or the certificate thumbprint. See [Tauri: Windows code signing](https://v2.tauri.app/distribute/sign/windows/).
 
 Don't add empty signing secrets. Tauri treats a set-but-empty `APPLE_CERTIFICATE` as a certificate to import, and the build fails.

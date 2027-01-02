@@ -65,12 +65,13 @@ it("asks nobody until the button is pressed", async () => {
 
   await user.click(ask);
   expect(await button("Looking…")).toHaveFocus();
+  expect(screen.getByRole("status")).toHaveTextContent("Looking for an update");
   await user.click(await button("Looking…"));
   expect(client.updateLook).toHaveBeenCalledOnce();
   await accessible();
 
   look.done(null);
-  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("You have the newest"));
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("nothing newer"));
   expect(await button("Look for an update")).toHaveFocus();
   await accessible();
 });
@@ -110,6 +111,13 @@ it("downloads, says what will close, and restarts only after a yes", async () =>
   expect(await screen.findByText("1.0 MB of 4.0 MB")).toBeVisible();
   expect(screen.getByRole("progressbar")).toHaveAttribute("value", String(1024 * 1024));
   await accessible();
+
+  // Stop goes away with the download. The keyboard must not lose its place.
+  const stop = await button("Stop");
+  stop.focus();
+  s.tell({ done: 2 * 1024 * 1024, total: 4 * 1024 * 1024 });
+  expect(await screen.findByText("2.0 MB of 4.0 MB")).toBeVisible();
+  expect(stop).toHaveFocus();
 
   // It goes on while the user looks at another page.
   s.view.unmount();
@@ -177,6 +185,20 @@ it("waits for the window of another vault", async () => {
     "Acorn is open in another window or terminal",
   );
   expect(await button("Install and restart")).toBeDisabled();
+});
+
+it("says so when it can't tell whether Acorn is open elsewhere", async () => {
+  const s = setUp("itself", { otherWindows: null });
+  await s.user.click(await button("Look for an update"));
+  s.look.done("0.2.0");
+  await s.user.click(await button("Download"));
+  (await button("Stop")).focus();
+  s.download.done(true);
+  const install = await button("Install and restart…");
+  expect(install, "the Stop button is gone").toHaveFocus();
+  await s.user.click(install);
+  expect(await screen.findByRole("alertdialog")).toHaveTextContent("can't tell whether it is open");
+  expect(await button("Install and restart")).toBeEnabled();
 });
 
 it("gives the page no way around our own commands", () => {

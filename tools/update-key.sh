@@ -23,19 +23,43 @@ for folder in "$@"; do
   esac
 done
 [ "$(realpath "$1")" != "$(realpath "$2")" ] || { echo "Choose two different places." >&2 && exit 1; }
+public=$root/apps/desktop/src-tauri/update.pub
+[ ! -e "$public" ] && [ ! -L "$public" ] || {
+  echo "There is a key already, and installed apps trust only that one. To change it, read" >&2
+  echo "docs/release-signing.md first. Nothing was changed." >&2
+  exit 1
+}
+
+# Half a key on a stick would look like a copy. What this run made goes if it can't finish.
+try=$(mktemp -d)
+made=("$1/$name" "$1/acorn-update.pub" "$2/$name" "$2/acorn-update.pub" "$public")
+for file in "${made[@]}"; do
+  [ ! -e "$file" ] && [ ! -L "$file" ] || { echo "$file is there already. Nothing was changed." >&2 && exit 1; }
+done
+ended() {
+  rm -rf "$try"
+  [ "$1" -eq 0 ] || rm -f "${made[@]}"
+}
+trap 'ended $?' EXIT
 
 echo "Choose a long password, and keep it in your password manager, not beside the key."
 minisign -G -p "$1/acorn-update.pub" -s "$1/$name"
+echo test >"$try/file"
+if echo | minisign -S -s "$1/$name" -m "$try/file" -x "$try/sig" >/dev/null 2>&1; then
+  echo "The password is empty, so anybody with a stick could sign. Start again with a long one." >&2
+  exit 1
+fi
 cp "$1/$name" "$1/acorn-update.pub" "$2/"
+sync "$1/$name" "$2/$name" "$1/acorn-update.pub" "$2/acorn-update.pub" # really on the sticks
 cmp "$1/$name" "$2/$name"
-cp "$1/acorn-update.pub" "$root/apps/desktop/src-tauri/update.pub"
-chmod 644 "$root/apps/desktop/src-tauri/update.pub"
+cp "$1/acorn-update.pub" "$public"
+chmod 644 "$public"
 cat <<END
 
-Two copies exist. Keep them in different places. Next, still by yourself:
+Two copies exist. Connect to the network again, and then, still by yourself:
 
   gh secret set UPDATE_KEY --env release --repo marinohq/acorn < "$1/$name"
   gh secret set UPDATE_KEY_PASSWORD --env release --repo marinohq/acorn
 
-The second one asks for the password. Then commit apps/desktop/src-tauri/update.pub (it is public).
+The second one asks for the password. Eject both sticks and keep them in different places. Commit apps/desktop/src-tauri/update.pub (it is public).
 END
