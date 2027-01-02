@@ -290,6 +290,17 @@ const OPENING = 380;
 const around = (w: number, h: number, x: number, y: number, r: number) =>
   `path(evenodd, "M 0 0 H ${w} V ${h} H 0 Z M ${x - r} ${y} a ${r} ${r} 0 1 0 ${2 * r} 0 a ${r} ${r} 0 1 0 ${-2 * r} 0 Z")`;
 
+/** Where the theme was chosen: under the mouse, else at what has the focus. */
+function chosenAt(): [number, number] | undefined {
+  // Not the focus alone: WebKit on macOS gives none to a button that was clicked.
+  const e = window.event;
+  if (e instanceof MouseEvent && e.detail > 0)
+    return [Math.round(e.clientX), Math.round(e.clientY)];
+  const el = document.activeElement?.closest("button, [role=option], input");
+  const at = el?.getBoundingClientRect();
+  if (at?.width) return [Math.round(at.x + at.width / 2), Math.round(at.y + at.height / 2)];
+}
+
 let opening = false;
 
 /**
@@ -302,13 +313,21 @@ export function openTheme(change: () => void) {
   const root = document.documentElement;
   const calm = root.dataset.motion === "reduced";
   // The next theme while one opens, as with a held arrow key, shows in the same circle.
-  if (opening || !(calm ? systemMoves() : motionOn()) || !canMove()) return change();
+  if (opening) return change();
+  root.classList.add("is-restyling");
+  if (!(calm ? systemMoves() : motionOn()) || !canMove()) {
+    change();
+    // The first of these comes before the new colours are drawn.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!opening) root.classList.remove("is-restyling");
+      }),
+    );
+    return;
+  }
   opening = true;
-  const from = document.activeElement?.closest("button, [role=option], input");
-  const at = from?.getBoundingClientRect();
   const [w, h] = [window.innerWidth, window.innerHeight];
-  const x = Math.round(at?.width ? at.x + at.width / 2 : w / 2);
-  const y = Math.round(at?.width ? at.y + at.height / 2 : h / 2);
+  const [x, y] = chosenAt() ?? [w / 2, h / 2].map(Math.round);
   const far = Math.ceil(Math.hypot(Math.max(x, w - x), Math.max(y, h - y)));
 
   const sheet = document.createElement("div");
@@ -321,7 +340,6 @@ export function openTheme(change: () => void) {
   const parts = calm ? [sheet] : [sheet, glow];
   for (const part of parts) part.setAttribute("aria-hidden", "true");
   document.body.append(...parts);
-  root.classList.add("is-restyling");
   const done = () => {
     for (const part of parts) part.remove();
     root.classList.remove("is-restyling");

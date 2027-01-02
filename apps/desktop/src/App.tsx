@@ -514,7 +514,8 @@ function AppShell({ client }: { client: BackendClient }) {
       const next = updater(prev);
       const themeChanged =
         next.theme !== prev.theme ||
-        next.uiTheme !== prev.uiTheme ||
+        // By content: the one that was saved is another object after a restart.
+        JSON.stringify(next.uiTheme) !== JSON.stringify(prev.uiTheme) ||
         next.style?.sidebar !== prev.style?.sidebar;
       if (themeChanged) openTheme(apply);
       else apply();

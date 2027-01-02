@@ -187,10 +187,7 @@ it("shows small news at once, but together and once when panels have come to res
 
 /** Every animation that was begun, each ended by hand. */
 function byHand() {
-  vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => {
-    queueMicrotask(() => f(0));
-    return 0;
-  });
+  vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => setTimeout(() => f(0)));
   const runs: { el: HTMLElement; frames: Keyframe[]; end: () => void; cancel: () => void }[] = [];
   Element.prototype.animate = vi.fn(function (this: HTMLElement, frames: Keyframe[]) {
     let end = () => {};
@@ -204,7 +201,8 @@ function byHand() {
   return runs;
 }
 const sheets = () => document.querySelectorAll(".theme-sheet, .theme-glow").length;
-const settled = () => new Promise((r) => setTimeout(r));
+/** After the frames that were asked for, and what they ask for. */
+const settled = () => new Promise((r) => setTimeout(r, 30));
 
 it("opens a new theme from what was clicked, and leaves nothing behind", async () => {
   const runs = byHand();
@@ -232,9 +230,13 @@ it("opens a new theme from what was clicked, and leaves nothing behind", async (
   expect(sheets()).toBe(0);
   expect(root.classList).not.toContain("is-restyling");
   for (const run of runs) expect(run.cancel, "WebKitGTK keeps it otherwise").toHaveBeenCalled();
-  openTheme(() => {});
+  // With the mouse from under it. WebKit on macOS gives no focus to a button that was clicked.
+  button.blur();
+  button.addEventListener("click", () => openTheme(() => {}));
+  button.dispatchEvent(new MouseEvent("click", { detail: 1, clientX: 7, clientY: 9 }));
   expect(sheets(), "and again").toBe(2);
   await settled();
+  expect(String(runs[2]?.frames[0]?.clipPath)).toContain("M 6 9 a 1 1");
   for (const run of runs) run.end();
   await settled();
   root.removeAttribute("style");
@@ -273,4 +275,15 @@ it("takes the sheet away when a theme can't be applied", () => {
   expect(() => openTheme(broken)).toThrow("no");
   expect(sheets()).toBe(0);
   expect(document.documentElement.classList).not.toContain("is-restyling");
+});
+
+it("changes everything at once where nothing can move, not one part after the other", async () => {
+  byHand();
+  const root = document.documentElement;
+  root.setAttribute("data-motion", "off");
+  const during: boolean[] = [];
+  openTheme(() => during.push(root.classList.contains("is-restyling")));
+  expect(during).toEqual([true]);
+  await settled();
+  expect(root.classList).not.toContain("is-restyling");
 });

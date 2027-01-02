@@ -73,6 +73,7 @@ def measure(args, work, cleanup):
             if undo:
                 a.js(undo)
                 time.sleep(0.35)
+                a.gone("//*[@class='theme-sheet']")  # Or the next theme gets no circle of its own.
         out[name] = tuple(statistics.median(v) for v in (worst, late, frames))
 
     escape = key("Escape", "Escape")

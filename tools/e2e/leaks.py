@@ -66,10 +66,14 @@ def leaks(args, work, cleanup):
         a.find("//*[contains(@class, 'look-card')]")
         card = "document.querySelectorAll('.look-card')[%d].click()"
         ground = "getComputedStyle(document.documentElement).getPropertyValue('--bg-canvas')"
-        for _ in range(8):
-            there_and_back(card % 1, card % 0, ground, 0.6)
-            time.sleep(0.35)
-        assert a.js("return document.querySelectorAll('.theme-sheet, .theme-glow').length") == 0
+        before, circles = a.js(f"return {ground}"), 0
+        for n in (1, 0) * 8:
+            a.js(card % n)
+            circles += a.js("return document.querySelectorAll('.theme-sheet').length")
+            a.gone("//*[@class='theme-sheet' or @class='theme-glow']")
+            e2e.wait_for("the colours", lambda: (a.js(f"return {ground}") != before) == (n == 1))
+        # A very slow computer stops moving things.
+        assert circles > 0 or "ACORN_WEAK" in os.environ, "no theme opened in a circle"
 
     side = key("B", "KeyB", ctrlKey=1, shiftKey=1)
     count = "document.querySelectorAll('%s').length"
