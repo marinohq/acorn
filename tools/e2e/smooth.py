@@ -87,7 +87,11 @@ def measure(args, work, cleanup):
     a.find("//*[contains(@class, 'look-card')]")
     time.sleep(1)
     card = "document.querySelectorAll('.look-card')[%d].click()"
-    watch("another theme", (card % 1, card % 0), 700)
+    # Counted while it opens: a change without movement would give good numbers for nothing.
+    count = "; setTimeout(() => (window.sheets = (window.sheets ?? 0) + document.querySelectorAll('.theme-sheet').length), 60)"
+    watch("another theme", (card % 1 + count, card % 0), 700)
+    sheets = a.js("return window.sheets")
+    assert sheets == 3, f"{sheets} of 3 themes opened with movement"
     a.nav("Hosts")
     a.click("//button[@aria-label='Connect to e2e-pw']")
     a.click(button("Trust and connect"))
