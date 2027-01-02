@@ -1,7 +1,7 @@
 /** Lists that arrow keys walk through, with the search field above them. */
-const LISTS = ".view-main, .tree, .start";
+const LISTS = ".view-main, .tree, .start, .home";
 const ROWS =
-  ".host-main, .pick-row, .start-hosts button, .tree-list h2 button, .tree-server, .tree-session [role=tab]";
+  ".host-main, .pick-row, .start-hosts button, .home-card, .tree-list h2 button, .tree-server, .tree-session [role=tab]";
 
 /** Not the terminals: arrow keys there belong to the shell. */
 const PAGE_TABS = ".tabs-underline, .tabs-line";

@@ -33,12 +33,12 @@ export const FOLD = {
 
 /** Whether the user wants to see things move, here and in the system's settings. */
 export function motionOn(): boolean {
-  return (
-    document.documentElement.getAttribute("data-motion") === "full" &&
-    typeof Element.prototype.animate === "function" &&
-    !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-  );
+  return document.documentElement.getAttribute("data-motion") === "full" && systemMoves();
 }
+
+const systemMoves = () =>
+  typeof Element.prototype.animate === "function" &&
+  !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * How a panel gets from its old place to its new one. A terminal's text is never stretched:
@@ -281,6 +281,105 @@ export function landTile(el: HTMLElement | null, id: string, place = "", above =
   play(el, [{ opacity: 0 }, { opacity: 0 }], timing);
   const done = () => picture.remove();
   play(picture, frames, timing).finished.then(done, done);
+}
+
+/** A new theme takes the whole window. It is seldom, and may be enjoyed. */
+const OPENING = 380;
+
+/** The window without a circle around x, y. Every path has the same parts, so they can blend. */
+const around = (w: number, h: number, x: number, y: number, r: number) =>
+  `path(evenodd, "M 0 0 H ${w} V ${h} H 0 Z M ${x - r} ${y} a ${r} ${r} 0 1 0 ${2 * r} 0 a ${r} ${r} 0 1 0 ${-2 * r} 0 Z")`;
+
+/** Where the theme was chosen: under the mouse, else at what has the focus. */
+function chosenAt(): [number, number] | undefined {
+  // Not the focus alone: WebKit on macOS gives none to a button that was clicked.
+  const e = window.event;
+  if (e instanceof MouseEvent && e.detail > 0)
+    return [Math.round(e.clientX), Math.round(e.clientY)];
+  const el = document.activeElement?.closest("button, [role=option], input");
+  const at = el?.getBoundingClientRect();
+  if (at?.width) return [Math.round(at.x + at.width / 2), Math.round(at.y + at.height / 2)];
+}
+
+let opening = false;
+
+/**
+ * Change the theme. The new one opens as a circle from what was clicked, under a plain sheet in
+ * the old colour, with a glow in the new accent at its edge. Letting every element change its
+ * colours would be over a thousand animations at once; a copy of the page would hold it twice.
+ * `startViewTransition` is no way either: WebKitGTK aborts the window without a graphics chip.
+ */
+export function openTheme(change: () => void) {
+  const root = document.documentElement;
+  const less = root.dataset.motion === "reduced";
+  // Without a graphics chip the processor draws the edge: a fade gets a fifth more pictures there.
+  const calm = less || root.dataset.drawing === "plain";
+  // The next theme while one opens, as with a held arrow key, shows in the same circle.
+  if (opening) return change();
+  root.classList.add("is-restyling");
+  if (!(less ? systemMoves() : motionOn()) || !canMove()) {
+    change();
+    // The first of these comes before the new colours are drawn.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!opening) root.classList.remove("is-restyling");
+      }),
+    );
+    return;
+  }
+  opening = true;
+  const [w, h] = [window.innerWidth, window.innerHeight];
+  const [x, y] = chosenAt() ?? [w / 2, h / 2].map(Math.round);
+  const far = Math.ceil(Math.hypot(Math.max(x, w - x), Math.max(y, h - y)));
+
+  const sheet = document.createElement("div");
+  sheet.className = "theme-sheet";
+  sheet.style.background = getComputedStyle(root).getPropertyValue("--bg-canvas");
+  const glow = document.createElement("div");
+  glow.className = "theme-glow";
+  glow.style.left = `${x}px`;
+  glow.style.top = `${y}px`;
+  const parts = calm ? [sheet] : [sheet, glow];
+  for (const part of parts) part.setAttribute("aria-hidden", "true");
+  document.body.append(...parts);
+  const done = () => {
+    for (const part of parts) part.remove();
+    root.classList.remove("is-restyling");
+    opening = false;
+  };
+  try {
+    change();
+  } catch (err) {
+    done();
+    throw err;
+  }
+  // The new colours cost a few frames. The circle waits for them, or it would begin half open.
+  requestAnimationFrame(() => {
+    const timing = {
+      duration: atSpeed(less ? HERE : calm ? FAR : OPENING),
+      easing: calm ? "linear" : "cubic-bezier(0.45, 0, 0.25, 1)",
+      fill: "forwards",
+    } as const;
+    const fade = [{ opacity: 1 }, { opacity: 0 }];
+    const open = [
+      { clipPath: around(w, h, x, y, 1), opacity: 0.92 },
+      { clipPath: around(w, h, x, y, far), opacity: 0.5 },
+    ];
+    const run = play(sheet, calm ? fade : open, timing);
+    watchPace(run);
+    run.finished.then(done, done);
+    if (calm) return;
+    // Its bright rim is at 80 % of its size of 256 px: on the edge of the circle.
+    const rim = far / (128 * 0.8);
+    play(
+      glow,
+      [
+        { transform: "scale(0.01)", opacity: 0.55 },
+        { transform: `scale(${rim})`, opacity: 0 },
+      ],
+      timing,
+    );
+  });
 }
 
 /** The app's own mark, which travels between the lock screen and the app. */

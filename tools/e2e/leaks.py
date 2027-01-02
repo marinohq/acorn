@@ -59,6 +59,22 @@ def leaks(args, work, cleanup):
     def times(n, *what):
         return lambda: [there_and_back(*what) for _ in range(n)]
 
+    def themes():
+        """A light look and a dark one. Each opens in a circle that has to be gone afterwards."""
+        a.nav("Appearance")
+        a.click("//*[@role='tab'][normalize-space()='Looks']")
+        a.find("//*[contains(@class, 'look-card')]")
+        card = "document.querySelectorAll('.look-card')[%d].click()"
+        ground = "getComputedStyle(document.documentElement).getPropertyValue('--bg-canvas')"
+        before, circles = a.js(f"return {ground}"), 0
+        for n in (1, 0) * 8:
+            a.js(card % n)
+            circles += a.js("return document.querySelectorAll('.theme-sheet').length")
+            a.gone("//*[@class='theme-sheet' or @class='theme-glow']")
+            e2e.wait_for("the colours", lambda: (a.js(f"return {ground}") != before) == (n == 1))
+        # A very slow computer stops moving things.
+        assert circles > 0 or "ACORN_WEAK" in os.environ, "no theme opened in a circle"
+
     side = key("B", "KeyB", ctrlKey=1, shiftKey=1)
     count = "document.querySelectorAll('%s').length"
     # `pages` ends in Appearance, so what needs the terminal comes first.
@@ -69,6 +85,7 @@ def leaks(args, work, cleanup):
         ),
         "palette": times(16, key("P", "KeyP", ctrlKey=1, shiftKey=1), ESCAPE, count % "[role=dialog]"),
         "pages": pages,
+        "themes": themes,
     }
     grew = {}
     limit = args.limit or 20

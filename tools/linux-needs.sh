@@ -16,7 +16,15 @@ for file in "$@"; do
   out="$work/$seen"
   mkdir -p "$out"
   case "$file" in
-    *.deb) dpkg-deb -x "$file" "$out" ;;
+    *.deb)
+      dpkg-deb -x "$file" "$out"
+      # Or an older system installs it, and the app then doesn't start.
+      depends=$(dpkg-deb -f "$file" Depends)
+      if [[ "$depends" != *"libc6 (>= $promised)"* ]]; then
+        echo "$(basename "$file") doesn't ask for libc6 $promised. It asks for: $depends" >&2
+        bad=1
+      fi
+      ;;
     *.tar.gz) tar -xzf "$file" -C "$out" ;;
     *) cp "$file" "$out/" ;;
   esac

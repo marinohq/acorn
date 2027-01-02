@@ -29,6 +29,7 @@ Everything goes through `./dev`, which runs in the dev container. The host needs
 python3 tools/e2e/bench.py --app <bin> --image <sshd image> [--gpu]  # typing latency, output, memory of a built desktop app
 python3 tools/e2e/smooth.py …same… --gpu   # late frames, drawn by the real graphics chip on a hidden sway screen
 python3 tools/e2e/switches.py …same… --gpu --limit 34   # click-to-screen time of every page and tab, memory after many switches
+python3 tools/e2e/many.py …same… --gpu --limit 50   # 300 servers: every layout, its memory, and how fast a search answers
 python3 tools/e2e/first.py …same… --gpu     # slow frames the first time something is used after a start
 python3 tools/e2e/leaks.py --app <bin> --image <sshd image> --gpu   # sidebar, splits, palette, pages hundreds of times: fails when memory keeps growing (8 min)
 python3 tools/e2e/squeeze.py …same… --gpu   # ten sessions while the memory is taken away and given back: fails when one is lost (4 min)

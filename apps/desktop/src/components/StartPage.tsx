@@ -7,7 +7,10 @@ import { Mascot } from "./Logo";
 import { ServerIcon } from "./ServerIcon";
 
 /** Up to six hosts: the ones used last, then the rest by name. */
-export function recentFirst(hosts: HostSummary[], recentIds: string[]): HostSummary[] {
+export function recentFirst(
+  hosts: readonly HostSummary[],
+  recentIds: readonly string[],
+): HostSummary[] {
   const rank = (h: HostSummary) => {
     const i = recentIds.indexOf(h.id);
     return i < 0 ? recentIds.length : i;

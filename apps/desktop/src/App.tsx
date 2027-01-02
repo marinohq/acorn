@@ -43,6 +43,7 @@ import { type ConnectAttempt, ConnectTimeline } from "./components/ConnectTimeli
 import { ContextMenu } from "./components/ContextMenu";
 import { Fallback } from "./components/Fallback";
 import { GroupPanel } from "./components/GroupPanel";
+import { Home } from "./components/Home";
 import { HostEditorPanel } from "./components/HostEditorPanel";
 import { HostKeyDialog } from "./components/HostKeyDialog";
 import type { HostLinks } from "./components/HostParts";
@@ -97,18 +98,27 @@ import { findGraphicsChip } from "./lib/graphics";
 import { completeHosts } from "./lib/groups";
 import { formatAgo } from "./lib/hostColor";
 import { FILES_WIDTH, type Layout, tabsOnTop } from "./lib/layout";
+import {
+  LINE_NAMES,
+  legibleAccent,
+  legibleLines,
+  legibleTheme,
+  lightnessLimit,
+} from "./lib/legible";
 import { modalHasFocus } from "./lib/modal";
 import {
   ACORN,
   motionOn,
   movePanels,
   noteSoon,
+  openTheme,
   type Rect,
   slideSidebar,
   takeTile,
   whenSettled,
 } from "./lib/motion";
 import { fullName, nextNumber } from "./lib/sessions";
+import { Commands } from "./lib/standing";
 import { isAddressOf } from "./lib/syncServer";
 import { terminalName } from "./lib/terminals";
 import { installTooltips } from "./lib/tooltip";
@@ -223,6 +233,7 @@ import {
   type HostInput,
   type HostKeyIssue,
   type HostSummary,
+  hexToRgb,
   type ImportReport,
   type NewCredentialInput,
   rgbToHex,
@@ -274,6 +285,13 @@ const UI_THEME_VARS = [
   "--text-muted",
   "--accent",
   "--danger",
+  "--text-faint",
+  "--field-border",
+  "--ok",
+  "--warn",
+  "--info",
+  "--violet",
+  "--own-limit",
 ] as const;
 
 const ACTIVITY_WINDOW_MS = 1200;
@@ -288,14 +306,6 @@ function isBrowserPreview(injected?: BackendClient): boolean {
     typeof window !== "undefined" &&
     (!("__TAURI_INTERNALS__" in window) ||
       new URLSearchParams(window.location.search).get("demo") === "1")
-  );
-}
-
-function canCrossFade(level: TerminalSettings["animationLevel"]): boolean {
-  return (
-    typeof document !== "undefined" &&
-    level !== "off" &&
-    !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   );
 }
 
@@ -395,6 +405,8 @@ function AppShell({ client }: { client: BackendClient }) {
   const [serverId, setServerId] = useState<string | null>(null);
   const [filesBeside, setFilesBeside] = useState(false);
   const [findSignal, setFindSignal] = useState(0);
+  /** What the shells run, for the lists that sort by it. */
+  const [running] = useState(() => new Commands());
   const [activity, setActivity] = useState<Map<string, SessionActivity>>(new Map());
 
   const [unsentCopies, setUnsentCopies] = useState<UnsentCopy[] | null>(null);
@@ -439,7 +451,6 @@ function AppShell({ client }: { client: BackendClient }) {
   const [hostKeyBusy, setHostKeyBusy] = useState(false);
   const [connectingIds, setConnectingIds] = useState<Set<string>>(new Set());
   const [sftpSessionId, setSftpSessionId] = useState<string | null>(null);
-  const restyleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [namingWorkspace, setNamingWorkspace] = useState(false);
   const [snippetRun, setSnippetRun] = useState<{
     id: string;
@@ -503,21 +514,11 @@ function AppShell({ client }: { client: BackendClient }) {
       const next = updater(prev);
       const themeChanged =
         next.theme !== prev.theme ||
-        next.uiTheme !== prev.uiTheme ||
+        // By content: the one that was saved is another object after a restart.
+        JSON.stringify(next.uiTheme) !== JSON.stringify(prev.uiTheme) ||
         next.style?.sidebar !== prev.style?.sidebar;
-      // Cross-fade the whole window when the theme changes, so it reads as one
-      // change instead of every surface flipping separately.
-      if (themeChanged && canCrossFade(next.animationLevel)) {
-        // Not `startViewTransition`: WebKitGTK aborts the whole window on it when the
-        // machine has no hardware compositing.
-        const root = document.documentElement;
-        root.classList.add("is-restyling");
-        clearTimeout(restyleTimer.current);
-        restyleTimer.current = setTimeout(() => root.classList.remove("is-restyling"), 300);
-        apply();
-      } else {
-        apply();
-      }
+      if (themeChanged) openTheme(apply);
+      else apply();
     },
     [notify],
   );
@@ -565,24 +566,40 @@ function AppShell({ client }: { client: BackendClient }) {
     root.setAttribute("data-theme", settings.theme);
     root.setAttribute("data-motion", settings.animationLevel ?? "full");
     const ui = settings.uiTheme;
-    if (ui) {
+    const dark = settings.theme === "dark";
+    const colours = ui && legibleTheme(ui, dark);
+    const lines = ui && legibleLines(ui);
+    for (const name of LINE_NAMES) {
+      if (lines) root.style.setProperty(`--hc-${name}`, rgbToHex(lines[name]));
+      else root.style.removeProperty(`--hc-${name}`);
+    }
+    if (ui && colours) {
       const map: Record<(typeof UI_THEME_VARS)[number], string> = {
         "--bg-canvas": rgbToHex(ui.background),
         "--bg-surface": rgbToHex(ui.surface),
         "--bg-elevated": rgbToHex(ui.surface_elevated),
         "--border": rgbToHex(ui.border),
-        "--text-primary": rgbToHex(ui.text),
-        "--text-muted": rgbToHex(ui.text_muted),
-        "--accent": rgbToHex(ui.accent),
-        "--danger": rgbToHex(ui.danger),
+        "--text-primary": rgbToHex(colours.text),
+        "--text-muted": rgbToHex(colours.muted),
+        "--accent": rgbToHex(colours.accent),
+        "--danger": rgbToHex(colours.danger),
+        "--text-faint": rgbToHex(colours.faint),
+        "--field-border": rgbToHex(colours.edge),
+        "--ok": rgbToHex(colours.ok),
+        "--warn": rgbToHex(colours.warn),
+        "--info": rgbToHex(colours.info),
+        "--violet": rgbToHex(colours.violet),
+        "--own-limit": lightnessLimit(ui, dark).toFixed(3),
       };
       for (const k of UI_THEME_VARS) root.style.setProperty(k, map[k]);
     } else {
       for (const k of UI_THEME_VARS) root.style.removeProperty(k);
     }
     const style = settings.style ?? DEFAULT_STYLE;
-    const accent = style.accent ?? (ui ? rgbToHex(ui.accent) : null);
-    if (style.accent) root.style.setProperty("--accent", style.accent);
+    const own = style.accent && hexToRgb(style.accent);
+    const picked = own ? rgbToHex(legibleAccent(own, ui ?? null, dark)) : style.accent;
+    const accent = picked ?? (colours ? rgbToHex(colours.accent) : null);
+    if (picked) root.style.setProperty("--accent", picked);
     if (accent) root.style.setProperty("--on-accent", readableOn(accent));
     else root.style.removeProperty("--on-accent");
     root.style.setProperty("--radius", `${style.radius}px`);
@@ -1380,6 +1397,8 @@ function AppShell({ client }: { client: BackendClient }) {
       setView("terminal");
       setPanes((p) => showIn(p, focusedId, id));
       setFocusedId(id);
+      // Nothing changes for the terminal then, so it wouldn't take the focus by itself.
+      if (viewRef.current === "terminal" && id === focusedId) backToTyping();
     },
     [focusedId],
   );
@@ -1478,6 +1497,8 @@ function AppShell({ client }: { client: BackendClient }) {
         // Also at once: a click or timer before the next render must see that it's connected.
         tabsRef.current = tabsRef.current.map(back);
         setTabs((prev) => prev.map(back));
+        // The last words of the old shell may have been read after its end.
+        running.ended(tabId);
         if (run.ended) {
           if (run.ended.lost) scheduleReconnectRef.current(tabId, attempt + 1);
           return;
@@ -1504,7 +1525,7 @@ function AppShell({ client }: { client: BackendClient }) {
         setKeyQuestions((q) => [...q, { issue, pending: { kind: "tab", tabId } }]);
       }
     },
-    [client, eventsOf, dispatchTabEvent, clearAuthPrompt, setReconnect, settleIn],
+    [client, eventsOf, dispatchTabEvent, clearAuthPrompt, setReconnect, settleIn, running],
   );
 
   reconnectRef.current = (tabId) => void reconnect(tabId, 1);
@@ -1734,16 +1755,22 @@ function AppShell({ client }: { client: BackendClient }) {
     bellRef.current.delete(id);
   }, []);
 
-  const handleBell = useCallback((id: string) => {
+  // Through a ref, as below.
+  const bellFromRef = useRef<(id: string) => void>(() => {});
+  bellFromRef.current = (id) => {
+    // Nobody has to be called to what is in front of them.
+    if (view === "terminal" && visibleIds.has(id) && document.hasFocus()) return;
     bellRef.current.add(id);
     recomputeActivityRef.current();
-  }, []);
+  };
+  const handleBell = useCallback((id: string) => bellFromRef.current(id), []);
 
   // Through a ref, so that no terminal is drawn again when the panels change.
   const commandDoneRef = useRef<(id: string, done: CommandDone) => void>(() => {});
   commandDoneRef.current = (id, done) => {
     const away = !document.hasFocus();
     const onScreen = view === "terminal" && (zoomed ? [focusedId] : paneIds(panes)).includes(id);
+    running.done(id, done, !away && onScreen);
     if (settings.tellWhenDone === false || !worthTelling(done.ms, !away && onScreen)) return;
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return;
@@ -1756,6 +1783,25 @@ function AppShell({ client }: { client: BackendClient }) {
     (id: string, done: CommandDone) => commandDoneRef.current(id, done),
     [],
   );
+
+  const handleCommandStart = useCallback((id: string) => running.started(id), [running]);
+  const handleCommandLeft = useCallback((id: string) => running.ended(id), [running]);
+  useEffect(() => running.keep(new Set(tabs.map((t) => t.id))), [running, tabs]);
+  useEffect(() => () => running.stop(), [running]);
+  useEffect(() => {
+    const look = () => {
+      if (view !== "terminal" || !document.hasFocus()) return;
+      let rang = false;
+      for (const id of visibleIds) {
+        running.seen(id);
+        rang = bellRef.current.delete(id) || rang;
+      }
+      if (rang) recomputeActivityRef.current();
+    };
+    look();
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [running, view, visibleIds]);
 
   const putFile = useCallback(
     async (tab: SessionTabState, folder: string, name: string, bytes: Uint8Array) => {
@@ -1802,11 +1848,11 @@ function AppShell({ client }: { client: BackendClient }) {
       // Worked out here, not in the state updater: React may run that later, and then the
       // timer below would never be set.
       const next = new Map<string, SessionActivity>();
+      const inFront = view === "terminal" && document.hasFocus() ? focusedId : null;
       for (const t of tabs) {
         let a: SessionActivity = "connected";
         if (t.disconnectedReason) a = "closed";
-        else if (bellRef.current.has(t.id) && !(view === "terminal" && t.id === focusedId))
-          a = "attention";
+        else if (bellRef.current.has(t.id) && t.id !== inFront) a = "attention";
         else {
           const age = now - (lastDataRef.current.get(t.id) ?? 0);
           if (age < ACTIVITY_WINDOW_MS) {
@@ -1814,7 +1860,7 @@ function AppShell({ client }: { client: BackendClient }) {
             nextExpireMs = Math.min(nextExpireMs, ACTIVITY_WINDOW_MS - age);
           }
         }
-        if (view === "terminal" && t.id === focusedId) bellRef.current.delete(t.id);
+        if (t.id === inFront) bellRef.current.delete(t.id);
         next.set(t.id, a);
       }
       setActivity((prev) =>
@@ -2522,14 +2568,16 @@ function AppShell({ client }: { client: BackendClient }) {
   const splitTabs = tabs.filter((t) => paneIds(panes).includes(t.id));
   const { layout } = prefs;
   const recentHost = hosts.find((h) => h.id === (serverId ?? prefs.recentHostIds[0]));
-  const page: View | "prompt" =
+  /** The map as a start: the page of the servers, always with the map on it. */
+  const startMap = view === "start" && layout.start === "map";
+  const page: View | "prompt" | "home" =
     view !== "start" && (view !== "server" || recentHost)
       ? view
       : hosts.length === 0
         ? "hosts"
-        : view === "start" && layout.start === "prompt"
-          ? "prompt"
-          : recentHost
+        : view === "start" && (layout.start === "prompt" || layout.start === "home")
+          ? layout.start
+          : recentHost && !startMap
             ? "server"
             : "hosts";
   // The rows of a page come in the first time it is opened. After that it is simply there.
@@ -2546,7 +2594,8 @@ function AppShell({ client }: { client: BackendClient }) {
     ? focusedTab
     : (tabs.find((t) => t.hostId === server?.id && !t.disconnectedReason) ?? null);
   const serverConnected = !!serverTab && !serverTab.disconnectedReason;
-  const showServerHeader = page === "server" || (onTerminal && !!focusedTab && !tabsOnTop(layout));
+  const headerOnTerminal = onTerminal && !!focusedTab && (!tabsOnTop(layout) || layout.way);
+  const showServerHeader = page === "server" || headerOnTerminal;
   const filesShown = filesBeside && layout.files === "beside" && onTerminal && serverConnected;
   const lastSeen = (h: HostSummary) => {
     const at = prefs.lastConnected[h.id];
@@ -2778,7 +2827,7 @@ function AppShell({ client }: { client: BackendClient }) {
       focusedId={focusedId}
       inTerminalView={onTerminal}
       activity={activity}
-      tools={paneTools}
+      tools={layout.way || headerOnTerminal ? undefined : paneTools}
       onSelect={selectTab}
       onClose={closeTab}
       onReorder={(ids) =>
@@ -2793,7 +2842,8 @@ function AppShell({ client }: { client: BackendClient }) {
       onNew={() => setPaletteOpen(true)}
     />
   );
-  const navView: View = page === "prompt" ? "start" : page;
+  const navView: View =
+    page === "prompt" || page === "home" || (startMap && hosts.length > 0) ? "start" : page;
   const showView = (next: View) => {
     // Already there: nothing appears that would take the keyboard back from the button.
     if (next === "terminal" && view === "terminal") backToTyping();
@@ -2804,6 +2854,7 @@ function AppShell({ client }: { client: BackendClient }) {
       view={navView}
       mascotUrl={settings.mascotUrl}
       sessionCount={tabs.length}
+      start={layout.start !== "server" && hosts.length > 0}
       onShowList={layout.list || peek ? undefined : toggleSidebar}
       onView={showView}
       onLock={() => void handleLock()}
@@ -2819,6 +2870,8 @@ function AppShell({ client }: { client: BackendClient }) {
       selectedId={showServerHeader || onTerminal ? (server?.id ?? null) : null}
       focusedId={onTerminal ? focusedId : null}
       showSessions={!tabsOnTop(layout)}
+      order={layout.order}
+      commands={running}
       width={layout.listWidth}
       folded={prefs.foldedGroups}
       onFold={(key) =>
@@ -2889,7 +2942,8 @@ function AppShell({ client }: { client: BackendClient }) {
                 onSection={showSection}
                 onConnect={() => server && void connectHost(server)}
                 onEdit={() => server && setEditingHost(server)}
-                tools={onTerminal && !tabsOnTop(layout) ? paneTools : undefined}
+                way={layout.way}
+                tools={headerOnTerminal ? paneTools : undefined}
                 toolsRef={setHeadTools}
               />
             )}
@@ -3011,6 +3065,8 @@ function AppShell({ client }: { client: BackendClient }) {
                               onBell={handleBell}
                               onTitle={handleTitle}
                               onCommandDone={handleCommandDone}
+                              onCommandStart={handleCommandStart}
+                              onCommandLeft={handleCommandLeft}
                               onFolder={handleFolder}
                               onPutFile={client.putFile ? putFile : undefined}
                               onNotify={notify}
@@ -3167,6 +3223,20 @@ function AppShell({ client }: { client: BackendClient }) {
                           onAdd={() => setEditingHost(null)}
                         />
                       )}
+                      {page === "home" && (
+                        <Home
+                          hosts={hosts}
+                          tabs={tabs}
+                          activity={activity}
+                          commands={running}
+                          recentIds={prefs.recentHostIds}
+                          lastConnected={lastSeen}
+                          onSession={selectTab}
+                          onOpen={(h) => void connectHost(h)}
+                          onBrowse={() => setView("hosts")}
+                          onAdd={() => setEditingHost(null)}
+                        />
+                      )}
                       {page === "hosts" && (
                         <HostsView
                           hosts={hosts}
@@ -3178,13 +3248,16 @@ function AppShell({ client }: { client: BackendClient }) {
                           onDetailsChange={(open) =>
                             updatePrefs((p) => ({ ...p, hostDetails: open }))
                           }
-                          layout={prefs.hostsLayout}
+                          layout={startMap ? "map" : prefs.hostsLayout}
                           recentHostIds={prefs.recentHostIds}
                           hostColors={prefs.hostColors}
                           lastConnected={prefs.lastConnected}
                           connectingIds={connectingIds}
                           openSessionsByHost={openSessionsByHost}
-                          onLayoutChange={(l) => updatePrefs((p) => ({ ...p, hostsLayout: l }))}
+                          onLayoutChange={(l) => {
+                            updatePrefs((p) => ({ ...p, hostsLayout: l }));
+                            if (startMap) setView("hosts");
+                          }}
                           onConnect={(h) => void connectHost(h)}
                           onEdit={(h) => setEditingHost(h)}
                           onEditGroup={client.saveGroup ? setEditingGroup : undefined}

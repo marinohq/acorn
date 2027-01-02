@@ -26,7 +26,29 @@ The words are saved on this computer without encryption, so don't use a secret. 
 
 `Ctrl+Shift+↑` and `Ctrl+Shift+↓` jump from one command to the next. The bar above the terminal can **copy the output of the last command**.
 
-Both need a shell that marks its prompt, a convention called OSC 133. Fish does this by itself. Bash and zsh need it set up on the server.
+Both need a shell that marks its commands. So do the message when a long command ends and the **Watch** layout.
+
+### Let the shell mark its commands
+
+Fish 4 and newer does this by itself. For bash and zsh, add these lines at the **end** of the file on the server, then connect again. They work in every terminal that knows the convention (OSC 133). Programs that draw the whole screen, such as tmux, don't pass the marks on. Neither does Mosh.
+
+Bash 4.4 or newer, `~/.bashrc`:
+
+```sh
+acorn_end() { local code=$?; printf '\e]133;D;%s\a' "$code"; return "$code"; }
+PROMPT_COMMAND="acorn_end${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+PS1='\[\e]133;A\a\]'"$PS1"
+PS0='\e]133;C\a'
+```
+
+Zsh, `~/.zshrc`:
+
+```sh
+acorn_start() { printf '\e]133;C\a' }
+acorn_end() { printf '\e]133;D;%s\a\e]133;A\a' $? }
+preexec_functions+=(acorn_start)
+precmd_functions=(acorn_end $precmd_functions)
+```
 
 ### Suggestions
 

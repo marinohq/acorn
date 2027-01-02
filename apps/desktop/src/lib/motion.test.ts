@@ -9,6 +9,7 @@ import {
   movePanels,
   msUntilRest,
   noteSoon,
+  openTheme,
   panelFrames,
   QUICK,
   slideSidebar,
@@ -22,6 +23,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   document.documentElement.removeAttribute("data-motion");
   delete (Element.prototype as Partial<Element>).animate;
+  vi.unstubAllGlobals();
 });
 
 it("slides or fades a panel, and never stretches its text", () => {
@@ -181,4 +183,117 @@ it("shows small news at once, but together and once when panels have come to res
   vi.runAllTimers();
   expect(done).toEqual(["title", "title", "light"]);
   vi.useRealTimers();
+});
+
+/** Every animation that was begun, each ended by hand. */
+function byHand() {
+  vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => setTimeout(() => f(0)));
+  const runs: { el: HTMLElement; frames: Keyframe[]; end: () => void; cancel: () => void }[] = [];
+  Element.prototype.animate = vi.fn(function (this: HTMLElement, frames: Keyframe[]) {
+    let end = () => {};
+    const finished = new Promise<void>((ok) => {
+      end = ok;
+    });
+    const run = { el: this, frames, end, cancel: vi.fn(), finished };
+    runs.push(run);
+    return run;
+  }) as unknown as Element["animate"];
+  return runs;
+}
+const sheets = () => document.querySelectorAll(".theme-sheet, .theme-glow").length;
+/** After the frames that were asked for, and what they ask for. */
+const settled = () => new Promise((r) => setTimeout(r, 30));
+
+it("opens a new theme from what was clicked, and leaves nothing behind", async () => {
+  const runs = byHand();
+  const root = document.documentElement;
+  root.setAttribute("data-motion", "full");
+  root.style.setProperty("--bg-canvas", "#211916");
+  document.body.innerHTML = "<button>Light</button>";
+  const button = document.querySelector("button") as HTMLButtonElement;
+  button.getBoundingClientRect = () => new DOMRect(100, 50, 40, 20);
+  button.focus();
+  openTheme(() => root.style.setProperty("--bg-canvas", "#ffffff"));
+  const sheet = document.querySelector<HTMLElement>(".theme-sheet");
+  expect(sheet?.style.background, "the old colour").toMatch(/#211916|rgb\(33, 25, 22\)/);
+  expect(root.classList, "no element fades by itself").toContain("is-restyling");
+  await settled();
+  expect(runs.map((r) => r.el.className)).toEqual(["theme-sheet", "theme-glow"]);
+  expect(String(runs[0]?.frames[0]?.clipPath)).toContain("M 119 60 a 1 1");
+  // The next one while it opens: no second sheet.
+  const next = vi.fn();
+  openTheme(next);
+  expect(next).toHaveBeenCalledTimes(1);
+  expect(sheets()).toBe(2);
+  for (const run of runs) run.end();
+  await settled();
+  expect(sheets()).toBe(0);
+  expect(root.classList).not.toContain("is-restyling");
+  for (const run of runs) expect(run.cancel, "WebKitGTK keeps it otherwise").toHaveBeenCalled();
+  // With the mouse from under it. WebKit on macOS gives no focus to a button that was clicked.
+  button.blur();
+  button.addEventListener("click", () => openTheme(() => {}));
+  button.dispatchEvent(new MouseEvent("click", { detail: 1, clientX: 7, clientY: 9 }));
+  expect(sheets(), "and again").toBe(2);
+  await settled();
+  expect(String(runs[2]?.frames[0]?.clipPath)).toContain("M 6 9 a 1 1");
+  for (const run of runs) run.end();
+  await settled();
+  root.removeAttribute("style");
+});
+
+it("changes the theme without a circle for those who want less motion", async () => {
+  const runs = byHand();
+  const root = document.documentElement;
+  const change = vi.fn();
+  root.setAttribute("data-motion", "reduced");
+  openTheme(change);
+  await settled();
+  expect(runs).toHaveLength(1);
+  expect(runs[0]?.frames, "a short fade").toEqual([{ opacity: 1 }, { opacity: 0 }]);
+  runs[0]?.end();
+  await settled();
+  // Nor where the processor would have to draw it.
+  root.setAttribute("data-motion", "full");
+  root.setAttribute("data-drawing", "plain");
+  openTheme(change);
+  await settled();
+  root.removeAttribute("data-drawing");
+  expect(runs).toHaveLength(2);
+  expect(runs[1]?.frames).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+  runs[1]?.end();
+  await settled();
+  root.setAttribute("data-motion", "off");
+  openTheme(change);
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  for (const level of ["full", "reduced"]) {
+    root.setAttribute("data-motion", level);
+    openTheme(change);
+  }
+  await settled();
+  expect(runs).toHaveLength(2);
+  expect(sheets()).toBe(0);
+  expect(change).toHaveBeenCalledTimes(5);
+});
+
+it("takes the sheet away when a theme can't be applied", () => {
+  byHand();
+  document.documentElement.setAttribute("data-motion", "full");
+  const broken = () => {
+    throw new Error("no");
+  };
+  expect(() => openTheme(broken)).toThrow("no");
+  expect(sheets()).toBe(0);
+  expect(document.documentElement.classList).not.toContain("is-restyling");
+});
+
+it("changes everything at once where nothing can move, not one part after the other", async () => {
+  byHand();
+  const root = document.documentElement;
+  root.setAttribute("data-motion", "off");
+  const during: boolean[] = [];
+  openTheme(() => during.push(root.classList.contains("is-restyling")));
+  expect(during).toEqual([true]);
+  await settled();
+  expect(root.classList).not.toContain("is-restyling");
 });

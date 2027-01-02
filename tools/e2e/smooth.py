@@ -73,6 +73,7 @@ def measure(args, work, cleanup):
             if undo:
                 a.js(undo)
                 time.sleep(0.35)
+                a.gone("//*[@class='theme-sheet']")  # Or the next theme gets no circle of its own.
         out[name] = tuple(statistics.median(v) for v in (worst, late, frames))
 
     escape = key("Escape", "Escape")
@@ -81,6 +82,17 @@ def measure(args, work, cleanup):
     watch("host editor", (press("Edit e2e-pw"), escape))
     for page in ("Snippets", "Appearance", "Hosts"):
         watch(f"page: {page}", press(page))
+    a.nav("Appearance")
+    a.click("//*[@role='tab'][normalize-space()='Looks']")
+    a.find("//*[contains(@class, 'look-card')]")
+    time.sleep(1)
+    card = "document.querySelectorAll('.look-card')[%d].click()"
+    # Counted while it opens: a change without movement would give good numbers for nothing.
+    count = "; setTimeout(() => (window.sheets = (window.sheets ?? 0) + document.querySelectorAll('.theme-sheet').length), 60)"
+    watch("another theme", (card % 1 + count, card % 0), 700)
+    sheets = a.js("return window.sheets")
+    assert sheets == 3, f"{sheets} of 3 themes opened with movement"
+    a.nav("Hosts")
     a.click("//button[@aria-label='Connect to e2e-pw']")
     a.click(button("Trust and connect"))
     a.fill(f"{DIALOG}{field('Password')}", PASSWORD)

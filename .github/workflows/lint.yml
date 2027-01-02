@@ -181,6 +181,9 @@ jobs:
           print("All workflow actions are pinned to 40-char commit SHAs.")
           PY
 
+      - name: No key twice in a JSON file
+        run: tools/json-twice.py
+
       - name: Run actionlint
         run: |
           docker run --rm -v "$PWD:/repo:ro" -w /repo \

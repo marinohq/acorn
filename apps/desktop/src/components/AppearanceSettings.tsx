@@ -544,9 +544,32 @@ function LayoutGroup({
         value={layout.start}
         onChange={(start) => onLayout({ start })}
         options={[
-          { value: "server", label: "The last server" },
-          { value: "prompt", label: "A prompt with every server" },
+          { value: "server", label: "Last server" },
+          { value: "prompt", label: "Prompt" },
+          { value: "home", label: "Where you left off" },
+          { value: "map", label: "Map" },
         ]}
+      />
+      <ChoiceRow
+        label="Sessions in the sidebar"
+        note={
+          layout.order !== "needs"
+            ? undefined
+            : layout.sessions === "tabs" || !layout.list
+              ? "Sessions are sorted once they are shown in the sidebar."
+              : "First what needs you (a command failed, the connection was lost, or the terminal bell), then running, finished and quiet. Commands are followed in shells that mark them, as fish 4 does. Others need one setting on the server."
+        }
+        value={layout.order}
+        onChange={(order) => onLayout({ order })}
+        options={[
+          { value: "place", label: "Under their server" },
+          { value: "needs", label: "What needs you first" },
+        ]}
+      />
+      <SwitchRow
+        label="Draw the way to the server above its terminal"
+        checked={layout.way}
+        onChange={(way) => onLayout({ way })}
       />
     </SettingGroup>
   );

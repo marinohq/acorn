@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Three more [layouts](docs/themes-and-external-terminals.md#layout), and every part of one can be changed by itself. **Den** starts where you left off, **Route** starts with the map and draws the way above the terminal, and **Watch** sorts your sessions: what needs you, what runs, what finished.
+- A look named Den, in the colours of the chipmunk.
 - Hardware security keys, such as a YubiKey, sign in through the SSH agent of your computer. [How](docs/vault-and-recovery.md#use-a-hardware-security-key).
 - **Choose…** beside every path opens the window of your system: for a backup, a sync folder, or the file of another app.
 - `acorn-tui connect --address` uses another saved address of a host. A server opened in another terminal now goes to the address you chose in Acorn.
@@ -152,6 +154,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- A new theme opens as a circle from where you clicked, with a glow in its accent colour. It takes two animations instead of over a thousand, so it runs smoother, and memory no longer grows with every change on Linux. With reduced motion, or without a graphics chip, it is a short fade, with motion off it changes at once.
 - In the host search, `Enter` marks the best of several results, and a second `Enter` connects. Results are listed best first.
 - One name for each thing: **No group**, **Direct** on the map, and **From Tailscale or NetBird** for importing devices.
 - The health check's findings open the host they are about, and say in plain words what is wrong and where to change it.
@@ -199,6 +202,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Every theme can be read, also one of your own. Acorn moves a colour that is too faint for its background just far enough. Before, the colours for staging, development and warnings were made for our own backgrounds only.
+- The `.deb` says that it needs glibc 2.35, so an older system refuses it instead of installing an app that doesn't start.
 - A private key that is damaged, or whose passphrase is missing or wrong, is refused when you add it. Before, only connecting failed.
 - The Linux packages start on Ubuntu 22.04 and Debian 12, as promised. They needed a newer system.
 - **Install on server** works where the login shell is `fish` or `csh`, and sets the SELinux label that servers such as Fedora need.
@@ -253,6 +258,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The button that leaves zen mode lay over the terminal's own buttons. It is now one of them. Other pages keep their navigation when you go there from zen mode.
 - The files panel beside a terminal showed no files on a low screen.
 - The find field fell apart into several rows in a narrow panel, "Connection lost" lay over the mark of a production server, and a long list of transfers pushed the files away.
+- A message that stays, such as the one about sessions closed by a lock, moved the icons at the side up. A click at that moment opened the page next to the one you meant. They keep their place now.
 - Several sessions in the same folder all had the same name in the sidebar. They are numbered now.
 - Typing and output take about half the work: the light of a working session no longer pulses. The cursor stops blinking after 20 quiet seconds.
 - Memory no longer keeps growing on Linux while you move between pages. WebKitGTK kept every page that had a form or an unfinished animation, and emptied its caches only at 1 GB.

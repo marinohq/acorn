@@ -12,6 +12,7 @@ import glob
 import argparse
 import base64
 import ctypes
+import fcntl
 import hmac
 import json
 import os
@@ -80,6 +81,18 @@ def totp():
     at = digest[19] & 15
     code = struct.unpack(">I", digest[at : at + 4])[0] & 0x7FFFFFFF
     return f"{code % 1_000_000:06}"
+
+
+def wait_for_mosh_port():
+    """Mosh answers on one fixed port. Two runs at once would share it, and one of them fails."""
+    path = os.path.join(tempfile.gettempdir(), f"acorn-e2e-mosh-{os.getuid()}.lock")
+    lock = open(path, "w")  # Held until this process ends, however it ends.
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("waiting for another run to end: both need UDP port 60001", flush=True)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
 
 
 class Server:
@@ -1169,6 +1182,29 @@ class Journeys:
         assert big[0] > small[0] * 1.1 and big[1] > small[1] * 1.1, (small, big)
         assert big[2] < 60 and big[3] <= 0, big
 
+    def messages_leave_the_icons_where_they_are(self):
+        """One came right after unlocking, and a click on Vault opened Extensions."""
+        a = self.app
+        place = (
+            "const q = s => document.querySelector(s).getBoundingClientRect();"
+            "return [q('.rail button:last-of-type').top, innerHeight - q('.main').bottom,"
+            " innerHeight - q('.tree').bottom]"
+        )
+        strip = "document.documentElement.style.setProperty('--strip', arguments[0])"
+        panels = "document.documentElement.setAttribute('data-panels', arguments[0])"
+        was = a.js("return document.documentElement.style.getPropertyValue('--strip')")
+        solid = a.js("return document.documentElement.getAttribute('data-panels')")
+        try:
+            for look in ("solid", "glass"):
+                a.js(panels, look)
+                a.js(strip, "0px")
+                icon, main, tree = a.js(place)
+                a.js(strip, "90px")
+                assert a.js(place) == [icon, main + 90, tree + 90], (look, a.js(place))
+        finally:
+            a.js(strip, was)
+            a.js(panels, solid)
+
     def the_browser_is_not_showing(self):
         """No page zoom, reload or context menu: this is an app, not a web page."""
         blocked = self.app.js(
@@ -1334,8 +1370,40 @@ class Journeys:
             a.click(button("Undo") if kind == "Looks" else "//button[contains(@class, 'theme-card')]")
         a.nav("Terminals")
 
+    def every_look_can_be_read(self):
+        """Our colours for states stood on the backgrounds of other themes, where they were too faint."""
+        a = self.app
+        with open(os.path.join(os.path.dirname(__file__), "contrast.js"), encoding="utf-8") as f:
+            measure = f.read()
+        a.nav("Appearance")
+        a.js("[...document.querySelectorAll('[role=tab]')].find(t => t.textContent.trim() === 'Looks').click()")
+        count = "return document.querySelectorAll('.look-card').length"
+        wait_for("the looks", lambda: a.js(count) > 20)
+        # Colours fade from one look to the next. Measured half way, they would be neither.
+        a.js("const s = document.createElement('style'); s.id = 'still';"
+             "s.textContent = '*, *::before, *::after { transition: none !important }';"
+             "document.head.append(s)")
+        # Notices of the journey before are faint while they go. Errors stay, and are measured.
+        wait_for("old notices to go", lambda: not a.js(
+            "return [...document.querySelectorAll('.toast, .toast-line')]"
+            ".some(t => t.textContent.includes('Theme: '))"), timeout=30)
+        bad = {}
+        for n in range(a.js(count)):
+            name = a.js("const c = document.querySelectorAll('.look-card')[arguments[0]];"
+                        "c.click(); return c.textContent.trim().slice(-30)", n)
+            # Marked as the chosen one in the same step as its colours are set.
+            wait_for(f"the look {name}", lambda n=n: a.js(
+                "return document.querySelectorAll('.look-card')[arguments[0]].matches("
+                "'[aria-pressed=true], [aria-checked=true], .is-active, .is-selected')", n))
+            # The cards show other looks in those looks' own colours.
+            if faint := a.js(measure, ".look-card"):
+                bad[name] = faint
+        a.js("document.getElementById('still').remove()")
+        a.click(button("Undo"))
+        assert not bad, f"too faint to read: {bad}"
+
     def the_layout_changes_without_closing_anything(self):
-        """Both presets and each switch, with the same shell alive throughout."""
+        """Every preset and each switch, with the same shell alive throughout."""
         a = self.app
 
         def alive(mark):
@@ -1351,7 +1419,7 @@ class Journeys:
         a.find("//aside[starts-with(@aria-label, 'Files on')]//section[@aria-label='Server']")
         a.nav("Appearance")
         a.click("//button[@role='tab'][normalize-space()='Interface']")
-        for choice in ("Tabs on top", "On their own page", "A prompt with every server"):
+        for choice in ("Tabs on top", "On their own page", "Prompt"):
             a.click(button(choice))
         alive("switches")
         a.nav("Appearance")
@@ -1365,6 +1433,33 @@ class Journeys:
         a.click("//button[@role='radio'][contains(., 'Servers')]")
         a.find("//nav[@aria-label='Main']")
         alive("servers")
+
+    def sessions_are_sorted_by_what_needs_you(self):
+        """Watch: a real shell runs, fails out of sight, and comes first until somebody looks."""
+        a = self.app
+
+        def layout(name):
+            a.nav("Appearance")
+            a.click("//button[@role='tab'][normalize-space()='Interface']")
+            a.click(f"//button[@role='radio'][contains(., '{name}')]")
+
+        def line(part):
+            return f"//*[@role='tablist'][@aria-label='{part}']//*[@role='tab'][contains(., 'e2e-bastion')]"
+
+        layout("Watch")
+        a.click("(//*[@role='tab'][contains(., 'e2e-bastion')])[1]")
+        a.js("document.querySelector('.slot:not([hidden]) .xterm-helper-textarea').focus()")
+        a.terminal_has_keyboard()
+        # What a shell with marks prints around a command.
+        marks = "printf '\\e]133;A\\a\\e]133;C\\a'; sleep 25; (exit 3); printf '\\e]133;D;%s\\a' $?"
+        a.keys(marks + ENTER)
+        a.find(line("Running"))
+        a.click("//nav[@aria-label='Main']//button[@aria-label='Start']")
+        a.find(line("Needs you"), 60)
+        a.find("//h1[normalize-space()='1 session needs you']")
+        a.click("//button[contains(@class, 'home-card')][contains(., 'exit code 3')]")
+        a.find(line("Quiet"))
+        layout("Servers")
 
     def three_panels_keep_their_shells(self):
         """More than two panels, with every text row inside its own panel."""
@@ -1738,6 +1833,7 @@ class Journeys:
         a_host_opens_in_kitty,
         mosh_outlives_its_ssh_connection,
         a_big_window_gets_bigger_text,
+        messages_leave_the_icons_where_they_are,
         the_browser_is_not_showing,
         every_page_can_be_read,
         about_lists_the_software_inside,
@@ -1745,7 +1841,9 @@ class Journeys:
         a_device_is_plugged_into_another,
         looks_restyle_the_running_app,
         every_theme_and_look_can_be_worn,
+        every_look_can_be_read,
         the_layout_changes_without_closing_anything,
+        sessions_are_sorted_by_what_needs_you,
         the_sidebar_folds_away,
         three_panels_keep_their_shells,
         files_go_from_server_to_server,
@@ -1766,6 +1864,8 @@ def start(args, work, cleanup):
     home = os.path.join(work, "home")
     os.makedirs(os.path.join(home, ".ssh"), mode=0o700)
     servers = []
+    # Given back last, when the servers are gone.
+    cleanup.append(wait_for_mosh_port().close)
     for auth in ("password", "otp", "key", "both"):
         servers.append(Server(args.engine, args.image, auth))
         cleanup.append(servers[-1].stop)
