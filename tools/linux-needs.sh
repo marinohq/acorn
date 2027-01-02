@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fails when a Linux package needs a newer glibc than the oldest systems we promise have:
 # Ubuntu 22.04 has 2.35, Debian 12 has 2.36. Takes .deb files, .tar.gz files and programs.
+# A .deb also has to ask for that glibc itself, so that an older system refuses it.
 set -euo pipefail
 promised=2.35
 

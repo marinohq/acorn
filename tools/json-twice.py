@@ -4,6 +4,7 @@
 Programs keep the last one and drop the other without a word. That way a package lost what it needs.
 """
 import json
+import os
 import subprocess
 import sys
 
@@ -21,11 +22,25 @@ def twice(text):
     return found
 
 
+def ours():
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "*.json"], capture_output=True, text=True
+    )
+    if listed.returncode == 0:
+        return [path for path in listed.stdout.split("\0") if path]
+    # In the container, a second working copy has no git: that is in a folder outside of it.
+    skip = {".git", "node_modules", "target", "dist", "localspace"}
+    found = []
+    for folder, below, names in os.walk("."):
+        below[:] = [name for name in below if name not in skip]
+        found += [os.path.join(folder, name) for name in names if name.endswith(".json")]
+    return found
+
+
 def main():
     assert twice('{"a":{"b":1,"b":2}}') == ["b"], "this check finds nothing any more"
-    files = sys.argv[1:] or subprocess.run(
-        ["git", "ls-files", "-z", "*.json"], capture_output=True, check=True, text=True
-    ).stdout.strip("\0").split("\0")
+    files = sys.argv[1:] or ours()
+    assert files, "no JSON file found: started in the wrong folder?"
     bad = 0
     for path in files:
         with open(path, encoding="utf-8") as file:

@@ -44,7 +44,7 @@ Set `ACORN_VAULT_DB` to use a different file, for example from a portable USB dr
 - **Push a tag** such as `v0.1.0`. It has to be the version in `Cargo.toml`, `apps/desktop/src-tauri/Cargo.toml` and `apps/desktop/package.json`; `tools/version.sh` checks that: the installers, optional Linux `acorn-tui` tarball, `SHA256SUMS.txt`, CycloneDX SBOMs (`sbom-rust-desktop.cdx.json`, `sbom-rust-tui.cdx.json`, `sbom-frontend-licenses.json`), and SLSA build provenance attestations are attached to a **draft** GitHub release. Nothing is public until a maintainer opens the draft and clicks **Publish**.
 - **Run it manually** (Actions → release → Run workflow): the installers, checksums, and SBOMs are uploaded as run artifacts for 14 days. No release is created.
 
-Linux packages run on the system they were built on and on newer ones, not on older ones. The workflows therefore build them in an Ubuntu 22.04 container, and `tools/linux-needs.sh` fails if one needs more. A package you build yourself needs at least your own system.
+Linux packages run on the system they were built on and on newer ones, not on older ones. The workflows therefore build them in an Ubuntu 22.04 container, and `tools/linux-needs.sh` fails if one needs more, or if the `.deb` doesn't ask for glibc 2.35 itself. A package you build yourself needs at least your own system.
 
 Installers can't be cross-compiled reliably (WebView2, codesign and AppImage tooling are OS-specific). Use the workflow, or build on each OS.
 
