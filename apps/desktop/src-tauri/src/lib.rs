@@ -1588,7 +1588,7 @@ async fn open_session(
         quantum_safe: i.quantum_safe(),
         cipher: i.cipher.clone(),
         host_key: i.host_key_alg.clone(),
-        strict: i.strict_kex,
+        strict: !i.open_to_terrapin,
     });
     let host_fingerprint = negotiated.map(|i| i.host_fingerprint).unwrap_or_default();
     let mut notice = None;

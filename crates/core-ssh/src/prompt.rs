@@ -81,16 +81,36 @@ pub(crate) fn is_password_challenge(fields: &[AuthPromptField]) -> bool {
     !field.echo && label.contains("password") && !one_time.iter().any(|w| label.contains(w))
 }
 
+/// Turns the direction of a text around, or draws nothing. Without U+200C and U+200D, which
+/// Persian and some emoji need. The desktop app has the same list in `shownName.ts`.
+#[must_use]
+pub const fn is_misleading(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{115f}'
+            | '\u{1160}'
+            | '\u{180e}'
+            | '\u{200b}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{3164}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
 /// Make server-supplied text safe to show: no control or bidi-override characters,
 /// bounded length.
 #[must_use]
 pub fn clean_text(text: &str) -> String {
     text.chars()
-        .filter(|c| {
-            *c == '\n'
-                || !(c.is_control()
-                    || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
-        })
+        .filter(|c| *c == '\n' || !(c.is_control() || is_misleading(*c)))
         .take(MAX_TEXT_CHARS)
         .collect::<String>()
         .trim()

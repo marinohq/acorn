@@ -22,6 +22,8 @@ Under **Vault & sync → Sync**, **Computers** lists every computer that has wri
 
 The name is the one your system has for the computer. It is stored encrypted, so only your own computers can read it. The list doesn't lock anybody out: if a computer was stolen, change the passwords and replace the keys that were in its vault.
 
+If the file of a computer that synced before is not in the folder, Acorn says so below the list. That is normal after moving the folder, or while files still arrive. Otherwise somebody may have taken it away, to hide that they hold back changes.
+
 ### What someone with access to the folder can see
 
 - Every item is encrypted with your vault key. Your master password is needed to read any of it, so choose a strong one: the folder contains what is needed to try passwords against.

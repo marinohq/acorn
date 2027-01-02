@@ -192,7 +192,7 @@ export function FilePane({
   const hiddenCount = all.length - visible.length;
   // A search narrows what is shown, not what is ticked.
   const chosen = visible.filter((e) => selected.has(e.path));
-  const entries = search(visible, query, (e) => [e.name]);
+  const entries = search(visible, query, (e) => [shownName(e.name), e.name]);
   const toggle = (path: string) =>
     setSelected((prev) => {
       const next = new Set(prev);

@@ -410,7 +410,7 @@ fn an_existing_vault_still_opens_after_the_schema_change() {
     let raw = rusqlite::Connection::open(&path).unwrap();
     raw.execute_batch(
         "DROP TABLE item_versions; DROP TABLE sync_devices;
-         DELETE FROM schema_migrations WHERE version >= 3;
+         DELETE FROM schema_migrations WHERE version = 3;
          CREATE TABLE sync_folders (vault_id BLOB NOT NULL, folder TEXT NOT NULL,
             sequence INTEGER NOT NULL, header_digest BLOB NOT NULL, PRIMARY KEY (vault_id, folder),
             FOREIGN KEY (vault_id) REFERENCES vaults(vault_id) ON DELETE CASCADE);

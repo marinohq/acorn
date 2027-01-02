@@ -648,6 +648,8 @@ export interface SyncComputer {
   /** By its own clock. */
   wroteAt: number | null;
   isThis: boolean;
+  /** It synced before, and its file isn't in the folder. */
+  missing?: boolean;
 }
 
 /** What bringing back a backup did. */

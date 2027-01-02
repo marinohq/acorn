@@ -53,27 +53,55 @@ pub(crate) async fn dial(
 /// when nobody waits for it any more, for as long as the server sends something or just stays.
 pub(crate) struct Line<S> {
     stream: S,
+    // One for each direction: they wait at the same time, maybe in two tasks.
+    reading: End,
+    writing: End,
+}
+
+pub(crate) struct Keep([oneshot::Sender<()>; 2]);
+
+impl Keep {
+    pub(crate) fn it(self) {
+        for side in self.0 {
+            let _ = side.send(());
+        }
+    }
+}
+
+struct End {
     given_up: Option<oneshot::Receiver<()>>,
     over: bool,
 }
 
-pub(crate) struct Keep(oneshot::Sender<()>);
-
-impl Keep {
-    pub(crate) fn it(self) {
-        let _ = self.0.send(());
+impl End {
+    fn is_reached(&mut self, cx: &mut Context<'_>) -> bool {
+        if let Some(given_up) = &mut self.given_up
+            && let Poll::Ready(said) = Pin::new(given_up).poll(cx)
+        {
+            self.given_up = None;
+            self.over = said.is_err();
+        }
+        self.over
     }
 }
 
 impl<S> Line<S> {
     pub(crate) fn new(stream: S) -> (Self, Keep) {
-        let (keep, given_up) = oneshot::channel();
+        let side = || {
+            let (keep, given_up) = oneshot::channel();
+            let end = End {
+                given_up: Some(given_up),
+                over: false,
+            };
+            (keep, end)
+        };
+        let ((keep_reading, reading), (keep_writing, writing)) = (side(), side());
         let line = Self {
             stream,
-            given_up: Some(given_up),
-            over: false,
+            reading,
+            writing,
         };
-        (line, Keep(keep))
+        (line, Keep([keep_reading, keep_writing]))
     }
 }
 
@@ -83,13 +111,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for Line<S> {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
-        if let Some(given_up) = &mut self.given_up
-            && let Poll::Ready(said) = Pin::new(given_up).poll(cx)
-        {
-            self.given_up = None;
-            self.over = said.is_err();
-        }
-        if self.over {
+        if self.reading.is_reached(cx) {
             return Poll::Ready(Ok(())); // nothing read: the end
         }
         Pin::new(&mut self.stream).poll_read(cx, buf)
@@ -102,6 +124,9 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Line<S> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<std::io::Result<usize>> {
+        if self.writing.is_reached(cx) {
+            return Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()));
+        }
         Pin::new(&mut self.stream).poll_write(cx, buf)
     }
 
@@ -210,6 +235,26 @@ mod tests {
     use tokio::io::duplex;
 
     use super::*;
+
+    /// The other side neither sends nor takes anything more.
+    #[tokio::test]
+    async fn a_line_that_is_given_up_ends_in_both_directions() {
+        let (ours, _theirs) = duplex(8);
+        let (line, keep) = Line::new(ours);
+        let (mut reads, mut writes) = tokio::io::split(line);
+        let reading = tokio::spawn(async move { reads.read(&mut [0; 8]).await });
+        let writing = tokio::spawn(async move { writes.write_all(&[0; 64]).await });
+        tokio::task::yield_now().await;
+        drop(keep);
+        assert_eq!(reading.await.unwrap().unwrap(), 0);
+        assert!(writing.await.unwrap().is_err());
+
+        let (ours, mut theirs) = duplex(8);
+        let (mut line, keep) = Line::new(ours);
+        keep.it();
+        line.write_all(b"on").await.unwrap();
+        theirs.read_exact(&mut [0; 2]).await.unwrap();
+    }
 
     /// Plays the proxy: expects `asks` and gives `answers`, one after the other.
     async fn play<const N: usize>(

@@ -25,3 +25,12 @@ it("shows nothing before the first sync", async () => {
   await Promise.resolve();
   expect(container).toBeEmptyDOMElement();
 });
+
+it("says that a computer's file is not there, without making it look like a computer", async () => {
+  const one = { name: "laptop", wroteAt: 1, isThis: true };
+  const gone = { name: null, wroteAt: null, isThis: false, missing: true };
+  const client = Object.assign(new MockBackend(), { syncComputers: async () => [one, gone] });
+  render(<SyncComputers client={client} after={null} />);
+  expect(await screen.findByText(/1 computer synced here before/)).toBeInTheDocument();
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+});

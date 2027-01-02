@@ -19,7 +19,6 @@
 //! Reading and writing the folder can take long, so [`read_folder`] and [`Outgoing::write`] need
 //! neither the vault nor the database.
 
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
@@ -120,6 +119,9 @@ pub struct SyncComputer {
     /// When it last changed something in the folder, by its own clock.
     pub wrote_at: Option<Timestamp>,
     pub is_this: bool,
+    /// It synced before, and the folder has no file of it that can be used. That is so after moving
+    /// the folder, or if somebody holds back what that computer wrote.
+    pub missing: bool,
 }
 
 /// All that is needed to see which format a file has.
@@ -475,25 +477,6 @@ struct Checked {
     ignored_files: usize,
 }
 
-impl Checked {
-    /// Nobody has synced this vault here yet.
-    fn is_empty(&self) -> bool {
-        let Bad {
-            items,
-            devices,
-            unread_items,
-            unread_devices,
-        } = &self.bad;
-        self.vault.is_none()
-            && self.devices.is_empty()
-            && self.items.is_empty()
-            && items.is_empty()
-            && devices.is_empty()
-            && unread_items.is_empty()
-            && unread_devices.is_empty()
-    }
-}
-
 impl FolderContents {
     fn check(self, vault_id: VaultId, signer: &Signer<'_>) -> Result<Checked, SyncError> {
         // A bad one is left out and written again, so that it can't lock anybody out.
@@ -547,7 +530,6 @@ pub struct Outgoing {
     files: Vec<(PathBuf, Vec<u8>)>,
     own_device: Tag,
     devices: BTreeMap<Tag, u64>,
-    gone: BTreeSet<Tag>,
     report: SyncReport,
 }
 
@@ -623,8 +605,7 @@ impl Outgoing {
         written: Result<(), SyncError>,
     ) -> (SyncReport, Result<(), SyncError>) {
         let done = written.and_then(|()| {
-            let (own, devices, gone) = (self.own_device, &self.devices, &self.gone);
-            Ok(store.save_sync_devices(self.vault_id, own, devices, gone)?)
+            Ok(store.save_sync_devices(self.vault_id, self.own_device, &self.devices)?)
         });
         self.report.not_written = done.as_ref().err().map(ToString::to_string);
         (self.report, done)
@@ -691,26 +672,16 @@ fn merge(
     accept: Accept,
 ) -> Result<(SyncChanges, Outgoing), SyncError> {
     let vault_id = vault.vault_id();
-    // Each file has one writer, so its number never goes back unless the file does. Nobody takes
-    // a file away either, unless this is a new folder. If another device got further meanwhile,
-    // the folder is alive and only a file is behind.
+    // Each file has one writer, so its number never goes back unless the file does. If another
+    // device got further meanwhile, the folder is alive and only a file is behind. A file that
+    // isn't there is no reason to stop: it is so after moving the folder and while files arrive,
+    // and the newer versions are here. `SyncComputer::missing` tells.
     let seen = |id: &Tag| here.devices.get(id).copied();
-    let new_folder = folder.is_empty();
-    let went_back = here
+    let went_back = folder
         .devices
         .iter()
-        .filter(|(id, _)| {
-            let Bad {
-                devices,
-                unread_devices,
-                ..
-            } = &folder.bad;
-            !devices.contains(*id) && !unread_devices.contains(*id)
-        })
-        .find_map(|(id, seen)| match folder.devices.get(id) {
-            Some(found) => (found < seen).then_some((*seen, *found)),
-            None => (!new_folder && !here.gone.contains(id)).then_some((*seen, 0)),
-        });
+        .filter_map(|(id, found)| Some((seen(id)?, *found)))
+        .find(|(seen, found)| found < seen);
     let went_on = folder
         .devices
         .iter()
@@ -839,25 +810,12 @@ fn merge(
         devices.insert(own_device, sequence);
         abouts.insert(own_device, about);
     }
-    merge.report.computers = computers(&devices, abouts, &own_device);
+    let missing = here.devices.keys().filter(|id| !devices.contains_key(*id));
+    merge.report.computers = computers(&devices, missing, abouts, &own_device);
     // What the next sync compares with. Going back takes the user's yes.
-    let mut gone = BTreeSet::new();
-    for (id, seen) in &here.devices {
-        if *id == own_device {
-            continue;
-        }
-        match devices.entry(*id) {
-            Entry::Occupied(mut found) if !accept.older => {
-                let most = (*found.get()).max(*seen);
-                found.insert(most);
-            }
-            Entry::Occupied(_) => {}
-            Entry::Vacant(missing) => {
-                missing.insert(*seen);
-                if new_folder || accept.older || here.gone.contains(id) {
-                    gone.insert(*id);
-                }
-            }
+    if !accept.older {
+        for (id, found) in &mut devices {
+            *found = (*found).max(seen(id).unwrap_or(0));
         }
     }
     for id in folder.bad.devices.iter().chain(&folder.bad.unread_devices) {
@@ -879,14 +837,14 @@ fn merge(
             files,
             own_device,
             devices,
-            gone,
             report: merge.report,
         },
     ))
 }
 
-fn computers(
+fn computers<'a>(
     devices: &BTreeMap<Tag, u64>,
+    missing: impl Iterator<Item = &'a Tag>,
     mut abouts: BTreeMap<Tag, About>,
     own: &Tag,
 ) -> Vec<SyncComputer> {
@@ -898,10 +856,17 @@ fn computers(
                 wrote_at: about.as_ref().map(|a| a.wrote_at),
                 name: about.map(|a| a.name).filter(|n| !n.is_empty()),
                 is_this: id == own,
+                missing: false,
             }
         })
         .collect();
-    all.sort_by_key(|c| std::cmp::Reverse((c.is_this, c.wrote_at)));
+    all.extend(missing.map(|id| SyncComputer {
+        name: None,
+        wrote_at: None,
+        is_this: id == own,
+        missing: true,
+    }));
+    all.sort_by_key(|c| std::cmp::Reverse((c.is_this, !c.missing, c.wrote_at)));
     all
 }
 

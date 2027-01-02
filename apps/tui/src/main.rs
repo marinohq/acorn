@@ -480,7 +480,7 @@ fn say_synced(r: &SyncReport) {
     }
     if r.computers.len() > 1 {
         println!("Computers that sync this vault, and when each last wrote:");
-        for c in &r.computers {
+        for c in r.computers.iter().filter(|c| !c.missing) {
             println!("  {}", about_computer(c, Timestamp::now()));
         }
     }
@@ -557,6 +557,14 @@ fn remarks(r: &SyncReport) -> Vec<String> {
     if r.recovery_changed {
         lines.push("The recovery key made on another computer now applies here.".into());
     }
+    let missing = r.computers.iter().filter(|c| c.missing).count();
+    if missing > 0 {
+        lines.push(format!(
+            "{missing} computer(s) synced here before, and their files are not in the folder. That is \
+             normal after moving the folder, or while files still arrive. Otherwise somebody may be \
+             holding back changes."
+        ));
+    }
     if r.conflicts > 0 {
         lines.push(format!(
             "{} item(s) were changed on two devices. The older version was kept as \"… (other device)\".",
@@ -596,9 +604,7 @@ fn remarks(r: &SyncReport) -> Vec<String> {
 fn printable(text: &str) -> String {
     text.chars()
         .map(|c| match c {
-            // The last ones turn the direction of the text around.
-            c if c.is_control() => '\u{fffd}',
-            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '\u{fffd}',
+            c if c.is_control() || core_ssh::is_misleading(c) => '\u{fffd}',
             c => c,
         })
         .collect()
@@ -686,7 +692,7 @@ async fn run_tui(
                 if let Err(e) =
                     connect::run_connect(store, unlocked, index, &id.to_string(), None).await
                 {
-                    app.status_message = format!("Error: {e}");
+                    app.status_message = format!("Error: {}", printable(&e));
                 } else {
                     app.status_message = "Session closed cleanly.".into();
                 }
@@ -694,7 +700,7 @@ async fn run_tui(
             TuiAction::LaunchExternal(id) => {
                 app.status_message = match launch_external(vault_path, index, id) {
                     Ok(terminal) => format!("Opened in {}.", terminal.label()),
-                    Err(e) => format!("Error: {e}"),
+                    Err(e) => format!("Error: {}", printable(&e)),
                 };
             }
         }
@@ -969,6 +975,7 @@ mod tests {
             name: Some("lap\u{1b}top".into()),
             wrote_at: Some(Timestamp(now.0 - 1000)),
             is_this: true,
+            missing: false,
         };
         let said = about_computer(&c, now);
         assert_eq!(said, "lap\u{fffd}top (this one): in the last 24 hours");

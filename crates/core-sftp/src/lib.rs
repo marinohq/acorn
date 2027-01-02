@@ -50,12 +50,14 @@ pub enum SftpError {
     Cancelled,
     /// The new content is on the server, but under another name.
     #[error(
-        "the file could not be put in place: {reason}. The whole new content is on the server as {part}"
+        "the file could not be put in place: {reason}. The whole new content is on the server as {}",
+        clean_text(part)
     )]
     LeftBeside { part: String, reason: String },
     /// Whether the last step was carried out can't be found out.
     #[error(
-        "the server stopped answering while the new file was put in place. The new content is there, either under its own name or as {part}"
+        "the server stopped answering while the new file was put in place. The new content is there, either under its own name or as {}",
+        clean_text(part)
     )]
     Unanswered { part: String },
     /// More than the caller wanted, whatever size the server had named.

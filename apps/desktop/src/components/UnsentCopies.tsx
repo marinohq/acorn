@@ -1,6 +1,7 @@
 import { Copy, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { formatAgo } from "../lib/hostColor";
+import { shownName } from "../lib/shownName";
 import type { UnsentCopy } from "../types";
 import { type Notify, PathText } from "./Toasts";
 import { ConfirmDialog, errorText, IconButton, Modal } from "./ui";
@@ -51,12 +52,12 @@ export function UnsentCopies({
         {copies.map((c) => (
           <li key={c.id} className="row-item">
             <span className="row-text">
-              <strong>{c.name}</strong>
+              <strong>{shownName(c.name)}</strong>
               <span className="muted">Changed {formatAgo(c.changedAt * 1000).toLowerCase()}</span>
               <PathText path={c.path} />
             </span>
             <IconButton
-              label={`Copy the path of ${c.name}`}
+              label={`Copy the path of ${shownName(c.name)}`}
               onClick={() => {
                 void navigator.clipboard?.writeText(c.path);
                 notify("Copied path", "success");
@@ -65,7 +66,7 @@ export function UnsentCopies({
               <Copy size={15} />
             </IconButton>
             {onDiscard && (
-              <IconButton label={`Delete ${c.name}`} onClick={() => setDeleting(c)}>
+              <IconButton label={`Delete ${shownName(c.name)}`} onClick={() => setDeleting(c)}>
                 <Trash2 size={15} />
               </IconButton>
             )}
@@ -74,7 +75,7 @@ export function UnsentCopies({
       </ul>
       {deleting && (
         <ConfirmDialog
-          title={`Delete your copy of ${deleting.name}?`}
+          title={`Delete your copy of ${shownName(deleting.name)}?`}
           body="The changes in it never reached the server. They are lost for good."
           confirmLabel="Delete"
           busy={busy}

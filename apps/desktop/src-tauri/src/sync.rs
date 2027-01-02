@@ -46,6 +46,8 @@ pub(crate) struct SyncComputerDto {
     /// Milliseconds since 1970, by its own clock.
     wrote_at: Option<i64>,
     is_this: bool,
+    /// It synced before, and its file isn't in the folder.
+    missing: bool,
 }
 
 /// Those of the last sync, until the vault is locked. Their names aren't written to this disk.
@@ -62,6 +64,7 @@ impl Computers {
                     name: c.name.clone(),
                     wrote_at: c.wrote_at.map(|t| t.0),
                     is_this: c.is_this,
+                    missing: c.missing,
                 })
                 .collect();
         }

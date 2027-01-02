@@ -252,7 +252,10 @@ async fn signing_in_to(server: Mute, sign_in_timeout: Duration) -> Outcome {
 async fn a_server_that_never_answers_the_sign_in_is_left() {
     let mute = Mute { lets_in: false };
     let outcome = signing_in_to(mute, Duration::from_millis(300)).await;
-    assert!(matches!(outcome, Err(ConnectError::Timeout)), "{outcome:?}");
+    assert!(
+        matches!(outcome, Err(ConnectError::SignInTimeout)),
+        "{outcome:?}"
+    );
 }
 
 #[tokio::test]
@@ -427,7 +430,8 @@ async fn terrapin_is_noticed_wherever_the_server_offers_aes() {
     for ciphers in [WITH_GCM, WITH_CTR] {
         let victim = Victim::new(not_strict(ciphers));
         let plain = victim.attacked(Attack::Nothing, PATIENCE).await.unwrap();
-        assert!(!plain.negotiated_info().unwrap().strict_kex);
+        let info = plain.negotiated_info().unwrap();
+        assert!(!info.strict_kex && !info.open_to_terrapin);
         assert_eq!(victim.sign_ins.swap(0, Ordering::SeqCst), 1);
         // With AES-CTR the next length is garbage, so Acorn may wait for bytes that never come.
         let outcome = victim
@@ -456,7 +460,8 @@ async fn terrapin_fails_with_strict_key_exchange() {
 async fn an_old_server_with_only_chacha20_is_reported_as_not_strict() {
     let victim = Victim::new(not_strict(&[cipher::CHACHA20_POLY1305]));
     let session = victim.attacked(Attack::Terrapin, PATIENCE).await.unwrap();
-    assert!(!session.negotiated_info().unwrap().strict_kex);
+    let info = session.negotiated_info().unwrap();
+    assert!(!info.strict_kex && info.open_to_terrapin);
 }
 
 // ---- A hostile server ----
@@ -468,11 +473,11 @@ where
 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let accept = async { play(listener.accept().await.unwrap().0) };
+    let accept = listener.accept();
     let connecting = attempt(target(port), vec![], limit);
     tokio::pin!(connecting);
     let server = tokio::select! {
-        server = accept => tokio::spawn(server),
+        caller = accept => tokio::spawn(play(caller.unwrap().0)),
         outcome = &mut connecting => panic!("ended before it connected: {outcome:?}"),
     };
     let outcome = connecting.await;

@@ -36,6 +36,7 @@ pub use known_hosts::{
 };
 pub use prompt::{
     AuthPromptField, AuthPromptKind, AuthPromptRequest, AuthPrompter, PromptFuture, clean_text,
+    is_misleading,
 };
 pub use prove::{ProofError, prove_key};
 pub use reconnect::{ReconnectPolicy, reconnect_with, reconnect_with_sleeper};

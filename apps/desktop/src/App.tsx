@@ -756,7 +756,7 @@ function AppShell({ client }: { client: BackendClient }) {
         if (copies.length === 0) return;
         notify(
           copies.length === 1
-            ? `Your changes to ${copies[0]?.name} never reached the server.`
+            ? `Your changes to ${shownName(copies[0]?.name ?? "")} never reached the server.`
             : `Your changes to ${copies.length} files never reached their servers.`,
           "keep",
           { action: { label: "Show files", run: () => setUnsentCopies(copies) } },
@@ -1781,7 +1781,7 @@ function AppShell({ client }: { client: BackendClient }) {
   }, []);
   const handleTitle = useCallback(
     (id: string, title: string) => {
-      titlesRef.current.set(id, shownName(title.slice(0, 120)));
+      titlesRef.current.set(id, shownName([...title.slice(0, 240)].slice(0, 120).join("")));
       noteSoon(showTitles);
     },
     [showTitles],

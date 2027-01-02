@@ -2,7 +2,7 @@ import { ArrowLeftRight, CircleCheck, Download, Laptop, Server, Upload, X } from
 import { AnimatePresence, motion } from "motion/react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type BackendClient, normalizeRemoteEntry } from "../api/client";
-import { shownName } from "../lib/shownName";
+import { honestName, shownName } from "../lib/shownName";
 import { addSample, formatLeft, rateOf, type Sample } from "../lib/transferRate";
 import type { HostSummary, RemoteEntry, TransferJob } from "../types";
 import { FilePane, type Listing, type Side } from "./FilePane";
@@ -223,7 +223,7 @@ export function SftpView({
 
   async function edit(entry: RemoteEntry) {
     if (!sid) return;
-    const { name } = entry;
+    const name = shownName(entry.name);
     try {
       await client.editRemote?.(sid, entry.path, (ev) => {
         if (ev.type === "saved") {
@@ -398,7 +398,10 @@ export function SftpView({
           onSubmit={(name) => {
             setDialog(null);
             const dir = where.current.remote?.path ?? "/";
-            return change(() => client.sftpMkdir?.(sid, joinRemote(dir, name)), `Created ${name}`);
+            return change(
+              () => client.sftpMkdir?.(sid, joinRemote(dir, name)),
+              `Created ${shownName(name)}`,
+            );
           }}
         />
       )}
@@ -406,7 +409,12 @@ export function SftpView({
         <PathDialog
           title={`Rename ${shownName(dialog.entry.name)}`}
           label="New name"
-          initial={dialog.entry.name}
+          initial={honestName(dialog.entry.name)}
+          hint={
+            honestName(dialog.entry.name) === dialog.entry.name
+              ? undefined
+              : "This name holds signs that can't be seen or that turn the text around. They are left out here."
+          }
           confirm="Rename"
           onCancel={() => setDialog(null)}
           onSubmit={(name) => {
@@ -414,7 +422,7 @@ export function SftpView({
             setDialog(null);
             return change(
               () => client.sftpRename?.(sid, path, joinRemote(parentOf(path) ?? "/", name)),
-              `Renamed to ${name}`,
+              `Renamed to ${shownName(name)}`,
             );
           }}
         />

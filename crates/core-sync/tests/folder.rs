@@ -267,11 +267,6 @@ fn a_folder_that_went_back_is_refused_until_accepted_and_loses_nothing() {
     assert_eq!(Device::join(dir.path()).labels(), ["newer"]);
 }
 
-const YES: core_sync::Accept = core_sync::Accept {
-    older: true,
-    deletions: true,
-};
-
 fn went_back(d: &Device, folder: &Path) -> bool {
     let r = sync_vault(&d.store, &d.vault, folder, core_sync::Accept::default());
     matches!(r, Err(SyncError::RollbackDetected { .. }))
@@ -302,12 +297,11 @@ fn a_folder_that_went_back_cannot_hide_it_by_leaving_out_a_number() {
     std::fs::remove_dir_all(&vault_dir).unwrap();
     copy_dir(old.path(), &vault_dir);
     std::fs::remove_file(&number_of_a).unwrap();
-    assert!(went_back(&b, dir.path()));
-
-    // Said yes to once, it doesn't ask again. The old number coming back does.
-    sync_vault(&b.store, &b.vault, dir.path(), YES).unwrap();
-    b.sync(dir.path());
-    assert_eq!(b.labels(), ["newer"]);
+    // Told at every sync, and nothing is lost.
+    for _ in 0..2 {
+        assert_eq!(missing(&b.sync(dir.path())), 1);
+        assert_eq!(b.labels(), ["newer"]);
+    }
     std::fs::copy(
         old.path()
             .join("devices")
@@ -346,6 +340,39 @@ fn an_old_number_is_still_old_after_news_from_somebody_else() {
     a.sync(dir.path());
     b.sync(dir.path());
     assert!(has(&b, "next"));
+}
+
+fn missing(r: &SyncReport) -> usize {
+    r.computers.iter().filter(|c| c.missing).count()
+}
+
+/// The others move one after the other, and a slow sync program brings files one by one.
+#[test]
+fn moving_three_computers_to_a_new_folder_asks_nothing() {
+    let one = tempfile::tempdir().unwrap();
+    let two = tempfile::tempdir().unwrap();
+    let a = Device::first(one.path());
+    a.add("web");
+    a.sync(one.path());
+    let b = Device::join(one.path());
+    let c = Device::join(one.path());
+    c.add("from-c");
+    c.sync(one.path());
+    a.sync(one.path());
+    b.sync(one.path());
+
+    a.sync(two.path());
+    for _ in 0..3 {
+        assert_eq!(missing(&b.sync(two.path())), 1, "C hasn't moved yet");
+    }
+    c.sync(two.path());
+    assert_eq!(missing(&b.sync(two.path())), 0);
+    assert_eq!(b.labels(), c.labels());
+
+    for file in device_files(two.path(), &a) {
+        std::fs::remove_file(file).unwrap();
+    }
+    b.sync(two.path());
 }
 
 #[test]

@@ -34,8 +34,6 @@ pub struct SyncSnapshot {
     pub own_device: Option<Tag>,
     /// The number each device was last seen with, this one included.
     pub devices: BTreeMap<Tag, u64>,
-    /// Those of them whose file isn't in the folder, which the user knows or which is natural.
-    pub gone: BTreeSet<Tag>,
 }
 
 /// What a sync wants to store.
@@ -118,28 +116,23 @@ impl VaultStore {
         }
         let mut own_device = None;
         let mut devices = BTreeMap::new();
-        let mut gone = BTreeSet::new();
-        let mut stmt = self.conn.prepare(
-            "SELECT device_id, sequence, is_own, gone FROM sync_devices WHERE vault_id = ?1",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT device_id, sequence, is_own FROM sync_devices WHERE vault_id = ?1")?;
         for row in stmt.query_map([vault_id.as_bytes().as_slice()], |r| {
             Ok((
                 r.get::<_, Vec<u8>>(0)?,
                 r.get::<_, i64>(1)?,
                 r.get::<_, bool>(2)?,
-                r.get::<_, bool>(3)?,
             ))
         })? {
-            let (id, sequence, own, is_gone) = row?;
+            let (id, sequence, own) = row?;
             let id = tag(&id)?;
             let sequence =
                 u64::try_from(sequence).map_err(|_| StoreError::CorruptRow("sequence range"))?;
             devices.insert(id, sequence);
             if own {
                 own_device = Some(id);
-            }
-            if is_gone {
-                gone.insert(id);
             }
         }
         Ok(SyncSnapshot {
@@ -148,12 +141,10 @@ impl VaultStore {
             items,
             own_device,
             devices,
-            gone,
         })
     }
 
-    /// Remember the number of each device, which of them are `gone` from the folder, and the name
-    /// this one writes under.
+    /// Remember the number of each device in a folder, and the name this one writes under.
     ///
     /// # Errors
     /// Returns [`StoreError`] on SQLite failure.
@@ -162,7 +153,6 @@ impl VaultStore {
         vault_id: VaultId,
         own: Tag,
         devices: &BTreeMap<Tag, u64>,
-        gone: &BTreeSet<Tag>,
     ) -> Result<(), StoreError> {
         let vid = vault_id.as_bytes().as_slice();
         let tx = self.exclusive()?;
@@ -174,12 +164,11 @@ impl VaultStore {
             let sequence = i64::try_from(*sequence)
                 .map_err(|_| StoreError::CorruptRow("sequence overflow"))?;
             tx.execute(
-                "INSERT INTO sync_devices (vault_id, device_id, sequence, is_own, gone)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
+                "INSERT INTO sync_devices (vault_id, device_id, sequence, is_own)
+                 VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(vault_id, device_id) DO UPDATE SET
-                    sequence = excluded.sequence, is_own = excluded.is_own,
-                    gone = excluded.gone",
-                params![vid, id.as_slice(), sequence, *id == own, gone.contains(id)],
+                    sequence = excluded.sequence, is_own = excluded.is_own",
+                params![vid, id.as_slice(), sequence, *id == own],
             )?;
         }
         tx.commit()?;

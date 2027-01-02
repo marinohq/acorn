@@ -76,6 +76,10 @@ pub enum ConnectError {
     #[error("connection timed out")]
     Timeout,
 
+    /// The server proved who it is, and then left a question of the sign-in unanswered.
+    #[error("the server stopped answering during the sign-in")]
+    SignInTimeout,
+
     /// Host-key verification rejected the server (first-seen, mismatch, or revoked).
     #[error("host key rejected: {decision:?}", decision = .0.decision)]
     HostKeyRejected(Box<HostKeyRejection>),
@@ -108,7 +112,10 @@ impl ConnectError {
     /// errors are never retryable.
     #[must_use]
     pub fn is_retryable(&self) -> bool {
-        matches!(self, Self::Transport { .. } | Self::Timeout)
+        matches!(
+            self,
+            Self::Transport { .. } | Self::Timeout | Self::SignInTimeout
+        )
     }
 
     /// Whether trying again changes nothing until the user does something. Repeating a refused
@@ -120,7 +127,7 @@ impl ConnectError {
     pub fn needs_user(&self) -> bool {
         !matches!(
             self,
-            Self::Transport { .. } | Self::Timeout | Self::Protocol { .. }
+            Self::Transport { .. } | Self::Timeout | Self::SignInTimeout | Self::Protocol { .. }
         )
     }
 }
