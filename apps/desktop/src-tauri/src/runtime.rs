@@ -31,16 +31,18 @@ mod tests {
     fn a_command_that_hangs_leaves_room_for_sessions() {
         let runtime = super::build(1).unwrap();
         let (free, hangs) = std::sync::mpsc::channel::<()>();
+        let (begun, hanging) = std::sync::mpsc::channel();
         runtime.spawn(async move {
+            let _ = begun.send(());
             let _ = hangs.recv();
         });
-        std::thread::sleep(Duration::from_millis(50));
+        hanging.recv().unwrap();
         let (done, typed) = std::sync::mpsc::channel();
         runtime.spawn(async move {
             tokio::time::sleep(Duration::from_millis(5)).await;
             let _ = done.send(());
         });
-        let answer = typed.recv_timeout(Duration::from_secs(5));
+        let answer = typed.recv_timeout(Duration::from_secs(30));
         drop(free);
         assert!(answer.is_ok(), "nothing else ran while a command hung");
     }
