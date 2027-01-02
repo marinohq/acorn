@@ -779,12 +779,18 @@ textarea[aria-invalid="true"] {
    ========================================================================== */
 .shell {
   display: flex;
-  height: calc(100vh - var(--strip, 0px));
+  height: 100vh;
   width: 100vw;
   /* Not hidden: that can still be scrolled by bringing something into view. */
   overflow: clip;
 }
 
+/* The icons beside them keep their place. A message that came while somebody clicked moved them up,
+   and the click went to the next one. */
+.main,
+.sidebar > .tree {
+  margin-bottom: var(--strip, 0px);
+}
 .main {
   flex: 1;
   min-width: 0;
@@ -2137,6 +2143,13 @@ progress::-moz-progress-bar {
   overflow-y: auto;
   background: var(--bg-elevated);
   border-top: 1px solid var(--hairline-strong);
+}
+/* Beside the icons. A dialog covers them, and then so do messages. */
+body:has(.sidebar:not(.is-peek) > .rail):not(:has(.overlay)) .toasts {
+  left: 3.25rem;
+}
+[data-sidebar="right"] body:has(.sidebar:not(.is-peek) > .rail):not(:has(.overlay)) .toasts {
+  inset-inline: 0 3.25rem;
 }
 .toast {
   min-height: var(--control-lg);
@@ -7470,7 +7483,7 @@ button.part-row:disabled {
 .sidebar.is-peek {
   position: absolute;
   z-index: 41;
-  inset: var(--space-2) auto var(--space-2) var(--space-2);
+  inset: var(--space-2) auto calc(var(--strip, 0px) + var(--space-2)) var(--space-2);
   overflow: hidden;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
@@ -7479,7 +7492,10 @@ button.part-row:disabled {
   inset: 3rem 0 0 auto;
 }
 [data-sidebar="right"] .sidebar.is-peek {
-  inset: var(--space-2) var(--space-2) var(--space-2) auto;
+  inset: var(--space-2) var(--space-2) calc(var(--strip, 0px) + var(--space-2)) auto;
+}
+.sidebar.is-peek > .tree {
+  margin-bottom: 0;
 }
 /* Its width belongs to the sidebar that stays. */
 .is-peek .panel-handle {

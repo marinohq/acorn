@@ -60,8 +60,15 @@ it("a message that leaves by itself reserves nothing; one that needs reading sta
 });
 
 it("everything that fills the window ends above the messages", () => {
-  for (const part of ["shell", "overlay", "auth", "blocking-pane"]) {
-    const rule = new RegExp(`\\n\\.${part} \\{[^}]*\\}`).exec(css)?.[0];
+  for (const part of [".sidebar > .tree", ".overlay", ".auth", ".blocking-pane"]) {
+    const at = part.replace(/[.]/g, "\\.");
+    const rule = new RegExp(`\\n${at} \\{[^}]*\\}`).exec(css)?.[0];
     expect(rule, part).toContain("var(--strip, 0px)");
   }
+});
+
+// A message right after unlocking moved the icons by its height: a click on one opened the next.
+it("the icons at the side stay where they are", () => {
+  expect(/\n\.shell \{[^}]*\}/.exec(css)?.[0]).toMatch(/height: 100vh;/);
+  expect(/\n\.rail \{[^}]*\}/.exec(css)?.[0]).not.toContain("--strip");
 });
