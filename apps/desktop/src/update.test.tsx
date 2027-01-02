@@ -173,7 +173,9 @@ it("waits for the window of another vault", async () => {
   await s.user.click(await button("Download"));
   s.download.done(true);
   await s.user.click(await button("Install and restart…"));
-  expect(await screen.findByRole("alertdialog")).toHaveTextContent("Another vault is open");
+  expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+    "Acorn is open in another window or terminal",
+  );
   expect(await button("Install and restart")).toBeDisabled();
 });
 

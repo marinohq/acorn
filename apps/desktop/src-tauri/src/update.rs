@@ -168,7 +168,13 @@ impl Updates {
         done.map_err(|error| {
             tracing::warn!(%error, "can't install the update");
             self.set(Stage::Ready(update, file));
-            format!("Acorn could not replace itself: {error}")
+            // On Windows, parts of Acorn have ended by then, such as watching edited files.
+            let then = if cfg!(windows) {
+                ". Close Acorn and open it again"
+            } else {
+                ""
+            };
+            format!("Acorn could not replace itself: {error}{then}")
         })
     }
 }
@@ -410,11 +416,12 @@ pub(crate) fn update_stop(updates: State<'_, Updates>) {
 pub(crate) async fn update_closes(
     state: State<'_, crate::AppState>,
     chosen: State<'_, crate::vaults::Chosen>,
+    mark: State<'_, crate::vaults::OpenMark>,
 ) -> Result<UpdateClosesDto, String> {
     Ok(UpdateClosesDto {
         sessions: state.sessions.lock().await.len(),
         tunnels: state.active_tunnels.lock().await.len(),
-        other_windows: chosen.others_open(),
+        other_windows: chosen.others_open(&mark),
     })
 }
 
@@ -424,10 +431,13 @@ pub(crate) async fn update_install(
     app: AppHandle,
     updates: State<'_, Updates>,
     chosen: State<'_, crate::vaults::Chosen>,
+    mark: State<'_, crate::vaults::OpenMark>,
 ) -> Result<(), String> {
     must_replace_itself(&app)?;
-    if chosen.others_open() {
-        return Err("Another vault is open. Close its window first.".to_owned());
+    if chosen.others_open(&mark) {
+        return Err(
+            "Acorn is open in another window or terminal too. Close that first.".to_owned(),
+        );
     }
     updates.install().await?;
     app.request_restart();

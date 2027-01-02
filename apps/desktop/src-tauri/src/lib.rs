@@ -2034,9 +2034,10 @@ pub fn run() {
     let _ = core_platform::protect_data_dir()
         .inspect_err(|e| tracing::warn!(error = %e, "other users may see Acorn's folder"));
     let database = default_db_path(&chosen);
-    // Kept until Acorn ends. Without it, only the list of vaults says less.
-    let _open = core_platform::mark_open(&database)
-        .inspect_err(|e| tracing::warn!(error = %e, "can't mark the vault as open"));
+    // Without it, only the list of vaults and the updates know less.
+    let open = core_platform::mark_open(&database)
+        .inspect_err(|e| tracing::warn!(error = %e, "can't mark the vault as open"))
+        .ok();
     let state = AppState::new(database);
     let mut app = tauri::Builder::default();
     if let Some(plugin) = update::plugin() {
@@ -2045,6 +2046,7 @@ pub fn run() {
     let app = app
         .manage(state)
         .manage(chosen)
+        .manage(vaults::OpenMark(open))
         .manage(update::Updates::default())
         .setup(|app| {
             // The page storage of the usual vault, with names and addresses of servers.

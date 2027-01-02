@@ -700,6 +700,6 @@ export interface UpdateProgress {
 export interface UpdateCloses {
   sessions: number;
   tunnels: number;
-  /** Another vault is open in an Acorn of its own. */
+  /** Acorn is open a second time, with this vault or another. */
   otherWindows: boolean;
 }

@@ -41,7 +41,7 @@ const count = (n: number, what: string) => `${n} open ${what}${n === 1 ? "" : "s
 
 /** What the user has to know before saying yes. */
 function whatCloses({ sessions, tunnels, otherWindows }: UpdateCloses): string {
-  if (otherWindows) return "Another vault is open in its own window. Close that window first.";
+  if (otherWindows) return "Acorn is open in another window or terminal too. Close that first.";
   const open = [
     sessions > 0 && count(sessions, "session"),
     tunnels > 0 && count(tunnels, "tunnel"),

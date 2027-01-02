@@ -11,7 +11,7 @@ command -v minisign >/dev/null || {
   echo "Install minisign first (dnf, apt or brew install minisign)." >&2
   exit 1
 }
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/.." && pwd -P) # as realpath below: /home can be a link
 name=acorn-update.key
 for folder in "$@"; do
   [ -d "$folder" ] || { echo "No such folder: $folder" >&2 && exit 1; }

@@ -118,9 +118,19 @@ fn is_open(name: Option<&str>) -> bool {
     database_of(name).is_some_and(|d| core_platform::is_open(&d))
 }
 
+/// Says that this Acorn has its vault open. Kept until it ends.
+pub(crate) struct OpenMark(pub(crate) Option<std::fs::File>);
+
 impl Chosen {
-    /// Whether another Acorn has another vault open.
-    pub(crate) fn others_open(&self) -> bool {
+    /// Whether another Acorn is open, with this vault or another one.
+    pub(crate) fn others_open(&self, mark: &OpenMark) -> bool {
+        if mark
+            .0
+            .as_ref()
+            .is_some_and(core_platform::is_open_elsewhere)
+        {
+            return true;
+        }
         let own = self.name();
         let names = core_platform::vaults_dir()
             .map(|d| core_platform::named_vaults(&d))

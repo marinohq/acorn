@@ -122,6 +122,19 @@ pub fn is_open(database: &Path) -> bool {
         .is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
+/// Whether another program has the vault open that `own` marks, which is from [`mark_open`].
+/// Lets go of the mark for a moment, because nobody can count who shares one.
+#[must_use]
+pub fn is_open_elsewhere(own: &File) -> bool {
+    let _ = own.unlock();
+    let others = matches!(own.try_lock(), Err(TryLockError::WouldBlock));
+    if !others {
+        let _ = own.unlock();
+    }
+    let _ = own.lock_shared();
+    others
+}
+
 fn mark_of(database: &Path) -> PathBuf {
     let mut name = database.as_os_str().to_owned();
     name.push(".open");
@@ -164,8 +177,11 @@ mod tests {
         let one = mark_open(&database).unwrap();
         let two = mark_open(&database).unwrap();
         assert!(is_open(&database));
+        assert!(is_open_elsewhere(&one) && is_open_elsewhere(&two));
         drop(one);
         assert!(is_open(&database));
+        assert!(!is_open_elsewhere(&two));
+        assert!(is_open(&database), "it is marked again afterwards");
         drop(two);
         assert!(!is_open(&database));
         std::fs::remove_dir_all(&dir).unwrap();

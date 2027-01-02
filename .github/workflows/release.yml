@@ -350,6 +350,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          # tauri-action packs the .app too, under a name of its own. That one is in no list.
+          gh release view "$TAG" --json assets --jq '.assets[].name | select(endswith(".app.tar.gz"))' |
+            while read -r name; do gh release delete-asset "$TAG" "$name" --yes; done
           gh release upload "$TAG" \
             dist-assets/acorn-tui-*-unknown-linux-gnu.tar.gz \
             dist-assets/SHA256SUMS.txt \
