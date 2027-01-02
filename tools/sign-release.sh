@@ -32,11 +32,11 @@ cd "$folder"
 # What the updater asks for, and the one file that fits. Linux packages (.deb, .rpm) are updated by
 # hand or by the package manager.
 declare -A files=(
-  [linux-x86_64]="*_amd64.AppImage"
-  [linux-aarch64]="*_aarch64.AppImage"
-  [windows-x86_64]="*_x64-setup.exe"
-  [darwin-x86_64]="*.app.tar.gz"
-  [darwin-aarch64]="*.app.tar.gz"
+  ["linux-x86_64"]="*_amd64.AppImage"
+  ["linux-aarch64"]="*_aarch64.AppImage"
+  ["windows-x86_64"]="*_x64-setup.exe"
+  ["darwin-x86_64"]="*.app.tar.gz"
+  ["darwin-aarch64"]="*.app.tar.gz"
 )
 platforms='{}'
 for platform in "${!files[@]}"; do

@@ -13,7 +13,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::plugin::TauriPlugin;
 use tauri::utils::config::BundleType;
-use tauri::{AppHandle, Manager as _, Runtime, State};
+use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_updater::{Error, Update, UpdaterBuilder, UpdaterExt as _};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
@@ -317,7 +317,7 @@ pub(crate) enum UpdateWay {
 impl UpdateWay {
     fn of<R: Runtime>(app: &AppHandle<R>) -> Self {
         #[cfg(target_os = "linux")]
-        let appimage = app.env().appimage.is_some();
+        let appimage = tauri::Manager::env(app).appimage.is_some();
         #[cfg(not(target_os = "linux"))]
         let appimage = false;
         let _ = app;
