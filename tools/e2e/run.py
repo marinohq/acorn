@@ -1169,6 +1169,29 @@ class Journeys:
         assert big[0] > small[0] * 1.1 and big[1] > small[1] * 1.1, (small, big)
         assert big[2] < 60 and big[3] <= 0, big
 
+    def messages_leave_the_icons_where_they_are(self):
+        """One came right after unlocking, and a click on Vault opened Extensions."""
+        a = self.app
+        place = (
+            "const q = s => document.querySelector(s).getBoundingClientRect();"
+            "return [q('.rail button:last-of-type').top, innerHeight - q('.main').bottom,"
+            " innerHeight - q('.tree').bottom]"
+        )
+        strip = "document.documentElement.style.setProperty('--strip', arguments[0])"
+        panels = "document.documentElement.setAttribute('data-panels', arguments[0])"
+        was = a.js("return document.documentElement.style.getPropertyValue('--strip')")
+        solid = a.js("return document.documentElement.getAttribute('data-panels')")
+        try:
+            for look in ("solid", "glass"):
+                a.js(panels, look)
+                a.js(strip, "0px")
+                icon, main, tree = a.js(place)
+                a.js(strip, "90px")
+                assert a.js(place) == [icon, main + 90, tree + 90], (look, a.js(place))
+        finally:
+            a.js(strip, was)
+            a.js(panels, solid)
+
     def the_browser_is_not_showing(self):
         """No page zoom, reload or context menu: this is an app, not a web page."""
         blocked = self.app.js(
@@ -1738,6 +1761,7 @@ class Journeys:
         a_host_opens_in_kitty,
         mosh_outlives_its_ssh_connection,
         a_big_window_gets_bigger_text,
+        messages_leave_the_icons_where_they_are,
         the_browser_is_not_showing,
         every_page_can_be_read,
         about_lists_the_software_inside,
