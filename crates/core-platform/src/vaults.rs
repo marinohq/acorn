@@ -93,12 +93,24 @@ fn vault_folders(vaults: &Path) -> Vec<String> {
     names
 }
 
+/// Says that a vault is open, until it is dropped.
+#[derive(Debug)]
+pub struct Mark(File);
+
+impl Drop for Mark {
+    fn drop(&mut self) {
+        // Closing the file isn't enough: a program that another thread starts right now has a copy
+        // of it for a moment, and the lock lives as long as the last copy.
+        let _ = self.0.unlock();
+    }
+}
+
 /// Say that a program has the vault at `database` open, for as long as the result lives. Several
 /// can. The system ends it with the program, also after a crash.
 ///
 /// # Errors
 /// If the file beside the vault can't be made or locked.
-pub fn mark_open(database: &Path) -> io::Result<File> {
+pub fn mark_open(database: &Path) -> io::Result<Mark> {
     if let Some(folder) = database.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -109,7 +121,7 @@ pub fn mark_open(database: &Path) -> io::Result<File> {
         .write(true)
         .open(mark_of(database))?;
     file.lock_shared()?;
-    Ok(file)
+    Ok(Mark(file))
 }
 
 /// Whether some program has the vault at `database` open.
@@ -119,7 +131,13 @@ pub fn is_open(database: &Path) -> bool {
         .read(true)
         .write(true)
         .open(mark_of(database))
-        .is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
+        .is_ok_and(|file| match file.try_lock() {
+            Ok(()) => {
+                drop(Mark(file));
+                false
+            }
+            Err(error) => matches!(error, TryLockError::WouldBlock),
+        })
 }
 
 fn mark_of(database: &Path) -> PathBuf {
@@ -169,6 +187,18 @@ mod tests {
         drop(two);
         assert!(!is_open(&database));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The test above failed by chance, when another one started a program at the same moment.
+    #[test]
+    fn a_program_that_starts_meanwhile_does_not_keep_the_vault_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("vault.db");
+        let mark = mark_open(&database).unwrap();
+        // What a started program has until it runs its own code.
+        let _copy = mark.0.try_clone().unwrap();
+        drop(mark);
+        assert!(!is_open(&database));
     }
 
     #[test]

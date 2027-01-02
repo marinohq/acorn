@@ -13,7 +13,7 @@ pub use crash::{crash_note, forget_crash_note, keep_crash_notes, note_path};
 pub use links::{is_web_link, open_in_text_editor, open_web_link};
 pub use programs::{find_program, helper_program};
 pub use vaults::{
-    is_open, mark_open, named_vaults, own_dir, start_with_vault, vault_folder, vault_in,
+    Mark, is_open, mark_open, named_vaults, own_dir, start_with_vault, vault_folder, vault_in,
     vault_name, vaults_dir,
 };
 
