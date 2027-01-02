@@ -31,7 +31,9 @@ impl Rgb {
     pub fn from_hex(input: &str) -> Result<Self, ThemeError> {
         let s = input.trim();
         let hex = s.strip_prefix('#').unwrap_or(s);
+        // The places below are bytes, and a sign such as € has three of them.
         match hex.len() {
+            _ if !hex.is_ascii() => Err(ThemeError::InvalidColor(input.to_owned())),
             6 => {
                 let r = u8::from_str_radix(&hex[0..2], 16)
                     .map_err(|_| ThemeError::InvalidColor(input.to_owned()))?;
@@ -179,6 +181,13 @@ mod tests {
         let black = Rgb::from_hex("#000").unwrap();
         assert!((white.contrast_ratio(black) - 21.0).abs() < 0.01);
         assert!(Rgb::from_hex("not-a-color").is_err());
+    }
+
+    #[test]
+    fn a_color_of_other_signs_is_an_error_and_no_crash() {
+        for odd in ["#€", "€", "#€€", "#é1234", "#12é4", "#aé", "#한글"] {
+            assert!(Rgb::from_hex(odd).is_err(), "{odd}");
+        }
     }
 
     #[test]
