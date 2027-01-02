@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fails when a Linux package needs a newer glibc than the oldest systems we promise have:
 # Ubuntu 22.04 has 2.35, Debian 12 has 2.36. Takes .deb files, .tar.gz files and programs.
+# A .deb also has to ask for that glibc itself, so that an older system refuses it.
 set -euo pipefail
 promised=2.35
 
@@ -16,7 +17,16 @@ for file in "$@"; do
   out="$work/$seen"
   mkdir -p "$out"
   case "$file" in
-    *.deb) dpkg-deb -x "$file" "$out" ;;
+    *.deb)
+      dpkg-deb -x "$file" "$out"
+      # Or an older system installs it, and the app then doesn't start.
+      depends=$(dpkg-deb -f "$file" Depends)
+      # As an entry of its own: "libc6 (>= 2.35) | libc6" would be content with any.
+      if ! tr ',' '\n' <<<"$depends" | sed 's/^ *//; s/ *$//' | grep -qxF "libc6 (>= $promised)"; then
+        echo "$(basename "$file") doesn't ask for libc6 $promised. It asks for: $depends" >&2
+        bad=1
+      fi
+      ;;
     *.tar.gz) tar -xzf "$file" -C "$out" ;;
     *) cp "$file" "$out/" ;;
   esac

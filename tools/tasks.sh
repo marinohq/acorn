@@ -32,6 +32,8 @@ lint() {
   shellcheck $SHELL_FILES
   step "typos"
   typos
+  step "no key twice in a JSON file"
+  python3 tools/json-twice.py
   step "unused deps"
   cargo machete
 }

@@ -6,7 +6,7 @@ FROM docker.io/library/rust:1.100-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb
 # The base image is pinned, so its packages age: bring in what was fixed since (`./dev scan`).
 RUN apt-get update \
   && apt-get upgrade -y --no-install-recommends \
-  && apt-get install -y --no-install-recommends ca-certificates git openssh-client shellcheck shfmt \
+  && apt-get install -y --no-install-recommends ca-certificates git openssh-client python3-minimal shellcheck shfmt \
   && rm -rf /var/lib/apt/lists/*
 
 RUN rustup component add rustfmt clippy
