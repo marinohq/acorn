@@ -191,7 +191,10 @@ async fn on_the_line(
     if matches!(attack, Attack::Terrapin) {
         // Until Acorn says something, the server has nothing to say but its extensions.
         let mut extensions = [0; 4096];
-        assert!(server_out.read(&mut extensions).await? > 0);
+        // Nothing at all if Acorn has hung up already, which is what the test wants to see.
+        if server_out.read(&mut extensions).await? == 0 {
+            return Ok(());
+        }
     }
     let _ = removed.send(());
     tokio::io::copy(&mut server_out, &mut acorn_in).await?;
