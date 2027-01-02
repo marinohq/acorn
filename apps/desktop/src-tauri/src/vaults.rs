@@ -125,6 +125,11 @@ impl Running {
     /// Another window or `acorn-tui`, with this vault or any other. `None`: without our own mark
     /// nobody knows, and the user is told so.
     pub(crate) fn others(&self) -> Option<bool> {
+        // It lets go of the mark for a moment, and two at once would disturb each other.
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = ONE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.0.as_ref().map(core_platform::is_open_elsewhere)
     }
 }

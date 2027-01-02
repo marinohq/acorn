@@ -58,7 +58,8 @@ if echo | minisign -S -s "$1/$name" -m "$try/file" -x "$try/sig" >/dev/null 2>&1
   exit 1
 fi
 cp "$1/$name" "$1/acorn-update.pub" "$2/"
-sync "$1/$name" "$2/$name" "$1/acorn-update.pub" "$2/acorn-update.pub" # really on the sticks
+# Really on the sticks. Not every system takes names here.
+sync "$1/$name" "$2/$name" "$1/acorn-update.pub" "$2/acorn-update.pub" 2>/dev/null || sync
 cmp "$1/$name" "$2/$name"
 cp "$1/acorn-update.pub" "$public"
 chmod 644 "$public"

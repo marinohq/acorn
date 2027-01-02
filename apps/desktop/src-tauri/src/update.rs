@@ -38,7 +38,7 @@ const GITHUB: Source = Source {
     files: "https://github.com/marinohq/acorn/releases/download/",
     https_only: true,
     most_list: 64 * 1024,
-    most_file: 300 * 1024 * 1024,
+    most_file: 200 * 1024 * 1024, // the largest is 115 MB now
     time_list: Duration::from_secs(20),
     time_file: Duration::from_secs(60 * 60),
     silence: Duration::from_secs(30),
@@ -242,7 +242,11 @@ impl Source {
         if total.is_some_and(|t| t > most as u64) {
             return Err(TOO_LARGE.to_owned());
         }
+        // In one piece: a growing one takes up to twice the room, and an old computer has little.
         let mut file = Vec::new();
+        let expected = total.and_then(|t| usize::try_from(t).ok()).unwrap_or(0);
+        file.try_reserve_exact(expected)
+            .map_err(|_| "There is not enough free memory for the update.".to_owned())?;
         while let Some(chunk) = answer
             .chunk()
             .await
@@ -254,6 +258,7 @@ impl Source {
             file.extend_from_slice(&chunk);
             progress(file.len() as u64, total);
         }
+        file.shrink_to_fit();
         Ok(file)
     }
 }
