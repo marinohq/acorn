@@ -24,10 +24,13 @@ def twice(text):
 
 def ours():
     listed = subprocess.run(
-        ["git", "ls-files", "-z", "*.json"], capture_output=True, text=True
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.json"],
+        capture_output=True,
+        text=True,
     )
     if listed.returncode == 0:
-        return [path for path in listed.stdout.split("\0") if path]
+        # One that was deleted stays in the list until the next commit.
+        return [path for path in listed.stdout.split("\0") if os.path.isfile(path)]
     # In the container, a second working copy has no git: that is in a folder outside of it.
     skip = {".git", "node_modules", "target", "dist", "localspace"}
     found = []
