@@ -638,6 +638,8 @@ export interface SyncResult {
   /** Set on another computer, and valid here from now on. */
   passwordChanged: boolean;
   recoveryChanged: boolean;
+  /** So many computers synced before, and their files are missing or can't be read. */
+  missingComputers?: number;
   /** Why the folder could not be written, when a new password came from it all the same. */
   notWritten: string | null;
 }

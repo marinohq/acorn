@@ -488,7 +488,7 @@ fn say_synced(r: &SyncReport) {
     for line in remarks(r) {
         println!("{line}");
     }
-    if r.computers.len() > 1 {
+    if r.computers.iter().filter(|c| !c.missing).count() > 1 {
         println!("Computers that sync this vault, and when each last wrote:");
         for c in r.computers.iter().filter(|c| !c.missing) {
             println!("  {}", about_computer(c, Timestamp::now()));

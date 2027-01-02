@@ -101,6 +101,8 @@ export function VaultView({
   // What syncs by itself is what was synced last, not what is being typed.
   const saved = through === "server" ? Boolean(savedServer) : Boolean(savedFolder) && !savedServer;
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
+  /** Another place was chosen, and not synced yet. */
+  const [moved, setMoved] = useState(false);
   const [syncFailed, setSyncFailed] = useState(false);
   const [saidYes, setSaidYes] = useState<{ older?: boolean; deletions?: boolean }>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -159,12 +161,14 @@ export function VaultView({
     if (through === "server") onSyncServer?.({ hostId: serverId, folder });
     else onSyncFolder(folder);
     onVaultChanged();
+    setMoved(false);
     if (r.notWritten) notify(notWritten(r.notWritten), "error");
     else notify("Sync finished", "success");
   }
 
   function changed() {
     // What is drawn was true for the place before.
+    setMoved(true);
     setSyncResult(null);
     setSyncFailed(false);
   }
@@ -459,7 +463,7 @@ export function VaultView({
                   </p>
                 )
               )}
-              <SyncComputers client={client} after={syncResult} notify={notify} />
+              {!moved && <SyncComputers client={client} after={syncResult} notify={notify} />}
             </section>
           )}
 
