@@ -118,6 +118,22 @@ fn is_open(name: Option<&str>) -> bool {
     database_of(name).is_some_and(|d| core_platform::is_open(&d))
 }
 
+/// Says that this Acorn runs. Kept until it ends.
+pub(crate) struct Running(pub(crate) Option<core_platform::Mark>);
+
+impl Running {
+    /// Another window or `acorn-tui`, with this vault or any other. `None`: without our own mark
+    /// nobody knows, and the user is told so.
+    pub(crate) fn others(&self) -> Option<bool> {
+        // It lets go of the mark for a moment, and two at once would disturb each other.
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = ONE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.0.as_ref().map(core_platform::is_open_elsewhere)
+    }
+}
+
 /// The vaults on this computer. Their names are the names of folders, and no secret.
 #[tauri::command(async)]
 pub(crate) fn vaults_list(chosen: State<'_, Chosen>) -> VaultChoiceDto {

@@ -35,6 +35,8 @@ jobs:
     name: tag is the version
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      updates: ${{ steps.key.outputs.updates }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,12 +44,18 @@ jobs:
       - run: tools/version.sh "$TAG"
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      # Until the maintainer has made a key, releases come without updates.
+      - id: key
+        run: |
+          [ -e apps/desktop/src-tauri/update.pub ] && updates=true || updates=false
+          echo "updates=$updates" >>"$GITHUB_OUTPUT"
 
   desktop:
     needs: version
     name: desktop (${{ matrix.name }})
+    # No right to write, and no token in the environment: everything we use runs here.
     permissions:
-      contents: write # create the draft release and upload assets
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -61,7 +69,9 @@ jobs:
             os: macos-latest
             args: "--target universal-apple-darwin --config src-tauri/tauri.bundle.conf.json"
             rust_targets: "aarch64-apple-darwin x86_64-apple-darwin"
-            artifact_paths: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            artifact_paths: |
+              apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+              apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.app.tar.gz
           - name: linux
             os: ubuntu-24.04
             container: docker.io/library/ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
@@ -128,25 +138,31 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build desktop installer(s)
-        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1
+        working-directory: apps/desktop
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARGS: ${{ matrix.args }}
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true" # or the window of the .dmg isn't arranged
           NO_STRIP: ${{ runner.os == 'Linux' && 'true' || '' }}
           # A container can't mount an AppImage, so the tools that are one unpack themselves.
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        with:
-          projectPath: apps/desktop
-          tauriScript: pnpm tauri
-          args: ${{ matrix.args }}
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: "Acorn ${{ github.ref_name }}"
-          releaseBody: "Draft built by CI. Review the assets, verify SHA256SUMS.txt, then publish."
-          releaseDraft: true
-          prerelease: true
+        run: |
+          read -ra args <<<"$ARGS"
+          pnpm tauri build "${args[@]}"
 
       - name: Runs on the oldest Linux we promise
         if: runner.os == 'Linux'
         run: tools/linux-needs.sh apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+
+      # What the updater puts in place of the app on macOS. A .dmg is for people.
+      - name: Pack the app for updates
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+        env:
+          COPYFILE_DISABLE: "1" # or tar adds "._" files, which the updater can't unpack
+        run: |
+          dmg=$(basename dmg/*.dmg .dmg)
+          tar -czf "dmg/${dmg// /.}.app.tar.gz" -C macos "Acorn SSH.app"
 
       # Always upload artifacts so finalize can generate SHA256SUMS, SBOMs, and provenance.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -220,26 +236,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  finalize:
-    name: checksums, SBOM & provenance
-    needs: [desktop, linux-tui]
+  # Apart from the proof of origin: these programs of others could otherwise change a file and get a
+  # proof for it.
+  parts:
+    name: parts list (SBOM)
+    needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: write # upload tarball, SHA256SUMS, SBOMs to the draft release
-      id-token: write # OIDC token for Sigstore / SLSA provenance
-      attestations: write # publish artifact provenance attestations
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Download release artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: release-*
-          merge-multiple: true
-          path: dist-assets
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -263,14 +270,14 @@ jobs:
       - name: Generate CycloneDX SBOMs and frontend license inventory
         run: |
           set -euo pipefail
-          mkdir -p apps/desktop/dist
+          mkdir -p apps/desktop/dist parts
           (
             cd apps/desktop/src-tauri
             cargo cyclonedx --format json --spec-version 1.5 --all --override-filename sbom-desktop
           )
           desktop_sbom=$(find apps/desktop/src-tauri -maxdepth 1 -name 'sbom-desktop*.json' | head -n 1)
           test -n "$desktop_sbom"
-          cp "$desktop_sbom" dist-assets/sbom-rust-desktop.cdx.json
+          cp "$desktop_sbom" parts/sbom-rust-desktop.cdx.json
 
           (
             cd apps/tui
@@ -278,19 +285,52 @@ jobs:
           )
           tui_sbom=$(find apps/tui -maxdepth 1 -name 'sbom-tui*.json' | head -n 1)
           test -n "$tui_sbom"
-          cp "$tui_sbom" dist-assets/sbom-rust-tui.cdx.json
+          cp "$tui_sbom" parts/sbom-rust-tui.cdx.json
 
           (
             cd apps/desktop
             pnpm install --frozen-lockfile --ignore-scripts
-            pnpm licenses list --json > ../../dist-assets/sbom-frontend-licenses.json
+            pnpm licenses list --json > ../../parts/sbom-frontend-licenses.json
           )
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-parts
+          path: parts/*
+          if-no-files-found: error
+          retention-days: 14
+
+  finalize:
+    name: checksums & proof of origin
+    needs: [desktop, linux-tui, parts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # OIDC token for Sigstore / SLSA provenance
+      attestations: write # publish artifact provenance attestations
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist-assets
 
       - name: Generate SHA256SUMS.txt
         run: |
           set -euo pipefail
           (
             cd dist-assets
+            # Packages of one system arrive in folders (deb/, rpm/, appimage/). Out of them, or they
+            # are missing from the list and from the proof of origin.
+            find . -mindepth 2 -type f -exec mv -n -t . {} +
+            find . -mindepth 1 -type d -empty -delete
+            [ -z "$(find . -mindepth 1 -type d)" ] || { echo "Two files have the same name" >&2; exit 1; }
             # GitHub stores "Acorn SSH_…" as "Acorn.SSH_…": the list must have the names people download.
             for file in *\ *; do
               [ -e "$file" ] || continue
@@ -299,34 +339,139 @@ jobs:
             LC_ALL=C find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | sort | xargs sha256sum > ../SHA256SUMS.txt
             mv ../SHA256SUMS.txt SHA256SUMS.txt
             cat SHA256SUMS.txt
+            for kind in .deb .rpm .AppImage .dmg -setup.exe .app.tar.gz; do
+              grep -qF -- "$kind" SHA256SUMS.txt || { echo "No $kind in the list" >&2; exit 1; }
+            done
           )
 
       - name: Generate SLSA build provenance attestations
+        id: provenance
         if: github.ref_type == 'tag'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist-assets/*
 
-      - name: Upload checksums, SBOMs, and Linux TUI tarball to draft release
+      # Next to the files too, so that they can be checked without asking GitHub for it:
+      # gh attestation verify <file> --repo marinohq/acorn --bundle provenance.intoto.jsonl
+      - name: Put the proof of origin next to the files
         if: github.ref_type == 'tag'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: cp "$BUNDLE" dist-assets/provenance.intoto.jsonl
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: all-files
+          path: dist-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # Only GitHub's own programs run here: this job and the last one can write to a release.
+  draft:
+    name: draft release
+    needs: finalize
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the draft and upload the files
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: all-files
+          path: files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh release upload "$TAG" \
-            dist-assets/acorn-tui-*-unknown-linux-gnu.tar.gz \
-            dist-assets/SHA256SUMS.txt \
-            dist-assets/sbom-*.json \
-            --clobber
+          # Run again after a failure: the draft can be there already. A published one is left alone.
+          if ! state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>error); then
+            # Only if it isn't there: no second draft because the network failed.
+            grep -qi "not found" error || { cat error >&2; exit 1; }
+            state=none
+          fi
+          [ "$state" != false ] || { echo "$TAG is published already" >&2; exit 1; }
+          [ "$state" = true ] || gh release create "$TAG" --verify-tag --draft --prerelease \
+            --title "Acorn $TAG" \
+            --notes "Draft built by CI. Check the files and SHA256SUMS.txt, then publish."
+          # It names the files of the run before, which are replaced now. It comes back signed.
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx latest.json; then
+            gh release delete-asset "$TAG" latest.json --yes
+          fi
+          gh release upload "$TAG" files/* --clobber
 
-      - name: Upload checksums and SBOMs as run artifact
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  # The only place the update key is ever used. It starts after a maintainer approved it on GitHub
+  # (environment "release", version tags only), runs nothing of our dependencies, and can't write
+  # to the repository. See docs/release-signing.md.
+  sign:
+    name: sign updates
+    needs: [version, finalize]
+    if: github.ref_type == 'tag' && needs.version.outputs.updates == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: release-metadata
-          path: |
-            dist-assets/SHA256SUMS.txt
-            dist-assets/sbom-*.json
+          persist-credentials: false
+          fetch-depth: 0 # the tag before this one
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-desktop-*
+          merge-multiple: true
+          path: dist-assets
+      - name: Names as people download them
+        working-directory: dist-assets
+        run: |
+          find . -mindepth 2 -type f -exec mv -n -t . {} +
+          for file in *\ *; do
+            [ -e "$file" ] || continue
+            mv -- "$file" "${file// /.}"
+          done
+      - name: Install minisign from Ubuntu
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends minisign
+      - name: Sign
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+          UPDATE_KEY_PASSWORD: ${{ secrets.UPDATE_KEY_PASSWORD }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # That one release may have both keys. The next has to be signed with the new one, or
+          # everybody who took the first would refuse it.
+          before=apps/desktop/src-tauri/update.before.pub
+          last=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
+          if [ -e "$before" ] && [ -n "$last" ] && git cat-file -e "$last:$before" 2>/dev/null; then
+            echo "$last brought the new key already. Delete $before, see docs/release-signing.md" >&2
+            exit 1
+          fi
+          tools/sign-release.sh dist-assets "$TAG" apps/desktop/src-tauri/update.pub
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: updates
+          path: dist-assets/latest.json
           if-no-files-found: error
           retention-days: 14
+
+  # Apart from signing, so that the job with the key can't change a release.
+  offer:
+    name: add the list of updates to the draft
+    needs: [sign, draft]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # upload latest.json to the draft release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: updates
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] || { echo "$TAG is published already" >&2; exit 1; }
+          gh release upload "$TAG" latest.json --clobber

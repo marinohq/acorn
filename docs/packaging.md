@@ -48,17 +48,23 @@ Linux packages run on the system they were built on and on newer ones, not on ol
 
 Installers can't be cross-compiled reliably (WebView2, codesign and AppImage tooling are OS-specific). Use the workflow, or build on each OS.
 
+## Updates
+
+Acorn can replace itself when it runs as an AppImage, from the Windows installer, or from the macOS app. A `.deb`, an `.rpm` and a build of your own are updated the way they were installed; Acorn only says that there is a newer version.
+
+It looks for one only when the user asks, in **Appearance → About**. This needs the public key `apps/desktop/src-tauri/update.pub`, which is built into the app. Without that file the app builds as well, but shows only a link to the releases page. How the key is made and used: [How releases are signed](release-signing.md).
+
 ## Code signing (before the first public release)
 
 What costs nothing:
 
-- **Linux:** needs no certificate. Every release has checksums and build provenance.
+- **Linux:** needs no certificate. Every release has checksums and build provenance. To check a file you downloaded: `gh attestation verify <file> --repo marinohq/acorn`. Without GitHub's list, add `--bundle provenance.intoto.jsonl`, which is part of the release.
 - **macOS:** the app is signed ad hoc (`signingIdentity: "-"`). Without that, macOS can call a download "damaged". It still blocks the first start: the user opens **System Settings → Privacy & Security** and chooses **Open Anyway**.
 - **Windows:** [SignPath Foundation](https://signpath.org/terms) signs open-source projects for free, with its own name as the publisher. It asks for a project that has already been released, a code signing policy on the home page and multi-factor sign-in for everyone on the team. So the first release is unsigned, and SmartScreen shows "Windows protected your PC": **More info → Run anyway**.
 
 A paid certificate removes the macOS step. An `APPLE_SIGNING_IDENTITY` in the environment replaces the ad-hoc signature. To sign with your own:
 
-- **macOS:** you need an Apple Developer ID. Add `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` as repository secrets, and pass them to the `tauri-action` step's `env`. Tauri then signs and notarizes. See [Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/).
+- **macOS:** you need an Apple Developer ID. Add `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` as repository secrets, and pass them to the `env` of the step that builds. Tauri then signs and notarizes. See [Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/).
 - **Windows:** use an OV/EV certificate or Azure Trusted Signing, and set `bundle.windows.signCommand` or the certificate thumbprint. See [Tauri: Windows code signing](https://v2.tauri.app/distribute/sign/windows/).
 
 Don't add empty signing secrets. Tauri treats a set-but-empty `APPLE_CERTIFICATE` as a certificate to import, and the build fails.

@@ -182,6 +182,8 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("failed to create vault directory: {e}"))?;
     }
+    // For the desktop app: an update on Windows would end this program too.
+    let _running = core_platform::mark_running();
     let store =
         VaultStore::open(vault_path).map_err(|e| format!("failed to open vault DB: {e}"))?;
     if let Command::Join { place } = &cmd {

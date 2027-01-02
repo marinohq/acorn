@@ -1,6 +1,6 @@
-//! Downloading shared looks. The only feature that contacts a web server, and only when
-//! the user asks for it. The webview itself has no network access, and it validates what
-//! comes back (see `lib/look.ts`).
+//! Downloading shared looks. Apart from looking for an update, the only feature that contacts a web
+//! server, and only when the user asks for it. The webview itself has no network access, and it
+//! validates what comes back (see `lib/look.ts`).
 
 use std::time::Duration;
 

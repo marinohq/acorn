@@ -4,9 +4,11 @@ import { version } from "../../package.json";
 import type { BackendClient } from "../api/client";
 import { APP_NAME } from "../brand";
 import { search } from "../lib/search";
+import type { UpdateClient } from "../lib/update";
 import { Mascot, Wordmark } from "./Logo";
 import { SettingGroup, SettingRow } from "./SettingRows";
 import type { Notify } from "./Toasts";
+import { UpdateSettings } from "./UpdateSettings";
 import { errorText, SearchField } from "./ui";
 
 interface Notice {
@@ -35,7 +37,7 @@ export function AboutPanel({
   client,
 }: {
   notify: Notify;
-  client?: Pick<BackendClient, "crashNote" | "crashNoteForget">;
+  client?: Pick<BackendClient, "crashNote" | "crashNoteForget"> & UpdateClient;
 }) {
   const [crash, setCrash] = useState<string | null>(null);
   useEffect(() => {
@@ -120,7 +122,7 @@ export function AboutPanel({
         )}
         <SettingRow
           label="Private by design"
-          note="No account, no usage data, no crash reports, no check for updates. It talks to your servers, and to addresses you enter."
+          note="No account, no usage data, no crash reports. It talks to your servers and to addresses you enter, and looks for updates only when you ask."
         >
           {null}
         </SettingRow>
@@ -128,6 +130,7 @@ export function AboutPanel({
           MIT or Apache-2.0
         </SettingRow>
       </SettingGroup>
+      {client && <UpdateSettings client={client} notify={notify} />}
       <SettingGroup
         title="Software by others"
         note="This app is built on the work of many people. These are their licences."

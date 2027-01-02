@@ -2,7 +2,8 @@
 # Tasks that run INSIDE the dev container. Call via ./dev, not directly.
 set -eu
 
-SHELL_FILES="dev tools/tasks.sh tools/windows-check.sh tools/harness/entrypoint.sh selfhost/entrypoint.sh .githooks/pre-commit .githooks/commit-msg .githooks/pre-push"
+# Every script, as in .github/workflows/lint.yml.
+SHELL_FILES="dev .githooks/pre-commit .githooks/commit-msg .githooks/pre-push $(find . -type f -name '*.sh' -not -path './.git/*' -not -path '*/node_modules/*' -not -path '*/target/*' -not -path './localspace/*' | sort | tr '\n' ' ')"
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 

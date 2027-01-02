@@ -31,6 +31,7 @@ mod stream;
 mod sync;
 mod sync_server;
 mod to_key;
+mod update;
 mod vaults;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -2006,6 +2007,11 @@ fn crash_note_forget() -> Result<(), String> {
     core_platform::forget_crash_note("desktop").map_err(|e| e.to_string())
 }
 
+/// `tauri.conf.json`, the page and what it may do. Once only: the macro can't be used twice.
+fn context<R: tauri::Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
+}
+
 /// Start the Tauri desktop application.
 pub fn run() {
     core_platform::keep_crash_notes("desktop", env!("CARGO_PKG_VERSION"), || {});
@@ -2031,10 +2037,19 @@ pub fn run() {
     // Kept until Acorn ends. Without it, only the list of vaults says less.
     let _open = core_platform::mark_open(&database)
         .inspect_err(|e| tracing::warn!(error = %e, "can't mark the vault as open"));
+    let running = core_platform::mark_running()
+        .inspect_err(|e| tracing::warn!(error = %e, "can't say that Acorn runs"))
+        .ok();
     let state = AppState::new(database);
-    let app = tauri::Builder::default()
+    let mut app = tauri::Builder::default();
+    if let Some(plugin) = update::plugin() {
+        app = app.plugin(plugin);
+    }
+    let app = app
         .manage(state)
         .manage(chosen)
+        .manage(vaults::Running(running))
+        .manage(update::Updates::default())
         .setup(|app| {
             // The page storage of the usual vault, with names and addresses of servers.
             if let Ok(folder) = app.path().app_local_data_dir() {
@@ -2162,10 +2177,16 @@ pub fn run() {
             sync_server::sync_server_now,
             sync_server::sync_server_vaults,
             sync_server::sync_server_join,
+            update::update_way,
+            update::update_look,
+            update::update_download,
+            update::update_stop,
+            update::update_closes,
+            update::update_install,
             m2_m5::vault_backup_export,
             m2_m5::vault_backup_import,
         ])
-        .build(tauri::generate_context!());
+        .build(context());
     match app {
         Ok(app) => app.run(|_, event| {
             if matches!(event, tauri::RunEvent::Exit) {

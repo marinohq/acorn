@@ -181,6 +181,12 @@ jobs:
           print("All workflow actions are pinned to 40-char commit SHAs.")
           PY
 
+      - name: Attacks on signing an update
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends minisign
+          tools/sign-release.test.sh
+          tools/update-key.test.sh
+
       - name: Run actionlint
         run: |
           docker run --rm -v "$PWD:/repo:ro" -w /repo \

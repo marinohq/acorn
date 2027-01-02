@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Look for an update** in **Appearance → About**. Acorn never looks by itself. It takes a new version only if the maintainers signed it, says how many sessions will close, and restarts only after your yes. The AppImage, the Windows app and the macOS app replace themselves; for a `.deb` or `.rpm` it links to the releases page. [How releases are signed](docs/release-signing.md).
 - Hardware security keys, such as a YubiKey, sign in through the SSH agent of your computer. [How](docs/vault-and-recovery.md#use-a-hardware-security-key).
 - **Choose…** beside every path opens the window of your system: for a backup, a sync folder, or the file of another app.
 - `acorn-tui connect --address` uses another saved address of a host. A server opened in another terminal now goes to the address you chose in Acorn.
