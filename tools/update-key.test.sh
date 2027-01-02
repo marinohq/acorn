@@ -15,7 +15,7 @@ new() {
   cp "$here/update-key.sh" "$work/repo/tools/"
 }
 make() { printf '%s\n%s\n' "$1" "$1" | "$work/repo/tools/update-key.sh" "$work/one" "$work/two" >"$work/out" 2>&1; }
-empty() { [ -z "$(ls -A "$work/one" "$work/two" | grep -v : || true)" ] && [ ! -e "$public" ]; }
+empty() { [ -z "$(find "$work/one" "$work/two" -mindepth 1)" ] && [ ! -e "$public" ]; }
 
 new
 make "a long password" || fail "making a key: $(cat "$work/out")"

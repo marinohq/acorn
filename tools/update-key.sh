@@ -15,7 +15,10 @@ root=$(cd "$(dirname "$0")/.." && pwd -P) # as realpath below: /home can be a li
 name=acorn-update.key
 for folder in "$@"; do
   [ -d "$folder" ] || { echo "No such folder: $folder" >&2 && exit 1; }
-  [ ! -e "$folder/$name" ] && [ ! -L "$folder/$name" ] || { echo "$folder has a key already. Nothing was changed." >&2 && exit 1; }
+  if [ -e "$folder/$name" ] || [ -L "$folder/$name" ]; then
+    echo "$folder has a key already. Nothing was changed." >&2
+    exit 1
+  fi
   case "$(realpath "$folder")/" in "$root"/*)
     echo "$folder is inside the repository. The key must never get near it." >&2
     exit 1
@@ -24,17 +27,20 @@ for folder in "$@"; do
 done
 [ "$(realpath "$1")" != "$(realpath "$2")" ] || { echo "Choose two different places." >&2 && exit 1; }
 public=$root/apps/desktop/src-tauri/update.pub
-[ ! -e "$public" ] && [ ! -L "$public" ] || {
+if [ -e "$public" ] || [ -L "$public" ]; then
   echo "There is a key already, and installed apps trust only that one. To change it, read" >&2
   echo "docs/release-signing.md first. Nothing was changed." >&2
   exit 1
-}
+fi
 
 # Half a key on a stick would look like a copy. What this run made goes if it can't finish.
 try=$(mktemp -d)
 made=("$1/$name" "$1/acorn-update.pub" "$2/$name" "$2/acorn-update.pub" "$public")
 for file in "${made[@]}"; do
-  [ ! -e "$file" ] && [ ! -L "$file" ] || { echo "$file is there already. Nothing was changed." >&2 && exit 1; }
+  if [ -e "$file" ] || [ -L "$file" ]; then
+    echo "$file is there already. Nothing was changed." >&2
+    exit 1
+  fi
 done
 finished=
 ended() {
