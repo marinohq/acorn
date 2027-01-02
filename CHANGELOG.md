@@ -253,6 +253,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The button that leaves zen mode lay over the terminal's own buttons. It is now one of them. Other pages keep their navigation when you go there from zen mode.
 - The files panel beside a terminal showed no files on a low screen.
 - The find field fell apart into several rows in a narrow panel, "Connection lost" lay over the mark of a production server, and a long list of transfers pushed the files away.
+- A message that stays, such as the one about sessions closed by a lock, moved the icons at the side up. A click at that moment opened the page next to the one you meant. They keep their place now.
 - Several sessions in the same folder all had the same name in the sidebar. They are numbered now.
 - Typing and output take about half the work: the light of a working session no longer pulses. The cursor stops blinking after 20 quiet seconds.
 - Memory no longer keeps growing on Linux while you move between pages. WebKitGTK kept every page that had a form or an unfinished animation, and emptied its caches only at 1 GB.
