@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Fails when a JSON file of the repository has the same key twice in one place.
+
+Programs keep the last one and drop the other without a word. That way a package lost what it needs.
+"""
+import json
+import subprocess
+import sys
+
+
+def twice(text):
+    """The keys that are there more than once. Raises ValueError when it isn't JSON."""
+    found = []
+
+    def once(pairs):
+        names = [name for name, _ in pairs]
+        found.extend(sorted({n for n in names if names.count(n) > 1}))
+        return dict(pairs)
+
+    json.loads(text, object_pairs_hook=once)
+    return found
+
+
+def main():
+    assert twice('{"a":{"b":1,"b":2}}') == ["b"], "this check finds nothing any more"
+    files = sys.argv[1:] or subprocess.run(
+        ["git", "ls-files", "-z", "*.json"], capture_output=True, check=True, text=True
+    ).stdout.strip("\0").split("\0")
+    bad = 0
+    for path in files:
+        with open(path, encoding="utf-8") as file:
+            try:
+                keys = twice(file.read())
+            except ValueError as error:
+                # Files with comments (tsconfig, editor settings) are not plain JSON.
+                print(f"skipped, not plain JSON: {path} ({error})")
+                continue
+        for key in keys:
+            print(f'{path}: "{key}" is there twice', file=sys.stderr)
+            bad = 1
+    return bad
+
+
+if __name__ == "__main__":
+    sys.exit(main())

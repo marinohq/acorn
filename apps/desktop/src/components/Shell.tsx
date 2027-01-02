@@ -4,6 +4,7 @@ import {
   Columns2,
   EyeOff,
   FolderTree,
+  House,
   Keyboard,
   KeyRound,
   LayoutGrid,
@@ -168,6 +169,7 @@ export function NavRail({
   view,
   mascotUrl,
   sessionCount,
+  start = false,
   onShowList,
   onView,
   onLock,
@@ -175,6 +177,8 @@ export function NavRail({
   view: View;
   mascotUrl?: string;
   sessionCount: number;
+  /** There is a start page of its own to go back to. */
+  start?: boolean;
   /** Set while the server list is hidden. */
   onShowList?: () => void;
   onView: (v: View) => void;
@@ -204,6 +208,7 @@ export function NavRail({
       <div className="titlebar-drag" data-tauri-drag-region aria-hidden="true" />
       <MascotBadge mascotUrl={mascotUrl} size="sm" />
       {onShowList && <SidebarToggle open={false} onToggle={onShowList} />}
+      {start && item({ view: "start", label: "Start", icon: <House size={16} /> })}
       {NAV.map(item)}
       <span className="spacer" />
       {NAV_BOTTOM.map(item)}

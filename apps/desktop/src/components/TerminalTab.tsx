@@ -167,6 +167,8 @@ interface Props {
   onBell: (tabId: string) => void;
   onTitle: (tabId: string, title: string) => void;
   onCommandDone?: (tabId: string, done: CommandDone) => void;
+  onCommandStart?: (tabId: string) => void;
+  onCommandLeft?: (tabId: string) => void;
   /** The shell went to another folder. */
   onFolder?: (tabId: string, path: string) => void;
   /** Puts a file on the server of this session. Without it, only text can be pasted. */
@@ -437,6 +439,8 @@ export function TerminalTab({
   onFocus,
   onBell,
   onCommandDone,
+  onCommandStart,
+  onCommandLeft,
   onTitle,
   onFolder,
   onPutFile,
@@ -487,6 +491,8 @@ export function TerminalTab({
     onResize,
     onBell,
     onCommandDone,
+    onCommandStart,
+    onCommandLeft,
     onTitle,
     onFolder,
     onPutFile,
@@ -611,6 +617,8 @@ export function TerminalTab({
       term,
       () => setHasMarks(true),
       (done) => live.current.onCommandDone?.(live.current.tab.id, done),
+      () => live.current.onCommandStart?.(live.current.tab.id),
+      () => live.current.onCommandLeft?.(live.current.tab.id),
     );
     marksRef.current = marks;
 

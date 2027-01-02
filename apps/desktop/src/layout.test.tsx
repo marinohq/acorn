@@ -53,7 +53,30 @@ describe("layout settings", () => {
   it("falls back to tabs when the list that would show sessions is hidden", () => {
     expect(tabsOnTop({ ...DEFAULT_LAYOUT, list: false })).toBe(true);
     expect(tabsOnTop(DEFAULT_LAYOUT)).toBe(false);
-    expect(PRESETS).toHaveLength(2);
+    expect(tabsOnTop({ ...DEFAULT_LAYOUT, sessions: "tabs" })).toBe(true);
+  });
+
+  it("keeps a layout that an older Acorn saved", () => {
+    const old = {
+      list: false,
+      icons: true,
+      files: "beside",
+      start: "prompt",
+      sessions: "tabs",
+      listWidth: 20,
+      filesWidth: 30,
+    };
+    const now = sanitizeLayout(old);
+    expect(now).toEqual({ ...old, order: "place", way: false });
+    expect(presetOf(now)).toBe("focus");
+  });
+
+  it("tells every preset from the others, and reads each one back", () => {
+    for (const p of PRESETS) {
+      const stored = JSON.parse(JSON.stringify({ ...DEFAULT_LAYOUT, ...p.is }));
+      expect(presetOf(sanitizeLayout(stored))).toBe(p.id);
+    }
+    expect(sanitizeLayout({ start: "moon", order: 3, way: "yes" })).toEqual(DEFAULT_LAYOUT);
   });
 });
 
@@ -159,5 +182,43 @@ describe("Focus", () => {
     localStorage.setItem(STORE, JSON.stringify({ recentHostIds: [backend.web.id] }));
     render(<App client={backend.backend} />);
     expect(await screen.findByRole("heading", { name: /^web/ })).toBeInTheDocument();
+  });
+});
+
+const preset = (id: string) => ({ layout: PRESETS.find((p) => p.id === id)?.is });
+
+describe("Den", () => {
+  it("starts where you left off, connects from there, and finds its way back", async () => {
+    const { user, container } = await open(preset("den"));
+    expect(await screen.findByRole("heading", { name: "Your servers" })).toBeInTheDocument();
+    expect(screen.getAllByText("Never connected")).toHaveLength(2);
+    expect((await axe.run(container)).violations).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Connect to web, prod, Never connected" }));
+    await screen.findByRole("tablist", { name: "Sessions on web" });
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await screen.findByRole("heading", { name: "Pick up where you were" });
+    // Only what was used.
+    expect(screen.queryByText("Never connected")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^web.*Connected$/ }));
+    expect(screen.getByRole("tab", { name: "web Session 1" })).toBeInTheDocument();
+  });
+});
+
+describe("Route", () => {
+  it("starts on the map, whatever the page of the servers shows otherwise", async () => {
+    const { user, container } = await open({ ...preset("route"), hostsLayout: "grid" });
+    expect(await screen.findByRole("list", { name: "Ways to your servers" })).toBeInTheDocument();
+    expect((await axe.run(container)).violations).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Connect to web" }));
+    const way = await screen.findByRole("list", { name: "The way here, connected" });
+    expect(
+      within(way)
+        .getAllByRole("listitem")
+        .map((l) => l.textContent),
+    ).toEqual(["This computer", "web"]);
+    expect(screen.getByRole("tablist", { name: "Open sessions" })).toBeInTheDocument();
+    // Once: in the header, not in the tab strip as well.
+    expect(screen.getAllByRole("button", { name: "Split right" })).toHaveLength(1);
+    expect((await axe.run(container)).violations).toEqual([]);
   });
 });

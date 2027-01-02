@@ -22,6 +22,7 @@ function setup(first: Partial<SessionTabState> = {}, guarded = false) {
     write: vi.fn(async (_id: string, _data: Uint8Array) => {}),
     reconnect: vi.fn(),
     done: vi.fn(),
+    left: vi.fn(),
   };
   const view = (over: Partial<SessionTabState>) => (
     <TerminalTab
@@ -45,6 +46,7 @@ function setup(first: Partial<SessionTabState> = {}, guarded = false) {
       onBell={() => {}}
       onTitle={() => {}}
       onCommandDone={on.done}
+      onCommandLeft={on.left}
     />
   );
   const r = render(view(first));
@@ -176,6 +178,13 @@ describe("a command that ended", () => {
     await waitFor(() => expect(t.done).toHaveBeenCalledWith("t", { ms: 42_000, exitCode: 2 }));
     expect(t.done).toHaveBeenCalledTimes(1);
     vi.restoreAllMocks();
+  });
+
+  it("is over when another prompt comes without its end, as after ssh to a third server", async () => {
+    const t = setup();
+    t.send(`${start}\x1b]133;A\x07$ `);
+    await waitFor(() => expect(t.left).toHaveBeenCalledWith("t"));
+    expect(t.done).not.toHaveBeenCalled();
   });
 
   it("is not told for a prompt without a command", async () => {

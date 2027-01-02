@@ -679,6 +679,13 @@ export interface ServerSignIn {
   trusted: string | null;
 }
 
+/** `#rrggbb` only. */
+export function hexToRgb(hex: string): RgbColor | null {
+  const [, r, g, b] = /^#(..)(..)(..)$/.exec(hex) ?? [];
+  const colour = { r: Number(`0x${r}`), g: Number(`0x${g}`), b: Number(`0x${b}`) };
+  return Object.values(colour).some(Number.isNaN) ? null : colour;
+}
+
 export function rgbToHex(c: RgbColor): string {
   const hex = (n: number) =>
     Math.max(0, Math.min(255, Math.round(n)))
