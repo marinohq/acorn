@@ -2144,11 +2144,13 @@ progress::-moz-progress-bar {
   background: var(--bg-elevated);
   border-top: 1px solid var(--hairline-strong);
 }
-/* Beside the icons. A dialog covers them, and then so do messages. */
-body:has(.sidebar:not(.is-peek) > .rail):not(:has(.overlay)) .toasts {
+/* Beside the icons. A dialog or warning covers them, and then so do messages. */
+body:has(.sidebar:not(.is-peek, .is-leaving) > .rail):not(:has(.overlay, .blocking-pane)) .toasts {
   left: 3.25rem;
 }
-[data-sidebar="right"] body:has(.sidebar:not(.is-peek) > .rail):not(:has(.overlay)) .toasts {
+[data-sidebar="right"]
+  body:has(.sidebar:not(.is-peek, .is-leaving) > .rail):not(:has(.overlay, .blocking-pane))
+  .toasts {
   inset-inline: 0 3.25rem;
 }
 .toast {
@@ -4402,7 +4404,7 @@ svg {
   color: color-mix(in srgb, var(--env-color, var(--env)) 65%, var(--text-primary));
 }
 [data-panels="glass"] .tree {
-  margin: var(--space-2) 0;
+  margin: var(--space-2) 0 calc(var(--strip, 0px) + var(--space-2));
 }
 [data-panels="glass"] .detail {
   margin: var(--space-2) var(--space-2) var(--space-2) 0;
