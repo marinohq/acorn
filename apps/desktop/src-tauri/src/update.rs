@@ -359,8 +359,8 @@ pub(crate) struct UpdateProgressDto {
 pub(crate) struct UpdateClosesDto {
     sessions: usize,
     tunnels: usize,
-    /// Another vault is open, in an Acorn of its own. The update would pull the program from under
-    /// it, and we can't ask there.
+    /// Acorn is open in another window or terminal. The update would pull the program from under it,
+    /// and we can't ask there.
     other_windows: bool,
 }
 
@@ -415,13 +415,12 @@ pub(crate) fn update_stop(updates: State<'_, Updates>) {
 #[tauri::command]
 pub(crate) async fn update_closes(
     state: State<'_, crate::AppState>,
-    chosen: State<'_, crate::vaults::Chosen>,
-    mark: State<'_, crate::vaults::OpenMark>,
+    running: State<'_, crate::vaults::Running>,
 ) -> Result<UpdateClosesDto, String> {
     Ok(UpdateClosesDto {
         sessions: state.sessions.lock().await.len(),
         tunnels: state.active_tunnels.lock().await.len(),
-        other_windows: chosen.others_open(&mark),
+        other_windows: running.others(),
     })
 }
 
@@ -430,11 +429,10 @@ pub(crate) async fn update_closes(
 pub(crate) async fn update_install(
     app: AppHandle,
     updates: State<'_, Updates>,
-    chosen: State<'_, crate::vaults::Chosen>,
-    mark: State<'_, crate::vaults::OpenMark>,
+    running: State<'_, crate::vaults::Running>,
 ) -> Result<(), String> {
     must_replace_itself(&app)?;
-    if chosen.others_open(&mark) {
+    if running.others() {
         return Err(
             "Acorn is open in another window or terminal too. Close that first.".to_owned(),
         );

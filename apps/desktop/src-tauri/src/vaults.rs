@@ -118,26 +118,16 @@ fn is_open(name: Option<&str>) -> bool {
     database_of(name).is_some_and(|d| core_platform::is_open(&d))
 }
 
-/// Says that this Acorn has its vault open. Kept until it ends.
-pub(crate) struct OpenMark(pub(crate) Option<std::fs::File>);
+/// Says that this Acorn runs. Kept until it ends.
+pub(crate) struct Running(pub(crate) Option<std::fs::File>);
 
-impl Chosen {
-    /// Whether another Acorn is open, with this vault or another one.
-    pub(crate) fn others_open(&self, mark: &OpenMark) -> bool {
-        if mark
-            .0
+impl Running {
+    /// Another window or `acorn-tui`, with this vault or any other. Without our own mark nobody
+    /// knows, and the user decides.
+    pub(crate) fn others(&self) -> bool {
+        self.0
             .as_ref()
             .is_some_and(core_platform::is_open_elsewhere)
-        {
-            return true;
-        }
-        let own = self.name();
-        let names = core_platform::vaults_dir()
-            .map(|d| core_platform::named_vaults(&d))
-            .unwrap_or_default();
-        std::iter::once(None)
-            .chain(names.into_iter().map(Some))
-            .any(|n| n != own && is_open(n.as_deref()))
     }
 }
 

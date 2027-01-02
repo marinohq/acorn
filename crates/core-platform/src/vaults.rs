@@ -122,8 +122,18 @@ pub fn is_open(database: &Path) -> bool {
         .is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
-/// Whether another program has the vault open that `own` marks, which is from [`mark_open`].
-/// Lets go of the mark for a moment, because nobody can count who shares one.
+/// Say that this program runs, whatever vault it has open. An update must not pull it away.
+///
+/// # Errors
+/// As [`mark_open`], or if there is no folder for Acorn's data.
+pub fn mark_running() -> io::Result<File> {
+    let usual = crate::vault_path().ok_or(io::ErrorKind::NotFound)?;
+    mark_open(&usual.with_file_name("acorn"))
+}
+
+/// Whether another program shares the mark `own`, from [`mark_open`] or [`mark_running`]. Lets go
+/// of it for a moment, because nobody can count who shares one. Two that ask within that moment
+/// both hear "no".
 #[must_use]
 pub fn is_open_elsewhere(own: &File) -> bool {
     let _ = own.unlock();

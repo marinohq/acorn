@@ -183,7 +183,7 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
             .map_err(|e| format!("failed to create vault directory: {e}"))?;
     }
     // For the desktop app: an update on Windows would end this program too.
-    let _open = core_platform::mark_open(vault_path);
+    let _running = core_platform::mark_running();
     let store =
         VaultStore::open(vault_path).map_err(|e| format!("failed to open vault DB: {e}"))?;
     if let Command::Join { place } = &cmd {

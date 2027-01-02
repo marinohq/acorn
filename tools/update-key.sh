@@ -15,7 +15,7 @@ root=$(cd "$(dirname "$0")/.." && pwd -P) # as realpath below: /home can be a li
 name=acorn-update.key
 for folder in "$@"; do
   [ -d "$folder" ] || { echo "No such folder: $folder" >&2 && exit 1; }
-  [ ! -e "$folder/$name" ] || { echo "$folder has a key already. Nothing was changed." >&2 && exit 1; }
+  [ ! -e "$folder/$name" ] && [ ! -L "$folder/$name" ] || { echo "$folder has a key already. Nothing was changed." >&2 && exit 1; }
   case "$(realpath "$folder")/" in "$root"/*)
     echo "$folder is inside the repository. The key must never get near it." >&2
     exit 1
