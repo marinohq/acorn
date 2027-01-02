@@ -271,6 +271,8 @@ export function toXtermTheme(t: TerminalTheme | null | undefined, mode: "dark" |
 
 /** Acknowledge drawn output in steps this big; well below the backend's limit. */
 const ACK_BYTES = 64 * 1024;
+/** Most that a server may put into the clipboard at once, in base64. Reading it stops the page. */
+const MAX_CLIPBOARD = 1024 * 1024;
 
 /** How long to wait for the echo of a line only the screen knows. */
 const ECHO_MS = 120;
@@ -668,7 +670,7 @@ export function TerminalTab({
       if (!live.current.tab.osc52Clipboard) return true;
       const sep = data.indexOf(";");
       const b64 = sep >= 0 ? data.slice(sep + 1) : "";
-      if (b64 && b64 !== "?" && navigator.clipboard) {
+      if (b64 && b64 !== "?" && b64.length <= MAX_CLIPBOARD && navigator.clipboard) {
         try {
           const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
           void navigator.clipboard.writeText(new TextDecoder().decode(bytes));

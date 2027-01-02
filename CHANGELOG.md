@@ -204,6 +204,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- An imported theme with a broken colour no longer stops the import with a crash.
+- Syncing by itself says when the file of another computer is missing. Giving up a missing computer asks first.
+- In the file manager, arrow keys walk through the files, a folder with thousands of files is drawn in parts, and names stay readable while a file is copied beside the terminal.
+- A file with hidden signs in its name is found by what you type.
+- After a copy of several files, the message names the one that arrived.
 - A private key that is damaged, or whose passphrase is missing or wrong, is refused when you add it. Before, only connecting failed.
 - The Linux packages start on Ubuntu 22.04 and Debian 12, as promised. They needed a newer system.
 - **Install on server** works where the login shell is `fish` or `csh`, and sets the SELinux label that servers such as Fedora need.

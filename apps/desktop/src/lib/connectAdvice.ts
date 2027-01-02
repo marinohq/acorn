@@ -27,7 +27,7 @@ const ADVICE: Array<[RegExp, string]> = [
   ],
   [
     /stopped answering|didn't answer/i,
-    "The server was reached and then went silent. It may be overloaded, or waiting for something on its side, such as a slow directory of users. Try again in a moment.",
+    "The server was reached and then went silent. It may be overloaded, or waiting for something on its side, such as a slow directory of users. If a security key or an app with your SSH keys is asking you something, answer that. Then try again.",
   ],
   [
     /no route|unreachable|network is down/i,

@@ -180,19 +180,19 @@ export function SftpView({
     const target = where.current[to];
     if (!target || !client.sftpTransfer) return;
     setActive((n) => n + 1);
-    let done = 0;
+    const done: string[] = [];
     try {
       for (const e of entries) {
         const job = await start(client.sftpTransfer.bind(client), to, target.path, e);
         // A failed job is a normal answer, not an exception.
         if (job.state.state === "failed")
           notify(`${shownName(e.name)}: ${job.state.message ?? "transfer failed"}`, "error");
-        if (job.state.state === "completed") done += 1;
+        if (job.state.state === "completed") done.push(shownName(e.name));
         setRefresh((r) => ({ ...r, [to]: r[to] + 1 }));
       }
-      if (done > 0)
+      if (done.length > 0)
         notify(
-          `${left ? "Copied" : to === "remote" ? "Uploaded" : "Downloaded"} ${done === 1 && entries[0] ? shownName(entries[0].name) : `${done} items`}`,
+          `${left ? "Copied" : to === "remote" ? "Uploaded" : "Downloaded"} ${done.length === 1 ? done[0] : `${done.length} items`}`,
           "success",
         );
     } catch (err) {
@@ -451,6 +451,8 @@ export function SftpView({
   );
 }
 
+const DOING = { upload: "Uploading", download: "Downloading", between: "Copying" };
+
 function Transfer({ job, onCancel }: { job: TransferJob; onCancel: () => void }) {
   const { state, message } = job.state;
   const running = state === "running" || state === "queued";
@@ -481,7 +483,7 @@ function Transfer({ job, onCancel }: { job: TransferJob; onCancel: () => void })
       <span className="mono transfer-name" title={path}>
         {name}
       </span>
-      {running && <progress max={100} value={pct} aria-label={`${job.direction} ${name}`} />}
+      {running && <progress max={100} value={pct} aria-label={`${DOING[job.direction]} ${name}`} />}
       <span className={`transfer-state mono small ${state === "failed" ? "text-danger" : "muted"}`}>
         {state === "failed"
           ? (message ?? "failed")

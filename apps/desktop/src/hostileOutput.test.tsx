@@ -166,6 +166,7 @@ describe("the clipboard (OSC 52)", () => {
     const terminal = session({ osc52Clipboard: true });
     for (const bad of ["", "c", "c;", "c;%%%", "c;a", `c;${btoa(MARK)}!`, ";;;;"])
       expectHarmless(await terminal.answers(`${ESC}]52;${bad}${BEL}`));
+    expectHarmless(await terminal.answers(`${ESC}]52;c;${"QUFB".repeat(300_000)}${BEL}`));
     // xterm.js gives up after ten million signs.
     expectHarmless(await terminal.answers(`${ESC}]52;c;${"QUFB".repeat(2_600_000)}${BEL}`));
     expect(clipboard.writeText).not.toHaveBeenCalled();

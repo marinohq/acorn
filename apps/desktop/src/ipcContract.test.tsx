@@ -60,7 +60,7 @@ describe("B6: SFTP RemoteEntry IPC contract", () => {
     await waitFor(() => {
       expect(screen.getByTitle("Open logs")).toBeInTheDocument();
     });
-    expect(screen.getAllByTitle("Download app.conf").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByTitle(/^app\.conf: .* to download$/).length).toBeGreaterThanOrEqual(1);
     expect(listSpy).toHaveBeenCalledWith("sess-1", ".");
   });
 });

@@ -26,6 +26,8 @@ pub use queue::{TransferDirection, TransferJob, TransferQueue, TransferState};
 
 /// A server can make up folders without end.
 const MAX_ENTRIES: usize = if cfg!(test) { 1_000 } else { 1_000_000 };
+/// Most entries of a folder that a page is given. It has to hold all of them.
+const MAX_SHOWN: usize = if cfg!(test) { 2_000 } else { 200_000 };
 const MAX_DEPTH: usize = 128;
 /// What the listing of one folder may take on the line: about a million files.
 const MAX_LISTING_BYTES: u64 = if cfg!(test) {
@@ -36,6 +38,12 @@ const MAX_LISTING_BYTES: u64 = if cfg!(test) {
 
 /// Fixed streaming chunk size (64 KiB) to keep memory usage strictly bounded.
 pub const STREAM_CHUNK_SIZE: usize = 64 * 1024;
+
+/// A name for a message. Signs that mislead are marked, not left out, or nobody would find the file.
+fn shown(name: &str) -> String {
+    let odd = |c: char| c.is_control() || core_ssh::is_misleading(c);
+    name.replace(odd, "\u{fffd}")
+}
 
 /// Errors returned by SFTP operations.
 #[derive(Debug, Error)]
@@ -51,13 +59,13 @@ pub enum SftpError {
     /// The new content is on the server, but under another name.
     #[error(
         "the file could not be put in place: {reason}. The whole new content is on the server as {}",
-        clean_text(part)
+        shown(part)
     )]
     LeftBeside { part: String, reason: String },
     /// Whether the last step was carried out can't be found out.
     #[error(
         "the server stopped answering while the new file was put in place. The new content is there, either under its own name or as {}",
-        clean_text(part)
+        shown(part)
     )]
     Unanswered { part: String },
     /// More than the caller wanted, whatever size the server had named.
@@ -166,6 +174,9 @@ impl SftpClient {
     /// Returns [`SftpError::Protocol`] if reading the directory fails, or if it never ends.
     pub async fn list_dir(&self, path: &str) -> Result<Vec<RemoteEntry>, SftpError> {
         let mut entries = self.list_as_sent(path).await?;
+        if entries.len() > MAX_SHOWN {
+            return Err(SftpError::TooManyFiles);
+        }
         entries.retain(|e| !e.name.is_empty() && !e.name.contains(['/', '\0']));
         Ok(entries)
     }

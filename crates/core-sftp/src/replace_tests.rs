@@ -719,6 +719,35 @@ async fn a_listing_holds_only_names_that_can_be_names() {
     assert_eq!(listed, ["a\\b", "ok.txt"]);
 }
 
+/// The page holds all of them at once, so there is a limit far below what fits on the line.
+#[tokio::test]
+async fn a_folder_with_more_files_than_a_page_can_hold_is_not_listed() {
+    for (count, fits) in [(2_000, true), (2_001, false)] {
+        let names = (0..count).map(|n| n.to_string()).collect();
+        let (sftp, _) = connect(Disk {
+            names,
+            ..Disk::default()
+        })
+        .await;
+        let listed = sftp.list_dir("/srv").await;
+        assert_eq!(listed.is_ok(), fits, "{count}");
+        assert!(fits || matches!(listed, Err(SftpError::TooManyFiles)));
+    }
+}
+
+/// Or nobody finds the file it talks about.
+#[test]
+fn a_file_left_beside_is_named_with_its_hidden_signs_marked() {
+    let said = SftpError::LeftBeside {
+        part: "a\u{200b}b.acorn-part".into(),
+        reason: "full".into(),
+    };
+    assert!(
+        said.to_string().ends_with("as a\u{fffd}b.acorn-part"),
+        "{said}"
+    );
+}
+
 /// A copy of a folder says that a name is bad. It must not look complete without the file.
 #[tokio::test]
 async fn a_folder_with_a_bad_name_is_not_copied_in_silence() {
@@ -812,6 +841,7 @@ async fn garbage_from_a_file_server_is_an_error_and_no_crash() {
     let crashes = Arc::new(AtomicUsize::new(0));
     let (count, here) = (Arc::clone(&crashes), std::thread::current().id());
     let usual = std::panic::take_hook();
+    // It stays: another test can have set its own by the end.
     std::panic::set_hook(Box::new(move |info| {
         if std::thread::current().id() == here {
             count.fetch_add(1, Ordering::SeqCst);

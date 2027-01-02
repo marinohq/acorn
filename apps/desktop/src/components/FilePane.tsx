@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { search } from "../lib/search";
-import { shownName } from "../lib/shownName";
+import { honestName, shownName } from "../lib/shownName";
 import type { RemoteEntry } from "../types";
 import { Form } from "./Form";
 import { errorText, Found, formatBytes, IconButton, SearchField, Spinner } from "./ui";
@@ -37,6 +37,8 @@ const SORTS: Array<[SortKey, string]> = [
   ["size", "Size"],
   ["changed", "Changed"],
 ];
+/** A folder can have a hundred thousand files, and each row costs memory. The search finds all. */
+const AT_ONCE = 500;
 /** Kept while the app runs, so another folder or server is shown in the same order. */
 const lastSort: Record<Side, Sort> = {
   local: { by: "name", down: false },
@@ -113,6 +115,7 @@ export function FilePane({
   const [input, setInput] = useState("");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
+  const [most, setMost] = useState(AT_ONCE);
   const findRef = useRef<HTMLInputElement>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [sort, setSort] = useState(lastSort[side]);
@@ -137,6 +140,7 @@ export function FilePane({
         if (next.path !== here.current) {
           setSelected(new Set());
           setQuery("");
+          setMost(AT_ONCE);
         }
         here.current = next.path;
         shown.current = next;
@@ -192,7 +196,7 @@ export function FilePane({
   const hiddenCount = all.length - visible.length;
   // A search narrows what is shown, not what is ticked.
   const chosen = visible.filter((e) => selected.has(e.path));
-  const entries = search(visible, query, (e) => [shownName(e.name), e.name]);
+  const entries = search(visible, query, (e) => [honestName(e.name), shownName(e.name)]);
   const toggle = (path: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -314,7 +318,7 @@ export function FilePane({
       )}
       <div className="file-list">
         <ul key={listing?.path}>
-          {entries.map((e) => (
+          {entries.slice(0, most).map((e) => (
             <li
               key={e.path}
               className={`file-row${selected.has(e.path) ? " is-selected" : ""}`}
@@ -338,7 +342,12 @@ export function FilePane({
               <button
                 type="button"
                 className="file-name"
-                title={e.is_dir ? `Open ${shownName(e.name)}` : `${verb} ${shownName(e.name)}`}
+                aria-pressed={selected.has(e.path)}
+                title={
+                  e.is_dir
+                    ? `Open ${shownName(e.name)}`
+                    : `${shownName(e.name)}: Enter or double-click to ${verb.toLowerCase()}`
+                }
                 onClick={(ev) => {
                   if (e.is_dir && !ev.ctrlKey && !ev.metaKey) void go(e.path);
                   else toggle(e.path);
@@ -411,6 +420,12 @@ export function FilePane({
           </p>
         )}
       </div>
+      {entries.length > most && (
+        <button type="button" className="btn btn-sm" onClick={() => setMost((n) => n + AT_ONCE)}>
+          Show {Math.min(AT_ONCE, entries.length - most).toLocaleString()} more of{" "}
+          {(entries.length - most).toLocaleString()}
+        </button>
+      )}
       <div className="file-pane-foot muted small">
         <SearchField
           ref={findRef}

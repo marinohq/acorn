@@ -11,6 +11,7 @@ Acorn keeps the error on the screen and draws the way to the server. A cross mar
 | Name lookup failed, no such host | No server has this name | Check the hostname for typos. Connect to the VPN if the name only exists there |
 | Connection refused | The computer answered, but nothing listens on this port | Check the port. Check that the SSH server runs |
 | Timed out | Nothing answered | Check that the server is on and the address is right. Look for a firewall or a missing VPN |
+| Stopped answering, didn't answer | The server was reached and then went silent, or a security key or an app with your SSH keys still waits for you | Answer that question. Otherwise try again in a moment, the server may be overloaded |
 | No route, unreachable, network is down | Your computer can't reach that network | Check your own connection or VPN |
 | Authentication failed, permission denied | The server didn't accept the sign-in | Check the username first, then the key or password |
 | Agent keys were tried | The server gave up before the right key came up | Choose one key or password for this host instead of **System SSH agent** |
