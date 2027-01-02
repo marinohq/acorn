@@ -129,7 +129,7 @@ The seal is an HMAC-SHA256 whose key comes from the vault key.
 | can't read what is in them | It is encrypted. Visible are the vault's name; the number, kind, size and time of items; and how many computers there are, how often each wrote, and which one made a version, but not their names |
 | can't change, swap or add any | The seal doesn't fit, and Acorn doesn't use the file |
 | can't take a computer back behind what it already has | Each item knows which versions it replaces |
-| **can** hold back news | Acorn notices when the number of a computer went back, and asks; if its file is missing, it says so. It can't notice when only files of items are held back, or when a computer that joins gets an older state |
+| **can** hold back news | Acorn notices when the number of a computer went back, and asks, at the latest once no other computer brings anything new; if its file is missing, it says so. It can't notice when only files of items are held back, or when a computer that joins gets an older state |
 | **can** stop the sync | By deleting files, or writing ones that don't fit. Nothing on your computers is lost |
 | **can** try master passwords | So choose a long one, and keep a [backup](vault-and-recovery.md#backups) |
 
