@@ -60,8 +60,14 @@ it("a message that leaves by itself reserves nothing; one that needs reading sta
 });
 
 it("everything that fills the window ends above the messages", () => {
-  for (const part of [".sidebar > .tree", ".overlay", ".auth", ".blocking-pane"]) {
-    const at = part.replace(/[.]/g, "\\.");
+  for (const part of [
+    ".sidebar > .tree",
+    '[data-panels="glass"] .tree',
+    ".overlay",
+    ".auth",
+    ".blocking-pane",
+  ]) {
+    const at = part.replace(/[.[\]]/g, "\\$&");
     const rule = new RegExp(`\\n${at} \\{[^}]*\\}`).exec(css)?.[0];
     expect(rule, part).toContain("var(--strip, 0px)");
   }
@@ -71,4 +77,19 @@ it("everything that fills the window ends above the messages", () => {
 it("the icons at the side stay where they are", () => {
   expect(/\n\.shell \{[^}]*\}/.exec(css)?.[0]).toMatch(/height: 100vh;/);
   expect(/\n\.rail \{[^}]*\}/.exec(css)?.[0]).not.toContain("--strip");
+});
+
+it("messages cover the icons too when a dialog or a warning does", () => {
+  const beside = /\nbody(\S.*) \.toasts \{\n {2}left/.exec(css)?.[1] ?? "";
+  const show = (html: string) => {
+    document.body.innerHTML = html;
+    return document.body.matches(`body${beside}`);
+  };
+  const icons = '<div class="sidebar"><nav class="rail"></nav></div>';
+  expect(show(icons)).toBe(true);
+  for (const over of ["overlay", "blocking-pane"])
+    expect(show(`${icons}<div class="${over}"></div>`), over).toBe(false);
+  for (const not of ["is-peek", "is-leaving"])
+    expect(show(icons.replace("sidebar", `sidebar ${not}`)), not).toBe(false);
+  document.body.innerHTML = "";
 });
