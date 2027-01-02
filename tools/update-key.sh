@@ -36,11 +36,13 @@ made=("$1/$name" "$1/acorn-update.pub" "$2/$name" "$2/acorn-update.pub" "$public
 for file in "${made[@]}"; do
   [ ! -e "$file" ] && [ ! -L "$file" ] || { echo "$file is there already. Nothing was changed." >&2 && exit 1; }
 done
+finished=
 ended() {
   rm -rf "$try"
-  [ "$1" -eq 0 ] || rm -f "${made[@]}"
+  [ "$finished" ] || rm -f "${made[@]}"
 }
-trap 'ended $?' EXIT
+trap ended EXIT
+trap 'exit 130' INT TERM HUP
 
 echo "Choose a long password, and keep it in your password manager, not beside the key."
 minisign -G -p "$1/acorn-update.pub" -s "$1/$name"
@@ -54,6 +56,13 @@ sync "$1/$name" "$2/$name" "$1/acorn-update.pub" "$2/acorn-update.pub" # really 
 cmp "$1/$name" "$2/$name"
 cp "$1/acorn-update.pub" "$public"
 chmod 644 "$public"
+finished=1
+if [ -e "${public%.pub}.before.pub" ]; then
+  echo
+  echo "Two copies exist. Eject both sticks and keep them in different places. GitHub still needs the"
+  echo "old key for one release: go on with step 1 of \"Change the key\" in docs/release-signing.md."
+  exit 0
+fi
 cat <<END
 
 Two copies exist. Connect to the network again, and then, still by yourself:

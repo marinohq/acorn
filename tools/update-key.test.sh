@@ -34,6 +34,20 @@ make "" && fail "an empty password is accepted"
 empty || fail "a key with an empty password stayed"
 
 new
+mkfifo "$work/typed"
+"$work/repo/tools/update-key.sh" "$work/one" "$work/two" <"$work/typed" >"$work/out" 2>&1 &
+exec 3>"$work/typed"
+kill -TERM $!
+exec 3>&-
+wait $! && fail "a run that was stopped ends well"
+empty || fail "a run that was stopped left a key"
+
+new
+touch "${public%.pub}.before.pub"
+make "a long password" || fail "making the next key"
+grep -q "gh secret set" "$work/out" && fail "it says to replace the old key's secret too early"
+
+new
 chmod 500 "$work/two"
 if [ "$(id -u)" -ne 0 ]; then
   make "a long password" && fail "a copy that can't be written is no error"

@@ -45,4 +45,13 @@ echo two >"$work/files/Evil_amd64.AppImage"
 sign ours right v1.2.3 && fail "a second file for one platform is accepted"
 [ ! -e "$work/files/latest.json" ] || fail "a list was written although signing failed"
 grep -rqF "$(sed -n 2p "$work/ours.key")" "$work/files" "$work/out" && fail "the key is in the output"
+
+# The key is changed: signed with the one that installed apps know, whatever is in the secret.
+files
+cp "$work/ours.pub" "$work/other.before.pub"
+mv "$work/ours.pub" "$work/old.pub" && cp "$work/other.pub" "$work/ours.pub"
+cp "$work/old.pub" "$work/ours.before.pub"
+sign ours right v1.2.3 || fail "the release that brings a new key: $(cat "$work/out")"
+files
+sign other right v1.2.3 && fail "the new key signs before installed apps know it"
 echo "ok: signing and its attacks"

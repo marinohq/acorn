@@ -142,6 +142,7 @@ jobs:
         shell: bash
         env:
           ARGS: ${{ matrix.args }}
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true" # or the window of the .dmg isn't arranged
           NO_STRIP: ${{ runner.os == 'Linux' && 'true' || '' }}
           # A container can't mount an AppImage, so the tools that are one unpack themselves.
           APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -235,26 +236,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  finalize:
-    name: checksums, SBOM & provenance
-    needs: [desktop, linux-tui]
+  # Apart from the proof of origin: these programs of others could otherwise change a file and get a
+  # proof for it.
+  parts:
+    name: parts list (SBOM)
+    needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: read
-      id-token: write # OIDC token for Sigstore / SLSA provenance
-      attestations: write # publish artifact provenance attestations
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Download release artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: release-*
-          merge-multiple: true
-          path: dist-assets
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -278,14 +270,14 @@ jobs:
       - name: Generate CycloneDX SBOMs and frontend license inventory
         run: |
           set -euo pipefail
-          mkdir -p apps/desktop/dist
+          mkdir -p apps/desktop/dist parts
           (
             cd apps/desktop/src-tauri
             cargo cyclonedx --format json --spec-version 1.5 --all --override-filename sbom-desktop
           )
           desktop_sbom=$(find apps/desktop/src-tauri -maxdepth 1 -name 'sbom-desktop*.json' | head -n 1)
           test -n "$desktop_sbom"
-          cp "$desktop_sbom" dist-assets/sbom-rust-desktop.cdx.json
+          cp "$desktop_sbom" parts/sbom-rust-desktop.cdx.json
 
           (
             cd apps/tui
@@ -293,13 +285,41 @@ jobs:
           )
           tui_sbom=$(find apps/tui -maxdepth 1 -name 'sbom-tui*.json' | head -n 1)
           test -n "$tui_sbom"
-          cp "$tui_sbom" dist-assets/sbom-rust-tui.cdx.json
+          cp "$tui_sbom" parts/sbom-rust-tui.cdx.json
 
           (
             cd apps/desktop
             pnpm install --frozen-lockfile --ignore-scripts
-            pnpm licenses list --json > ../../dist-assets/sbom-frontend-licenses.json
+            pnpm licenses list --json > ../../parts/sbom-frontend-licenses.json
           )
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-parts
+          path: parts/*
+          if-no-files-found: error
+          retention-days: 14
+
+  finalize:
+    name: checksums & proof of origin
+    needs: [desktop, linux-tui, parts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # OIDC token for Sigstore / SLSA provenance
+      attestations: write # publish artifact provenance attestations
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist-assets
 
       - name: Generate SHA256SUMS.txt
         run: |
@@ -367,11 +387,19 @@ jobs:
         run: |
           set -euo pipefail
           # Run again after a failure: the draft can be there already. A published one is left alone.
-          state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if ! state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>error); then
+            # Only if it isn't there: no second draft because the network failed.
+            grep -qi "not found" error || { cat error >&2; exit 1; }
+            state=none
+          fi
           [ "$state" != false ] || { echo "$TAG is published already" >&2; exit 1; }
           [ "$state" = true ] || gh release create "$TAG" --verify-tag --draft --prerelease \
             --title "Acorn $TAG" \
             --notes "Draft built by CI. Check the files and SHA256SUMS.txt, then publish."
+          # It names the files of the run before, which are replaced now. It comes back signed.
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx latest.json; then
+            gh release delete-asset "$TAG" latest.json --yes
+          fi
           gh release upload "$TAG" files/* --clobber
 
   # The only place the update key is ever used. It starts after a maintainer approved it on GitHub
@@ -390,6 +418,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the tag before this one
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-desktop-*
@@ -411,10 +440,15 @@ jobs:
           UPDATE_KEY_PASSWORD: ${{ secrets.UPDATE_KEY_PASSWORD }}
           TAG: ${{ github.ref_name }}
         run: |
-          key=apps/desktop/src-tauri/update.pub
-          # While the key is changed: signed with the one that installed apps know.
-          [ ! -e "${key%.pub}.before.pub" ] || key=${key%.pub}.before.pub
-          tools/sign-release.sh dist-assets "$TAG" "$key"
+          # That one release may have both keys. The next has to be signed with the new one, or
+          # everybody who took the first would refuse it.
+          before=apps/desktop/src-tauri/update.before.pub
+          last=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
+          if [ -e "$before" ] && [ -n "$last" ] && git cat-file -e "$last:$before" 2>/dev/null; then
+            echo "$last brought the new key already. Delete $before, see docs/release-signing.md" >&2
+            exit 1
+          fi
+          tools/sign-release.sh dist-assets "$TAG" apps/desktop/src-tauri/update.pub
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: updates
@@ -437,4 +471,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" latest.json --clobber --repo "$GITHUB_REPOSITORY"
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] || { echo "$TAG is published already" >&2; exit 1; }
+          gh release upload "$TAG" latest.json --clobber

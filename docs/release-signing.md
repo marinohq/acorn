@@ -15,7 +15,7 @@ flowchart LR
   draft --> publish([A maintainer<br/>publishes])
 ```
 
-Nothing is public before the last step. The jobs that build and check run the code of others, so they can't write to a release. Two small jobs that run only programs of GitHub put the files there.
+Nothing is public before the last step. The jobs that build and list the parts run the code of others, so they can't write to a release. Two small jobs that run only programs of GitHub put the files there.
 
 **What a signature says:** our release run made this file, and a maintainer approved that run. It doesn't say that everything the build used was honest: code that got into the build is signed with the rest. The pinned versions, the weekly check for known holes and the proof of origin are there for that.
 
@@ -72,14 +72,14 @@ tools/update-key.sh /path/to/first-stick /path/to/second-stick
 
 It asks for a password and never shows the key. Then connect again. Keep the sticks in different places, and the password in a password manager. The script prints the two commands that give the key to GitHub. Run them yourself: nobody else should see the key, no assistant or chat either.
 
-**If the key is lost,** installed apps can't be updated any more, and people have to install the next version by hand. **If it is stolen,** delete the secret on GitHub, make a new key, release a version with it, and tell people to install that one by hand. Until they do, their app goes on trusting the stolen key.
+**If the key is lost,** installed apps can't be updated any more, and people have to install the next version by hand. **If it is stolen,** delete the secret on GitHub, delete `update.pub` (don't rename it, the steps below are for a planned change), make a new key, release a version with it, and tell people to install that one by hand. Until they do, their app goes on trusting the stolen key.
 
 ## Change the key
 
 Installed apps know only one key. So the release that brings the new one is signed with the old one:
 
 1. Rename `apps/desktop/src-tauri/update.pub` to `update.before.pub`, run `tools/update-key.sh` with two empty folders, and commit both files. Don't change the secrets on GitHub yet.
-2. Release. The signing job uses `update.before.pub` while it exists, and stops if it doesn't fit the secret.
+2. Release, exactly once. The signing job uses `update.before.pub` while it exists, and stops if it doesn't fit the secret. Do step 3 before the next release, also before a small fix: who took this one trusts only the new key.
 3. Afterwards put the new key and its password into the secrets, and delete `update.before.pub`. From then on everything is signed with the new key.
 
 Who skips the release of step 2 has to install a later one by hand, so leave some months between it and the next ones if you can, and say so in the notes.

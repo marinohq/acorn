@@ -94,12 +94,24 @@ fn vault_folders(vaults: &Path) -> Vec<String> {
     names
 }
 
+/// Says that a vault is open, until it is dropped.
+#[derive(Debug)]
+pub struct Mark(File);
+
+impl Drop for Mark {
+    fn drop(&mut self) {
+        // Closing the file isn't enough: a program that another thread starts right now has a copy
+        // of it for a moment, and the lock lives as long as the last copy.
+        let _ = self.0.unlock();
+    }
+}
+
 /// Say that a program has the vault at `database` open, for as long as the result lives. Several
 /// can. The system ends it with the program, also after a crash.
 ///
 /// # Errors
 /// If the file beside the vault can't be made or locked.
-pub fn mark_open(database: &Path) -> io::Result<File> {
+pub fn mark_open(database: &Path) -> io::Result<Mark> {
     if let Some(folder) = database.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -112,7 +124,7 @@ pub fn mark_open(database: &Path) -> io::Result<File> {
     // Never waiting: who holds it alone is asking for a moment, or wants to stop us.
     for _ in 0..50 {
         match file.try_lock_shared() {
-            Ok(()) => return Ok(file),
+            Ok(()) => return Ok(Mark(file)),
             Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
             Err(TryLockError::Error(error)) => return Err(error),
         }
@@ -127,14 +139,20 @@ pub fn is_open(database: &Path) -> bool {
         .read(true)
         .write(true)
         .open(mark_of(database))
-        .is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
+        .is_ok_and(|file| match file.try_lock() {
+            Ok(()) => {
+                drop(Mark(file));
+                false
+            }
+            Err(error) => matches!(error, TryLockError::WouldBlock),
+        })
 }
 
 /// Say that this program runs, whatever vault it has open. An update must not pull it away.
 ///
 /// # Errors
 /// As [`mark_open`], or if there is no folder for Acorn's data.
-pub fn mark_running() -> io::Result<File> {
+pub fn mark_running() -> io::Result<Mark> {
     mark_open(&running_in(|k| std::env::var_os(k)).ok_or(io::ErrorKind::NotFound)?)
 }
 
@@ -149,7 +167,7 @@ fn running_in(env: impl Fn(&str) -> Option<std::ffi::OsString> + Copy) -> Option
 /// of it for a moment, because nobody can count who shares one. Two that ask within that moment
 /// both hear "no".
 #[must_use]
-pub fn is_open_elsewhere(own: &File) -> bool {
+pub fn is_open_elsewhere(Mark(own): &Mark) -> bool {
     let _ = own.unlock();
     let others = matches!(own.try_lock(), Err(TryLockError::WouldBlock));
     if !others {
@@ -209,6 +227,18 @@ mod tests {
         drop(two);
         assert!(!is_open(&database));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The test above failed by chance, when another one started a program at the same moment.
+    #[test]
+    fn a_program_that_starts_meanwhile_does_not_keep_the_vault_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("vault.db");
+        let mark = mark_open(&database).unwrap();
+        // What a started program has until it runs its own code.
+        let _copy = mark.0.try_clone().unwrap();
+        drop(mark);
+        assert!(!is_open(&database));
     }
 
     #[test]

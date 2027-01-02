@@ -14,6 +14,8 @@ umask 077
   exit 2
 }
 folder=$1 tag=$2 public=$(realpath "$3")
+# While the key is changed, one release is signed with the one that installed apps know.
+[ ! -e "${public%.pub}.before.pub" ] || public=${public%.pub}.before.pub
 version=${tag#v}
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || {
   echo "Not a version tag: $tag" >&2

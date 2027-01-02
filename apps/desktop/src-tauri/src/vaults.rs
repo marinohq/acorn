@@ -119,7 +119,7 @@ fn is_open(name: Option<&str>) -> bool {
 }
 
 /// Says that this Acorn runs. Kept until it ends.
-pub(crate) struct Running(pub(crate) Option<std::fs::File>);
+pub(crate) struct Running(pub(crate) Option<core_platform::Mark>);
 
 impl Running {
     /// Another window or `acorn-tui`, with this vault or any other. `None`: without our own mark

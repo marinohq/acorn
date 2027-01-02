@@ -8,7 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use core_domain::{Hostname, KnownHost, KnownHostMarker, Port, Timestamp, Username};
 use core_ssh::{
@@ -19,6 +19,9 @@ use core_ssh::{
 use secrecy::SecretString;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
+
+/// For what comes by itself, however slow the computer is.
+const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Never answers a question.
 struct Nobody;
@@ -255,11 +258,8 @@ async fn agent_auth_succeeds_with_ephemeral_ssh_agent() {
         }
     };
 
-    // Wait briefly for socket creation.
-    for _ in 0..40 {
-        if sock_path.exists() {
-            break;
-        }
+    let until = Instant::now() + PATIENCE;
+    while !sock_path.exists() && Instant::now() < until {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 
@@ -365,12 +365,17 @@ async fn rotated_host_key_hard_fails_with_mismatch() {
         resp.contains("rotated"),
         "unexpected rotation response: {resp:?}"
     );
-    tokio::time::sleep(Duration::from_millis(400)).await;
 
-    // Reconnect with old trust snapshot MUST hard-fail with Mismatch.
-    let err = connect(&target, &trust, &SshConfig::default())
-        .await
-        .expect_err("rotated host key must hard-fail");
+    // Reconnect with old trust snapshot MUST hard-fail with Mismatch. sshd starts again for its new
+    // key: until then nobody answers, or the one that is about to end does.
+    let until = Instant::now() + PATIENCE;
+    let err = loop {
+        match connect(&target, &trust, &SshConfig::default()).await {
+            Err(err @ ConnectError::HostKeyRejected(_)) => break err,
+            other if Instant::now() > until => panic!("not refused, but {other:?}"),
+            _ => tokio::time::sleep(Duration::from_millis(50)).await,
+        }
+    };
     match err {
         ConnectError::HostKeyRejected(rej) => match rej.decision {
             HostKeyDecision::Mismatch {
