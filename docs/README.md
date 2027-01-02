@@ -35,6 +35,7 @@ New here? Read [Getting started](getting-started.md). Something doesn't work? Se
 
 - [Extensions](building-plugins.md): tools for a server next to the terminal, and how to write your own
 - [Extension format](extension-format.md): every field and rule
+- [How Acorn is built](architecture.md): the parts, what happens when you connect or sync, and who is trusted with what
 
 ## Reference
 

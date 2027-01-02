@@ -18,7 +18,7 @@ Every method here is published and widely reviewed. Acorn invents none of its ow
 
 1. Argon2id turns your master password into a key. It needs a lot of memory on purpose, which makes guessing on graphics cards expensive. A vault made with less than 19 MiB and 2 rounds is refused.
 2. That key opens the **vault key**, 256 random bits. The recovery key opens the same one.
-3. The vault key encrypts every item by itself. Each one is tied to its vault, its id, its kind and its revision, so nobody can swap two of them or put an old one back in place of a new one without being noticed.
+3. The vault key encrypts every item by itself. Each one is tied to its vault, its id, its kind and its revision, so nobody can swap two of them or pass one off as another. What somebody who carries your sync files can and can't do is in [How Acorn is built](architecture.md#6-what-happens-when-you-sync).
 
 There is no password hash. A wrong password simply opens nothing.
 
