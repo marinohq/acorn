@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,6 +21,7 @@ use russh::{
     Names, Preferred,
 };
 use secrecy::{ExposeSecret, SecretString};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -34,6 +36,7 @@ use crate::prompt::{
     AuthPromptField, AuthPromptKind, AuthPromptRequest, AuthPrompter, MAX_PROMPT_FIELDS,
     clean_text, is_password_challenge,
 };
+use crate::proxy::Keep;
 use crate::shell::{DEFAULT_SHELL_CHANNEL_CAPACITY, ExecOutput, PtyRequest, Shell};
 
 /// Authentication method for connecting to an SSH target or jump hop.
@@ -179,6 +182,10 @@ pub struct ConnectTarget {
 pub struct SshConfig {
     /// Timeout for TCP connect and SSH handshake per hop.
     pub connect_timeout: Duration,
+    /// How long a server may take for one answer while signing in. The time the user takes to type
+    /// doesn't count. That of a check on the server does, such as a push to a phone, and so does that
+    /// of a window of the SSH agent.
+    pub sign_in_timeout: Duration,
     /// Interval between SSH keepalive probes (`None` disables keepalives).
     pub keepalive_interval: Option<Duration>,
     /// Number of unanswered keepalives before disconnecting.
@@ -199,6 +206,8 @@ impl Default for SshConfig {
     fn default() -> Self {
         Self {
             connect_timeout: Duration::from_secs(15),
+            // As long as OpenSSH's server waits by default (`LoginGraceTime`).
+            sign_in_timeout: Duration::from_secs(120),
             keepalive_interval: Some(Duration::from_secs(15)),
             keepalive_max: 3,
             inactivity_timeout: None,
@@ -215,6 +224,9 @@ impl Default for SshConfig {
 pub struct NegotiatedInfo {
     /// Whether `kex-strict-c-v00@openssh.com` (Terrapin mitigation) was negotiated.
     pub strict_kex: bool,
+    /// Somebody on the line can remove the first messages unnoticed (Terrapin). That takes a server
+    /// without `strict_kex`, and ChaCha20-Poly1305 in either direction. CBC isn't offered.
+    pub open_to_terrapin: bool,
     /// Key exchange algorithm name.
     pub kex: String,
     /// Negotiated server host-key algorithm.
@@ -238,6 +250,10 @@ impl NegotiatedInfo {
 
 /// Build the `russh` algorithm preference table: `russh` defaults with SHA-1 `ssh-rsa`
 /// signatures removed and strict-KEX kept enabled.
+///
+/// AES comes first. With a server that has no strict key exchange, somebody on the line can remove
+/// its first messages unnoticed if the cipher is ChaCha20-Poly1305 (Terrapin, CVE-2023-48795), and
+/// what a server has is only known once our list is sent.
 #[must_use]
 pub fn build_preferred_algorithms() -> Preferred {
     let mut pref = Preferred::default();
@@ -248,6 +264,9 @@ pub fn build_preferred_algorithms() -> Preferred {
         .cloned()
         .collect();
     pref.key = Cow::Owned(filtered_keys);
+    pref.cipher
+        .to_mut()
+        .sort_by_key(|c| *c == russh::cipher::CHACHA20_POLY1305);
     pref
 }
 
@@ -392,6 +411,10 @@ impl Handler for ClientHandler {
             .unwrap_or_default();
         let info = NegotiatedInfo {
             strict_kex: names.strict_kex(),
+            open_to_terrapin: !names.strict_kex()
+                && [&names.client_cipher, &names.server_cipher]
+                    .into_iter()
+                    .any(|c| *c == russh::cipher::CHACHA20_POLY1305),
             kex: names.kex.as_ref().to_owned(),
             host_key_alg: names.key.to_string(),
             cipher: names.client_cipher.as_ref().to_owned(),
@@ -523,6 +546,15 @@ impl Session {
             .map(|update| Announcement::Update(Box::new(update)))
     }
 
+    async fn session_channel(&self, limit: Duration) -> Result<Channel<Msg>, SshError> {
+        let message = match tokio::time::timeout(limit, self.handle.channel_open_session()).await {
+            Ok(Ok(channel)) => return Ok(channel),
+            Ok(Err(e)) => return Err(channel_error(e)),
+            Err(_) => "the server didn't answer".to_owned(),
+        };
+        Err(SshError::Channel { message })
+    }
+
     /// Open an interactive PTY shell on this session.
     ///
     /// Agent forwarding is never requested.
@@ -531,34 +563,19 @@ impl Session {
     /// Returns [`SshError`] if opening the channel, requesting the PTY, or starting the
     /// shell fails.
     pub async fn open_shell(&self, pty: PtyRequest) -> Result<Shell, SshError> {
-        let channel = self
-            .handle
-            .channel_open_session()
-            .await
-            .map_err(|e| SshError::Channel {
-                message: e.to_string(),
-            })?;
+        let channel = self.session_channel(EXEC_TIMEOUT).await?;
         channel
             .request_pty(true, &pty.term, pty.cols, pty.rows, 0, 0, &[])
             .await
-            .map_err(|e| SshError::Channel {
-                message: e.to_string(),
-            })?;
+            .map_err(channel_error)?;
         for (name, value) in &self.env {
             // No answer is asked for: most servers allow few names, and that is no error.
             channel
                 .set_env(false, name, value)
                 .await
-                .map_err(|e| SshError::Channel {
-                    message: e.to_string(),
-                })?;
+                .map_err(channel_error)?;
         }
-        channel
-            .request_shell(true)
-            .await
-            .map_err(|e| SshError::Channel {
-                message: e.to_string(),
-            })?;
+        channel.request_shell(true).await.map_err(channel_error)?;
         tracing::debug!(cols = pty.cols, rows = pty.rows, "opened interactive shell");
         Ok(Shell::spawn(channel, self.shell_channel_capacity))
     }
@@ -585,21 +602,15 @@ impl Session {
         limit: std::time::Duration,
     ) -> Result<ExecOutput, SshError> {
         let fail = |message: String| SshError::Channel { message };
-        let mut channel = self
-            .handle
-            .channel_open_session()
-            .await
-            .map_err(|e| fail(e.to_string()))?;
+        let by = tokio::time::Instant::now() + limit;
+        let mut channel = self.session_channel(limit).await?;
         let mut out = ExecOutput {
             stdout: Vec::new(),
             stderr: Vec::new(),
             exit_status: None,
         };
         let run = async {
-            channel
-                .exec(true, command)
-                .await
-                .map_err(|e| fail(e.to_string()))?;
+            channel.exec(true, command).await.map_err(channel_error)?;
             while let Some(msg) = channel.wait().await {
                 match msg {
                     ChannelMsg::Data { data } => out.stdout.extend_from_slice(&data),
@@ -617,7 +628,7 @@ impl Session {
             }
             Ok(())
         };
-        let result = tokio::time::timeout(limit, run).await.unwrap_or_else(|_| {
+        let result = tokio::time::timeout_at(by, run).await.unwrap_or_else(|_| {
             Err(fail(format!(
                 "the command didn't finish within {} seconds",
                 limit.as_secs()
@@ -640,13 +651,13 @@ impl Session {
         originator_addr: &str,
         originator_port: u32,
     ) -> Result<ChannelStream<Msg>, SshError> {
-        let channel = self
-            .handle
-            .channel_open_direct_tcpip(target_host, target_port, originator_addr, originator_port)
-            .await
-            .map_err(|e| SshError::Channel {
-                message: e.to_string(),
-            })?;
+        let asked = self.handle.channel_open_direct_tcpip(
+            target_host,
+            target_port,
+            originator_addr,
+            originator_port,
+        );
+        let channel = in_time(asked).await?;
         Ok(channel.into_stream())
     }
 
@@ -656,19 +667,11 @@ impl Session {
     /// Returns [`SshError::Channel`] if opening the session channel or starting the `sftp`
     /// subsystem fails.
     pub async fn open_sftp_stream(&self) -> Result<ChannelStream<Msg>, SshError> {
-        let mut channel =
-            self.handle
-                .channel_open_session()
-                .await
-                .map_err(|e| SshError::Channel {
-                    message: e.to_string(),
-                })?;
+        let mut channel = self.session_channel(EXEC_TIMEOUT).await?;
         channel
             .request_subsystem(true, "sftp")
             .await
-            .map_err(|e| SshError::Channel {
-                message: e.to_string(),
-            })?;
+            .map_err(channel_error)?;
         // Nothing but the answer can come here: an SFTP server speaks only when spoken to.
         let started = async {
             loop {
@@ -713,13 +716,7 @@ impl Session {
                 ),
             });
         }
-        let bound_port = self
-            .handle
-            .tcpip_forward(remote_bind_addr, remote_port)
-            .await
-            .map_err(|e| SshError::Channel {
-                message: e.to_string(),
-            })?;
+        let bound_port = in_time(self.handle.tcpip_forward(remote_bind_addr, remote_port)).await?;
         let actual_port = if bound_port == 0 {
             remote_port
         } else {
@@ -756,12 +753,11 @@ impl Session {
         if let Ok(mut map) = self.remote_forwards.lock() {
             map.remove(&remote_port);
         }
-        self.handle
-            .cancel_tcpip_forward(remote_bind_addr, remote_port)
-            .await
-            .map_err(|e| SshError::Channel {
-                message: e.to_string(),
-            })
+        in_time(
+            self.handle
+                .cancel_tcpip_forward(remote_bind_addr, remote_port),
+        )
+        .await
     }
 
     /// Close the connection under everything that still uses it: shells, copies, tunnels.
@@ -789,7 +785,7 @@ impl Session {
             let _ = hop.disconnect(Disconnect::ByApplication, "", "en").await;
         }
         primary.map_err(|e| SshError::Protocol {
-            message: e.to_string(),
+            message: clean_text(&e.to_string()),
         })
     }
 }
@@ -860,6 +856,9 @@ async fn connect_all(
 
     let trust = Arc::new(trust.clone());
     let mut jump_handles: Vec<Handle<ClientHandler>> = Vec::with_capacity(target.jump_chain.len());
+    // Until the whole way stands, every line on it ends with this future. A server can keep russh
+    // busy so that it doesn't even hear that it should hang up.
+    let mut lines: Vec<Keep> = Vec::new();
 
     tracing::info!(
         port = target.port.get(),
@@ -885,7 +884,10 @@ async fn connect_all(
         )
         .await;
         match res {
-            Ok((handle, ..)) => jump_handles.push(handle),
+            Ok((handle, keep, ..)) => {
+                jump_handles.push(handle);
+                lines.push(keep);
+            }
             Err(err) => {
                 disconnect_all(jump_handles).await;
                 return Err(err);
@@ -911,15 +913,19 @@ async fn connect_all(
     .await;
 
     match res {
-        Ok((handle, negotiated, remote_forwards, announced)) => Ok(Session {
-            handle,
-            jump_handles,
-            negotiated,
-            remote_forwards,
-            announced,
-            shell_channel_capacity: config.shell_channel_capacity,
-            env: config.env.clone(),
-        }),
+        Ok((handle, keep, negotiated, remote_forwards, announced)) => {
+            lines.push(keep);
+            lines.into_iter().for_each(Keep::it);
+            Ok(Session {
+                handle,
+                jump_handles,
+                negotiated,
+                remote_forwards,
+                announced,
+                shell_channel_capacity: config.shell_channel_capacity,
+                env: config.env.clone(),
+            })
+        }
         Err(err) => {
             disconnect_all(jump_handles).await;
             Err(err)
@@ -953,6 +959,7 @@ type Announced = Arc<[PublicKey]>;
 
 type HopConnection = (
     Handle<ClientHandler>,
+    Keep,
     NegotiatedSlot,
     RemoteForwardTable,
     watch::Receiver<Option<Announced>>,
@@ -967,18 +974,10 @@ async fn connect_one_hop(
 ) -> Result<HopConnection, ConnectError> {
     let mut skip_agent = false;
     loop {
-        let (mut handle, negotiated, remote_forwards, announced) =
+        let (mut handle, keep, negotiated, remote_forwards, announced) =
             handshake(via, hop, Arc::clone(&trust), config).await?;
-        match authenticate(
-            &mut handle,
-            hop,
-            auth,
-            config.agent_socket.as_deref(),
-            skip_agent,
-        )
-        .await
-        {
-            Ok(()) => return Ok((handle, negotiated, remote_forwards, announced)),
+        match authenticate(&mut handle, hop, auth, config, skip_agent).await {
+            Ok(()) => return Ok((handle, keep, negotiated, remote_forwards, announced)),
             // The agent used up the server's MaxAuthTries. Start over without it so
             // the user still gets to sign in another way.
             Err(ConnectError::AgentKeysExhausted { tried })
@@ -991,7 +990,7 @@ async fn connect_one_hop(
                 skip_agent = true;
             }
             Err(err) => {
-                let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
+                disconnect_all(vec![handle]).await;
                 return Err(err);
             }
         }
@@ -1020,28 +1019,41 @@ async fn handshake(
                 let tcp = crate::proxy::dial(config.proxy.as_ref(), host, port)
                     .await
                     .map_err(|message| ConnectError::Transport { message })?;
-                client::connect_stream(russh_cfg, tcp, handler)
-                    .await
-                    .map_err(|e| map_handshake_error(e, &rejection))
+                talk(russh_cfg, tcp, handler, &rejection).await
             }
             Some(jump) => {
                 let direct = jump
                     .channel_open_direct_tcpip(host.as_str(), u32::from(port.get()), "127.0.0.1", 0)
                     .await
                     .map_err(|e| ConnectError::Transport {
-                        message: format!("direct-tcpip channel failed: {e}"),
+                        message: clean_text(&format!("direct-tcpip channel failed: {e}")),
                     })?;
-                client::connect_stream(russh_cfg, direct.into_stream(), handler)
-                    .await
-                    .map_err(|e| map_handshake_error(e, &rejection))
+                talk(russh_cfg, direct.into_stream(), handler, &rejection).await
             }
         }
     };
 
-    let handle = tokio::time::timeout(config.connect_timeout, connect_fut)
+    let (handle, keep) = tokio::time::timeout(config.connect_timeout, connect_fut)
         .await
         .map_err(|_| ConnectError::Timeout)??;
-    Ok((handle, negotiated, remote_forwards, announced))
+    Ok((handle, keep, negotiated, remote_forwards, announced))
+}
+
+/// The key exchange. Dropping this future ends the connection, and so does dropping `Keep` later.
+async fn talk<S>(
+    config: Arc<client::Config>,
+    stream: S,
+    handler: ClientHandler,
+    rejection: &RejectionSlot,
+) -> Result<(Handle<ClientHandler>, Keep), ConnectError>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let (line, keep) = crate::proxy::Line::new(stream);
+    let handle = client::connect_stream(config, line, handler)
+        .await
+        .map_err(|e| map_handshake_error(e, rejection))?;
+    Ok((handle, keep))
 }
 
 fn map_handshake_error(
@@ -1053,9 +1065,7 @@ fn map_handshake_error(
     {
         return ConnectError::HostKeyRejected(Box::new(rej));
     }
-    ConnectError::Protocol {
-        message: err.to_string(),
-    }
+    protocol_error(err)
 }
 
 /// Prompts and failed rounds allowed per hop, like OpenSSH's `NumberOfPasswordPrompts`.
@@ -1132,20 +1142,50 @@ impl From<AuthResult> for Step {
     }
 }
 
+/// The text can hold what the server said of itself.
+fn channel_error(err: russh::Error) -> SshError {
+    SshError::Channel {
+        message: clean_text(&err.to_string()),
+    }
+}
+
+/// An answer that a tunnel waits for.
+async fn in_time<T>(asked: impl Future<Output = Result<T, russh::Error>>) -> Result<T, SshError> {
+    match tokio::time::timeout(EXEC_TIMEOUT, asked).await {
+        Ok(answer) => answer.map_err(channel_error),
+        Err(_) => Err(SshError::Channel {
+            message: "the server didn't answer".to_owned(),
+        }),
+    }
+}
+
+/// The text can hold what the server said of itself.
 fn protocol_error(err: russh::Error) -> ConnectError {
     ConnectError::Protocol {
-        message: err.to_string(),
+        message: clean_text(&err.to_string()),
     }
+}
+
+/// What the server says, if it says something in time.
+async fn answer<T>(
+    limit: Duration,
+    asked: impl Future<Output = Result<T, russh::Error>>,
+) -> Result<T, ConnectError> {
+    tokio::time::timeout(limit, asked)
+        .await
+        .map_err(|_| ConnectError::SignInTimeout)?
+        .map_err(protocol_error)
 }
 
 async fn authenticate(
     handle: &mut Handle<ClientHandler>,
     hop: HopContext<'_>,
     methods: &[AuthMethod],
-    agent_socket: Option<&Path>,
+    config: &SshConfig,
     skip_agent: bool,
 ) -> Result<(), ConnectError> {
     let username = hop.username.as_str();
+    let limit = config.sign_in_timeout;
     let mut methods_tried = Vec::with_capacity(methods.len());
     // What the server still accepts; unknown until it has rejected something.
     let mut remaining: Option<MethodSet> = None;
@@ -1157,11 +1197,12 @@ async fn authenticate(
 
         let step = match method {
             AuthMethod::Credential(CredentialSecret::Password { password }) => {
-                let step = handle
-                    .authenticate_password(username, password.expose_secret())
-                    .await
-                    .map(Step::from)
-                    .map_err(protocol_error)?;
+                let step = answer(
+                    limit,
+                    handle.authenticate_password(username, password.expose_secret()),
+                )
+                .await?
+                .into();
                 match step {
                     // Many PAM servers only take passwords as a challenge.
                     Step::Rejected {
@@ -1170,7 +1211,7 @@ async fn authenticate(
                     } if !remaining.contains(&MethodKind::Password)
                         && remaining.contains(&MethodKind::KeyboardInteractive) =>
                     {
-                        keyboard_interactive(handle, hop, Some(password), 1)
+                        keyboard_interactive(handle, hop, Some(password), 1, limit)
                             .await?
                             .step
                     }
@@ -1183,21 +1224,17 @@ async fn authenticate(
                 ..
             }) => {
                 let key = decode_key(private_key, passphrase.as_ref())?;
-                let hash_alg = select_hash_alg(handle, key.algorithm()).await?;
-                handle
-                    .authenticate_publickey(
-                        username,
-                        PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
-                    )
-                    .await
-                    .map(Step::from)
-                    .map_err(protocol_error)?
+                let hash_alg = select_hash_alg(handle, key.algorithm(), limit).await?;
+                let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg);
+                answer(limit, handle.authenticate_publickey(username, key))
+                    .await?
+                    .into()
             }
             AuthMethod::Credential(CredentialSecret::Agent) => {
                 if skip_agent {
                     continue;
                 }
-                match authenticate_with_agent(handle, username, agent_socket).await? {
+                match authenticate_with_agent(handle, username, config).await? {
                     Some(step) => step,
                     None => continue,
                 }
@@ -1213,16 +1250,11 @@ async fn authenticate(
                         reason: "failed to parse openssh certificate",
                     }
                 })?;
-                let hash_alg = select_hash_alg(handle, key.algorithm()).await?;
-                handle
-                    .authenticate_openssh_cert(
-                        username,
-                        PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
-                        cert,
-                    )
-                    .await
-                    .map(Step::from)
-                    .map_err(protocol_error)?
+                let hash_alg = select_hash_alg(handle, key.algorithm(), limit).await?;
+                let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg);
+                answer(limit, handle.authenticate_openssh_cert(username, key, cert))
+                    .await?
+                    .into()
             }
         };
 
@@ -1238,7 +1270,7 @@ async fn authenticate(
     }
 
     if hop.prompter.is_some() {
-        return prompt_until_done(handle, hop, remaining, methods_tried).await;
+        return prompt_until_done(handle, hop, remaining, methods_tried, limit).await;
     }
     tracing::warn!(?methods_tried, "ssh auth failed");
     Err(ConnectError::AuthFailed { methods_tried })
@@ -1250,15 +1282,14 @@ async fn prompt_until_done(
     hop: HopContext<'_>,
     remaining: Option<MethodSet>,
     mut methods_tried: Vec<&'static str>,
+    limit: Duration,
 ) -> Result<(), ConnectError> {
     let mut remaining = match remaining {
         Some(r) => r,
         // Nothing was tried yet, so ask the server what it accepts.
-        None => match handle
-            .authenticate_none(hop.username.as_str())
-            .await
-            .map(Step::from)
-            .map_err(protocol_error)?
+        None => match answer(limit, handle.authenticate_none(hop.username.as_str()))
+            .await?
+            .into()
         {
             Step::Success => return Ok(()),
             Step::Rejected { remaining, .. } => remaining,
@@ -1272,7 +1303,7 @@ async fn prompt_until_done(
     while attempt <= MAX_PROMPT_ATTEMPTS && factors < MAX_CHALLENGE_ROUNDS {
         // Same preference as OpenSSH: the challenge can carry a second factor.
         let step = if challenge_works && remaining.contains(&MethodKind::KeyboardInteractive) {
-            let outcome = keyboard_interactive(handle, hop, None, attempt).await?;
+            let outcome = keyboard_interactive(handle, hop, None, attempt, limit).await?;
             if !outcome.asked && !matches!(outcome.step, Step::Success) {
                 challenge_works = false;
                 continue;
@@ -1295,11 +1326,8 @@ async fn prompt_until_done(
                 )
                 .await?;
             let password = answers.first().map_or("", ExposeSecret::expose_secret);
-            handle
-                .authenticate_password(hop.username.as_str(), password)
-                .await
-                .map(Step::from)
-                .map_err(protocol_error)?
+            let sent = handle.authenticate_password(hop.username.as_str(), password);
+            answer(limit, sent).await?.into()
         } else {
             break;
         };
@@ -1346,12 +1374,12 @@ async fn keyboard_interactive(
     hop: HopContext<'_>,
     mut stored: Option<&SecretString>,
     attempt: u32,
+    limit: Duration,
 ) -> Result<ChallengeOutcome, ConnectError> {
     let mut asked = false;
-    let mut response = handle
-        .authenticate_keyboard_interactive_start(hop.username.as_str(), None::<String>)
-        .await
-        .map_err(protocol_error)?;
+    let started =
+        handle.authenticate_keyboard_interactive_start(hop.username.as_str(), None::<String>);
+    let mut response = answer(limit, started).await?;
 
     for _ in 0..MAX_CHALLENGE_ROUNDS {
         let (name, instructions, prompts) = match response {
@@ -1422,10 +1450,8 @@ async fn keyboard_interactive(
                     .collect(),
             }
         };
-        response = handle
-            .authenticate_keyboard_interactive_respond(answers)
-            .await
-            .map_err(protocol_error)?;
+        let sent = handle.authenticate_keyboard_interactive_respond(answers);
+        response = answer(limit, sent).await?;
     }
     Err(ConnectError::Protocol {
         message: "server kept asking for more input".to_owned(),
@@ -1513,16 +1539,13 @@ fn decode_key(
 async fn select_hash_alg(
     handle: &mut Handle<ClientHandler>,
     alg: Algorithm,
+    limit: Duration,
 ) -> Result<Option<HashAlg>, ConnectError> {
     if !matches!(alg, Algorithm::Rsa { .. }) {
         return Ok(None);
     }
-    let best = handle
-        .best_supported_rsa_hash()
-        .await
-        .map_err(|e| ConnectError::Protocol {
-            message: e.to_string(),
-        })?
+    let best = answer(limit, handle.best_supported_rsa_hash())
+        .await?
         .flatten();
     // Never downgrade RSA signatures to SHA-1.
     Ok(Some(match best {
@@ -1570,9 +1593,9 @@ async fn connect_agent(socket: Option<&Path>) -> Option<AnyAgent> {
 async fn authenticate_with_agent(
     handle: &mut Handle<ClientHandler>,
     username: &str,
-    agent_socket: Option<&Path>,
+    config: &SshConfig,
 ) -> Result<Option<Step>, ConnectError> {
-    let Some(mut agent) = connect_agent(agent_socket).await else {
+    let Some(mut agent) = connect_agent(config.agent_socket.as_deref()).await else {
         tracing::debug!("ssh agent unavailable");
         return Ok(None);
     };
@@ -1580,13 +1603,15 @@ async fn authenticate_with_agent(
         tracing::debug!("failed to list ssh agent identities");
         return Ok(None);
     };
+    let limit = config.sign_in_timeout;
     let mut last = None;
     for (idx, identity) in identities.into_iter().enumerate() {
         let pk = identity.public_key().into_owned();
-        let hash_alg = select_hash_alg(handle, pk.algorithm()).await?;
-        let result = handle
-            .authenticate_publickey_with(username, pk, hash_alg, &mut agent)
-            .await;
+        let hash_alg = select_hash_alg(handle, pk.algorithm(), limit).await?;
+        let signed = handle.authenticate_publickey_with(username, pk, hash_alg, &mut agent);
+        let result = tokio::time::timeout(limit, signed)
+            .await
+            .map_err(|_| ConnectError::SignInTimeout)?;
         match result.map(Step::from) {
             Ok(Step::Success) => return Ok(Some(Step::Success)),
             // This key was accepted and another factor is required: stop offering keys.
@@ -1607,7 +1632,8 @@ async fn authenticate_with_agent(
 
 async fn disconnect_all(handles: Vec<Handle<ClientHandler>>) {
     for hop in handles.into_iter().rev() {
-        let _ = hop.disconnect(Disconnect::ByApplication, "", "en").await;
+        let goodbye = hop.disconnect(Disconnect::ByApplication, "", "en");
+        let _ = tokio::time::timeout(Duration::from_secs(1), goodbye).await;
     }
 }
 
@@ -1616,10 +1642,60 @@ async fn disconnect_all(handles: Vec<Handle<ClientHandler>>) {
 mod tests {
     use super::*;
 
+    struct Silent;
+
+    impl russh::server::Handler for Silent {
+        type Error = russh::Error;
+    }
+
+    /// russh may be too busy with this server to hear that it should hang up, so the line itself
+    /// has to end. Here russh isn't even told.
+    #[tokio::test]
+    async fn giving_up_after_the_key_exchange_ends_the_line() {
+        let key = russh::keys::PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        let (host, port) = (Hostname::new("a.test").unwrap(), Port::new(22).unwrap());
+        let trust = TrustSnapshot::from_vault(vec![core_domain::KnownHost {
+            pattern: host.as_str().to_owned(),
+            port,
+            algorithm: "ssh-ed25519".to_owned(),
+            public_key: russh::keys::PublicKeyBase64::public_key_base64(key.public_key()),
+            marker: core_domain::KnownHostMarker::Trusted,
+            added_at: core_domain::Timestamp(0),
+            comment: None,
+            server: None,
+            newer: core_domain::Newer::default(),
+        }]);
+        let mut server = russh::server::Config::default();
+        server.keys = vec![key];
+        let (ours, theirs) = tokio::io::duplex(64 * 1024);
+        let server = tokio::spawn(async move {
+            let run = russh::server::run_stream(Arc::new(server), theirs, Silent).await;
+            let _ = run.unwrap().await;
+        });
+        let (handler, rejection, ..) = ClientHandler::new(host, port, Arc::new(trust));
+        let config = Arc::new(build_russh_config(&SshConfig::default()));
+        let (handle, keep) = talk(config, ours, handler, &rejection).await.unwrap();
+        assert!(!server.is_finished());
+        drop(keep);
+        tokio::time::timeout(Duration::from_secs(20), server)
+            .await
+            .expect("the line ended")
+            .unwrap();
+        drop(handle);
+    }
+
+    #[test]
+    fn a_sign_in_that_hangs_isnt_taken_for_a_wrong_address() {
+        let said = ConnectError::SignInTimeout.to_string();
+        assert!(!said.contains("timed out"), "{said}");
+        assert!(ConnectError::SignInTimeout.is_retryable());
+    }
+
     #[test]
     fn only_the_hybrid_key_exchanges_are_quantum_safe() {
         let with = |kex: &str| NegotiatedInfo {
             strict_kex: true,
+            open_to_terrapin: false,
             kex: kex.to_owned(),
             host_key_alg: "ssh-ed25519".to_owned(),
             cipher: String::new(),

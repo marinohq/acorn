@@ -110,6 +110,20 @@ it("mentions a damaged file once, and the next one when it comes", async () => {
   expect(notify.mock.calls[1]?.[0]).toContain("skipped: b.item.");
 });
 
+it("says once that the file of a computer is missing, and again when it is one more", async () => {
+  const { sync, notify } = setup({ missingComputers: 1 });
+  await pass(0);
+  expect(notify.mock.calls.map(([text]) => text)).toEqual([
+    expect.stringContaining("A computer synced here before, and its file is missing"),
+  ]);
+  await pass(60_000);
+  expect(notify).toHaveBeenCalledTimes(1);
+  sync.mockResolvedValue({ ...same, missingComputers: 2 });
+  await pass(60_000);
+  expect(notify).toHaveBeenCalledTimes(2);
+  expect(notify.mock.calls[1]?.[0]).toContain("2 computers");
+});
+
 it("says once that the folder can't be written, and again only after it worked", async () => {
   const { sync, notify } = setup({ passwordChanged: true, notWritten: "disk full" });
   const said = () => notify.mock.calls.filter(([text]) => text.includes("disk full")).length;

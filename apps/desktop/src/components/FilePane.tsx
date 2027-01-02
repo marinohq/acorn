@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { search } from "../lib/search";
+import { honestName, shownName } from "../lib/shownName";
 import type { RemoteEntry } from "../types";
 import { Form } from "./Form";
 import { errorText, Found, formatBytes, IconButton, SearchField, Spinner } from "./ui";
@@ -36,18 +37,22 @@ const SORTS: Array<[SortKey, string]> = [
   ["size", "Size"],
   ["changed", "Changed"],
 ];
+/** A folder can have a hundred thousand files, and each row costs memory. The search finds all. */
+const AT_ONCE = 500;
 /** Kept while the app runs, so another folder or server is shown in the same order. */
 const lastSort: Record<Side, Sort> = {
   local: { by: "name", down: false },
   remote: { by: "name", down: false },
 };
 
+/** Made once: `localeCompare` takes ten times as long in WebKit, seconds for a huge folder. */
+const NAMES = new Intl.Collator(undefined, { numeric: true });
+
 /** Folders first. What is equal goes by name, with file10 behind file9. */
 export function sortEntries(entries: readonly RemoteEntry[], { by, down }: Sort): RemoteEntry[] {
   const value = (e: RemoteEntry) =>
     by === "size" ? (e.is_dir ? 0 : e.size) : by === "changed" ? (e.modified_at ?? 0) : 0;
-  const byName = (a: RemoteEntry, b: RemoteEntry) =>
-    a.name.localeCompare(b.name, undefined, { numeric: true });
+  const byName = (a: RemoteEntry, b: RemoteEntry) => NAMES.compare(a.name, b.name);
   const way = down ? -1 : 1;
   return [...entries].sort(
     (a, b) =>
@@ -112,6 +117,7 @@ export function FilePane({
   const [input, setInput] = useState("");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
+  const [most, setMost] = useState(AT_ONCE);
   const findRef = useRef<HTMLInputElement>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [sort, setSort] = useState(lastSort[side]);
@@ -136,6 +142,7 @@ export function FilePane({
         if (next.path !== here.current) {
           setSelected(new Set());
           setQuery("");
+          setMost(AT_ONCE);
         }
         here.current = next.path;
         shown.current = next;
@@ -171,6 +178,8 @@ export function FilePane({
       if (!found) return;
       if (name.startsWith(".")) setShowHidden(true);
       setSelected(new Set([found.path]));
+      // It may come after the rows that are drawn.
+      if ((shown.current?.entries.length ?? 0) > AT_ONCE) setQuery(honestName(name));
     });
   }, [go, goTo]);
 
@@ -191,7 +200,7 @@ export function FilePane({
   const hiddenCount = all.length - visible.length;
   // A search narrows what is shown, not what is ticked.
   const chosen = visible.filter((e) => selected.has(e.path));
-  const entries = search(visible, query, (e) => [e.name]);
+  const entries = search(visible, query, (e) => [honestName(e.name), shownName(e.name)]);
   const toggle = (path: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -313,7 +322,7 @@ export function FilePane({
       )}
       <div className="file-list">
         <ul key={listing?.path}>
-          {entries.map((e) => (
+          {entries.slice(0, most).map((e) => (
             <li
               key={e.path}
               className={`file-row${selected.has(e.path) ? " is-selected" : ""}`}
@@ -330,14 +339,19 @@ export function FilePane({
             >
               <input
                 type="checkbox"
-                aria-label={`Select ${e.name}`}
+                aria-label={`Select ${shownName(e.name)}`}
                 checked={selected.has(e.path)}
                 onChange={() => toggle(e.path)}
               />
               <button
                 type="button"
                 className="file-name"
-                title={e.is_dir ? `Open ${e.name}` : `${verb} ${e.name}`}
+                aria-pressed={e.is_dir ? undefined : selected.has(e.path)}
+                title={
+                  e.is_dir
+                    ? `Open ${shownName(e.name)}`
+                    : `${shownName(e.name)}: Enter or double-click to ${verb.toLowerCase()}`
+                }
                 onClick={(ev) => {
                   if (e.is_dir && !ev.ctrlKey && !ev.metaKey) void go(e.path);
                   else toggle(e.path);
@@ -365,7 +379,7 @@ export function FilePane({
                   <File size={16} className="ic-file" aria-hidden="true" />
                 )}
                 <span>
-                  <Found text={e.name} query={query} />
+                  <Found text={shownName(e.name)} query={query} />
                 </span>
               </button>
               <span
@@ -381,17 +395,17 @@ export function FilePane({
               {(onRename || onDelete) && (
                 <span className="file-row-actions">
                   {onEdit && !e.is_dir && (
-                    <IconButton label={`Edit ${e.name}`} onClick={() => onEdit(e)}>
+                    <IconButton label={`Edit ${shownName(e.name)}`} onClick={() => onEdit(e)}>
                       <FilePen size={14} />
                     </IconButton>
                   )}
                   {onRename && (
-                    <IconButton label={`Rename ${e.name}`} onClick={() => onRename(e)}>
+                    <IconButton label={`Rename ${shownName(e.name)}`} onClick={() => onRename(e)}>
                       <Pencil size={14} />
                     </IconButton>
                   )}
                   {onDelete && (
-                    <IconButton label={`Delete ${e.name}`} onClick={() => onDelete(e)}>
+                    <IconButton label={`Delete ${shownName(e.name)}`} onClick={() => onDelete(e)}>
                       <Trash2 size={14} />
                     </IconButton>
                   )}
@@ -408,6 +422,23 @@ export function FilePane({
                 ? "Only hidden files here."
                 : "This folder is empty."}
           </p>
+        )}
+        {entries.length > most && (
+          <button
+            type="button"
+            className="btn btn-sm file-more"
+            onClick={(ev) => {
+              const list = ev.currentTarget.parentElement;
+              setMost(most + AT_ONCE);
+              // The button may be gone. Go on at the first of the new ones.
+              requestAnimationFrame(() =>
+                list?.querySelectorAll<HTMLElement>(".file-name")[most]?.focus(),
+              );
+            }}
+          >
+            Show {Math.min(AT_ONCE, entries.length - most).toLocaleString()} more of{" "}
+            {(entries.length - most).toLocaleString()}
+          </button>
         )}
       </div>
       <div className="file-pane-foot muted small">

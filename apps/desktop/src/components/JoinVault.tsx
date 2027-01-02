@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import type { BackendClient } from "../api/client";
 import { APP_NAME } from "../brand";
+import { shownName } from "../lib/shownName";
 import { DEFAULT_SERVER_FOLDER } from "../lib/syncServer";
 import type { FolderVault, ServerLook, ServerSignIn, VaultStatus } from "../types";
 import { AuthLayout } from "./AuthLayout";
@@ -206,12 +207,14 @@ export function JoinVault({ client, onBack, onJoined }: Props) {
             label="Vault"
             value={vaultId}
             onChange={setVaultId}
-            options={vaults.map((v) => ({ value: v.id, label: v.name }))}
+            options={vaults.map((v) => ({ value: v.id, label: shownName(v.name) }))}
           />
         )}
         {vaults && (
           <label className="field">
-            <span>Master password of “{vaults.find((v) => v.id === vaultId)?.name}”</span>
+            <span>
+              Master password of “{shownName(vaults.find((v) => v.id === vaultId)?.name ?? "")}”
+            </span>
             <input
               type="password"
               value={password}

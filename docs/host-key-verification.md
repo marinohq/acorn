@@ -65,7 +65,7 @@ The desktop app understands:
 
 ## Other defaults
 
-- Strict key exchange is offered, which closes the Terrapin attack when the server has it too.
+- Strict key exchange is offered, which closes the Terrapin attack when the server has it too. With older servers, AES comes first, because the attack needs ChaCha20-Poly1305.
 - The post-quantum key exchange `mlkem768x25519-sha256` comes first when the server has it.
 - Old `ssh-rsa` signatures with SHA-1 are refused. RSA keys with SHA-2 work.
 - **SSH agent forwarding is off.** Use a [jump host](tunnels-and-proxyjump.md#jump-hosts) instead, so that the server in between never gets access to your agent.

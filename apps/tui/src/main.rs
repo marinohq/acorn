@@ -84,7 +84,7 @@ async fn main() {
         Err(e) => Err(e),
     };
     if let Err(e) = result {
-        eprintln!("acorn-tui: {e}");
+        eprintln!("acorn-tui: {}", printable_lines(&e));
         std::process::exit(1);
     }
 }
@@ -236,8 +236,12 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
             Ok(())
         }
         Command::Agent { socket } => run_agent(&index, socket).await,
-        Command::Sync { place, accept } => {
-            let report = match place {
+        Command::Sync {
+            place,
+            accept,
+            forget_missing,
+        } => {
+            let mut report = match place {
                 Place::Folder(folder) => {
                     sync_vault(&store, &unlocked, &folder, accept).map_err(|e| sync_failed(&e))?
                 }
@@ -249,6 +253,12 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
                     done?
                 }
             };
+            if forget_missing {
+                store
+                    .forget_sync_devices(unlocked.vault_id(), &report.missing)
+                    .map_err(|e| e.to_string())?;
+                report.computers.retain(|c| !c.missing);
+            }
             say_synced(&report);
             Ok(())
         }
@@ -478,9 +488,9 @@ fn say_synced(r: &SyncReport) {
     for line in remarks(r) {
         println!("{line}");
     }
-    if r.computers.len() > 1 {
+    if r.computers.iter().filter(|c| !c.missing).count() > 1 {
         println!("Computers that sync this vault, and when each last wrote:");
-        for c in &r.computers {
+        for c in r.computers.iter().filter(|c| !c.missing) {
             println!("  {}", about_computer(c, Timestamp::now()));
         }
     }
@@ -557,6 +567,14 @@ fn remarks(r: &SyncReport) -> Vec<String> {
     if r.recovery_changed {
         lines.push("The recovery key made on another computer now applies here.".into());
     }
+    let missing = r.computers.iter().filter(|c| c.missing).count();
+    if missing > 0 {
+        lines.push(format!(
+            "{missing} computer(s) synced here before, and their files are missing or can't be read. That is \
+             normal after moving the folder, or while files still arrive. Otherwise somebody may be \
+             holding back changes. If you don't use them any more, add --forget-missing."
+        ));
+    }
     if r.conflicts > 0 {
         lines.push(format!(
             "{} item(s) were changed on two devices. The older version was kept as \"… (other device)\".",
@@ -595,8 +613,17 @@ fn remarks(r: &SyncReport) -> Vec<String> {
 /// Whoever can write to the folder chooses the names in it, so they must not steer the terminal.
 fn printable(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .map(|c| match c {
+            c if c.is_control() || core_ssh::is_misleading(c) => '\u{fffd}',
+            c => c,
+        })
         .collect()
+}
+
+/// An error can hold words of the server.
+fn printable_lines(text: &str) -> String {
+    let lines: Vec<_> = text.lines().map(printable).collect();
+    lines.join("\n")
 }
 
 fn no_vault_yet(store: &VaultStore) -> Result<(), String> {
@@ -675,7 +702,7 @@ async fn run_tui(
                 if let Err(e) =
                     connect::run_connect(store, unlocked, index, &id.to_string(), None).await
                 {
-                    app.status_message = format!("Error: {e}");
+                    app.status_message = format!("Error: {}", printable(&e));
                 } else {
                     app.status_message = "Session closed cleanly.".into();
                 }
@@ -683,7 +710,7 @@ async fn run_tui(
             TuiAction::LaunchExternal(id) => {
                 app.status_message = match launch_external(vault_path, index, id) {
                     Ok(terminal) => format!("Opened in {}.", terminal.label()),
-                    Err(e) => format!("Error: {e}"),
+                    Err(e) => format!("Error: {}", printable(&e)),
                 };
             }
         }
@@ -944,12 +971,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_error_keeps_its_lines_and_cannot_steer_the_terminal() {
+        assert_eq!(
+            printable_lines("sync failed\r\n\u{1b}]0;x\u{7}\u{202e}gnp.exe"),
+            "sync failed\n\u{fffd}]0;x\u{fffd}\u{fffd}gnp.exe"
+        );
+    }
+
+    #[test]
     fn a_computer_is_listed_with_its_name_and_when_it_wrote() {
         let now = Timestamp(10 * 86_400_000);
         let mut c = SyncComputer {
             name: Some("lap\u{1b}top".into()),
             wrote_at: Some(Timestamp(now.0 - 1000)),
             is_this: true,
+            missing: false,
         };
         let said = about_computer(&c, now);
         assert_eq!(said, "lap\u{fffd}top (this one): in the last 24 hours");

@@ -528,7 +528,7 @@ class Journeys:
         self.pw.sh("su tester -c 'mkdir -p ~/reports/2026 && echo hi > ~/reports/q4.txt'")
         a.nav("Files")
         a.click("//button[(@title='Open reports' or @data-title='Open reports')]")
-        a.find("//button[(@title='Download q4.txt' or @data-title='Download q4.txt')]")
+        a.find("//button[(@title='q4.txt: Enter or double-click to download' or @data-title='q4.txt: Enter or double-click to download')]")
         a.find("//button[(@title='Open 2026' or @data-title='Open 2026')]")
         a.click("//input[@aria-label='Select q4.txt']")
         a.click("//button[normalize-space()='Download 1']")
@@ -542,12 +542,12 @@ class Journeys:
         assert self.pw.sh("kill $(pidof sftp-server) && echo ended")
         self.pw.sh("su tester -c 'touch ~/reports/later.txt'")
         a.click("//section[@aria-label='Server']//button[@aria-label='Refresh']")
-        a.find("//button[(@title='Download later.txt' or @data-title='Download later.txt')]")
+        a.find("//button[(@title='later.txt: Enter or double-click to download' or @data-title='later.txt: Enter or double-click to download')]")
         assert self.pw.sh("cat /home/tester/reports/site/index.html /home/tester/reports/site/css/app.css") == "hellobody{}"
 
     def a_remote_file_is_edited_here_and_sent_back(self):
         a = self.app
-        a.click("//section[@aria-label='Server']//button[(@title='Download q4.txt' or @data-title='Download q4.txt')]/ancestor::li"
+        a.click("//section[@aria-label='Server']//button[(@title='q4.txt: Enter or double-click to download' or @data-title='q4.txt: Enter or double-click to download')]/ancestor::li"
                 "//button[@aria-label='Edit q4.txt']")
         a.see("Saved q4.txt on the server")
         assert self.pw.sh("cat /home/tester/reports/q4.txt") == "hi\nedited here"

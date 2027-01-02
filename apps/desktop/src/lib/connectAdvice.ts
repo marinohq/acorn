@@ -26,6 +26,10 @@ const ADVICE: Array<[RegExp, string]> = [
     "The server didn't answer. Check that it is on, that the address is right, and that no firewall or missing VPN is in the way.",
   ],
   [
+    /stopped answering|didn't answer/i,
+    "The server was reached and then went silent. It may be overloaded, or waiting for something on its side, such as a slow directory of users. If a security key or an app with your SSH keys is asking you something, answer that. Then try again.",
+  ],
+  [
     /no route|unreachable|network is down/i,
     "This computer can't reach the server's network. Check your connection or VPN.",
   ],

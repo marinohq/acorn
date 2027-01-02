@@ -638,6 +638,8 @@ export interface SyncResult {
   /** Set on another computer, and valid here from now on. */
   passwordChanged: boolean;
   recoveryChanged: boolean;
+  /** So many computers synced before, and their files are missing or can't be read. */
+  missingComputers?: number;
   /** Why the folder could not be written, when a new password came from it all the same. */
   notWritten: string | null;
 }
@@ -648,6 +650,10 @@ export interface SyncComputer {
   /** By its own clock. */
   wroteAt: number | null;
   isThis: boolean;
+  /** It synced before, and its file isn't in the folder. */
+  missing?: boolean;
+  /** Of a missing one, to say which is given up. */
+  id?: string | null;
 }
 
 /** What bringing back a backup did. */

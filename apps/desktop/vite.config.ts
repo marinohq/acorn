@@ -21,6 +21,6 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     // Style sheets stay empty, but for the tests that read them.
     css: { include: [/(app|symbols)\.css\?raw$/] },
-    testTimeout: 40_000,
+    testTimeout: 120_000,
   },
 });

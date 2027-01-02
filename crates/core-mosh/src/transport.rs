@@ -586,4 +586,39 @@ mod tests {
         assert!(c.receive(&resizing(2, 1, 200, 2), now).is_ok());
         assert_eq!(c.remote, 1);
     }
+
+    /// The server has the key, so what it sends is authentic whatever it holds. The same
+    /// numbers in every run.
+    #[test]
+    fn nothing_a_hostile_server_draws_is_a_crash() {
+        let parts: Vec<_> = "\x1b[ \x1b] \x1bP \x1b\\ \x07 \r \n \x08 \t 0 1 99999 ; ? H J r L @ \
+            ?1049h ?6h \u{4f60} e\u{301}"
+            .split(' ')
+            .collect();
+        let now = Instant::now();
+        let mut x = 1_u64;
+        let mut below = |n: usize| {
+            x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (x >> 33) as usize % n
+        };
+        let mut c = client(now);
+        for n in 1..=5_000 {
+            let inner = match below(10) {
+                // To another size, down to a single cell.
+                0 => {
+                    let size = [5 << 3, 1 + below(20) as u8, 6 << 3, 1 + below(20) as u8];
+                    field((3 << 3) | 2, &size)
+                }
+                // No message at all.
+                1 => (0..below(40)).map(|_| below(256) as u8).collect(),
+                _ => {
+                    let text: String = (0..below(12)).map(|_| parts[below(parts.len())]).collect();
+                    field((2 << 3) | 2, &field((4 << 3) | 2, text.as_bytes()))
+                }
+            };
+            let diff = field((1 << 3) | 2, &inner);
+            let _ = c.receive(&message(n, c.remote, c.remote + 1, 0, diff), now);
+        }
+        assert!(c.remote > 1_000, "most of it is understood: {}", c.remote);
+    }
 }

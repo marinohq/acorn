@@ -2,6 +2,7 @@ import { ArrowLeftRight, CircleCheck, Download, Laptop, Server, Upload, X } from
 import { AnimatePresence, motion } from "motion/react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type BackendClient, normalizeRemoteEntry } from "../api/client";
+import { honestName, shownName } from "../lib/shownName";
 import { addSample, formatLeft, rateOf, type Sample } from "../lib/transferRate";
 import type { HostSummary, RemoteEntry, TransferJob } from "../types";
 import { FilePane, type Listing, type Side } from "./FilePane";
@@ -179,19 +180,19 @@ export function SftpView({
     const target = where.current[to];
     if (!target || !client.sftpTransfer) return;
     setActive((n) => n + 1);
-    let done = 0;
+    const done: string[] = [];
     try {
       for (const e of entries) {
         const job = await start(client.sftpTransfer.bind(client), to, target.path, e);
         // A failed job is a normal answer, not an exception.
         if (job.state.state === "failed")
-          notify(`${e.name}: ${job.state.message ?? "transfer failed"}`, "error");
-        if (job.state.state === "completed") done += 1;
+          notify(`${shownName(e.name)}: ${job.state.message ?? "transfer failed"}`, "error");
+        if (job.state.state === "completed") done.push(shownName(e.name));
         setRefresh((r) => ({ ...r, [to]: r[to] + 1 }));
       }
-      if (done > 0)
+      if (done.length > 0)
         notify(
-          `${left ? "Copied" : to === "remote" ? "Uploaded" : "Downloaded"} ${done === 1 && entries[0] ? entries[0].name : `${done} items`}`,
+          `${left ? "Copied" : to === "remote" ? "Uploaded" : "Downloaded"} ${done.length === 1 ? done[0] : `${done.length} items`}`,
           "success",
         );
     } catch (err) {
@@ -204,7 +205,7 @@ export function SftpView({
   function startCopy(to: Side, entries: RemoteEntry[]) {
     if (entries.length === 0) return;
     const taken = new Set(where.current[to]?.entries.map((e) => e.name));
-    const replacing = entries.filter((e) => taken.has(e.name)).map((e) => e.name);
+    const replacing = entries.filter((e) => taken.has(e.name)).map((e) => shownName(e.name));
     const job = { to, entries, replacing };
     if (replacing.length > 0) setConflict(job);
     else void copy(job);
@@ -222,7 +223,7 @@ export function SftpView({
 
   async function edit(entry: RemoteEntry) {
     if (!sid) return;
-    const { name } = entry;
+    const name = shownName(entry.name);
     try {
       await client.editRemote?.(sid, entry.path, (ev) => {
         if (ev.type === "saved") {
@@ -397,15 +398,23 @@ export function SftpView({
           onSubmit={(name) => {
             setDialog(null);
             const dir = where.current.remote?.path ?? "/";
-            return change(() => client.sftpMkdir?.(sid, joinRemote(dir, name)), `Created ${name}`);
+            return change(
+              () => client.sftpMkdir?.(sid, joinRemote(dir, name)),
+              `Created ${shownName(name)}`,
+            );
           }}
         />
       )}
       {dialog?.kind === "rename" && (
         <PathDialog
-          title={`Rename ${dialog.entry.name}`}
+          title={`Rename ${shownName(dialog.entry.name)}`}
           label="New name"
-          initial={dialog.entry.name}
+          initial={honestName(dialog.entry.name)}
+          hint={
+            honestName(dialog.entry.name) === dialog.entry.name
+              ? undefined
+              : "This name holds signs that can't be seen or that turn the text around. They are left out here."
+          }
           confirm="Rename"
           onCancel={() => setDialog(null)}
           onSubmit={(name) => {
@@ -413,14 +422,14 @@ export function SftpView({
             setDialog(null);
             return change(
               () => client.sftpRename?.(sid, path, joinRemote(parentOf(path) ?? "/", name)),
-              `Renamed to ${name}`,
+              `Renamed to ${shownName(name)}`,
             );
           }}
         />
       )}
       {deleting && (
         <ConfirmDialog
-          title={`Delete ${deleting.name}?`}
+          title={`Delete ${shownName(deleting.name)}?`}
           body={
             deleting.is_dir
               ? "The folder has to be empty. This can't be undone."
@@ -431,7 +440,10 @@ export function SftpView({
           onConfirm={() => {
             const e = deleting;
             setDeleting(null);
-            void change(() => client.sftpDelete?.(sid, e.path, e.is_dir), `Deleted ${e.name}`);
+            void change(
+              () => client.sftpDelete?.(sid, e.path, e.is_dir),
+              `Deleted ${shownName(e.name)}`,
+            );
           }}
         />
       )}
@@ -439,13 +451,16 @@ export function SftpView({
   );
 }
 
+const DOING = { upload: "Uploading", download: "Downloading", between: "Copying" };
+
 function Transfer({ job, onCancel }: { job: TransferJob; onCancel: () => void }) {
   const { state, message } = job.state;
   const running = state === "running" || state === "queued";
   const pct = job.total_bytes
     ? Math.min(100, (job.bytes_transferred / job.total_bytes) * 100)
     : undefined;
-  const name = job.remote_path.split("/").pop();
+  const path = shownName(job.remote_path);
+  const name = path.split("/").pop();
   const samples = useRef<Sample[]>([]);
   if (state === "running")
     samples.current = addSample(samples.current, {
@@ -465,10 +480,10 @@ function Transfer({ job, onCancel }: { job: TransferJob; onCancel: () => void })
       ) : (
         <Download size={14} aria-hidden="true" />
       )}
-      <span className="mono transfer-name" title={job.remote_path}>
+      <span className="mono transfer-name" title={path}>
         {name}
       </span>
-      {running && <progress max={100} value={pct} aria-label={`${job.direction} ${name}`} />}
+      {running && <progress max={100} value={pct} aria-label={`${DOING[job.direction]} ${name}`} />}
       <span className={`transfer-state mono small ${state === "failed" ? "text-danger" : "muted"}`}>
         {state === "failed"
           ? (message ?? "failed")

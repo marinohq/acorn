@@ -40,6 +40,18 @@ it("walks from the search into the list and back", () => {
   expect(press("a", "ArrowUp")).toBe("q");
 });
 
+it("walks through files, without the search below them", () => {
+  const files = ["f1", "f2"].map(
+    (id) => `<li><input type="checkbox"><button class="file-name" id="${id}"></button></li>`,
+  );
+  const page = document.createElement("div");
+  page.innerHTML = `<div class="file-list"><ul>${files.join("")}</ul></div>`;
+  document.querySelector(".view-main")?.append(page);
+  expect(press("f1", "ArrowDown")).toBe("f2");
+  expect(press("f2", "ArrowDown")).toBe("f2");
+  expect(press("f1", "ArrowUp")).toBe("f1");
+});
+
 it("leaves other fields and shortcuts alone", () => {
   expect(press("text", "ArrowDown")).toBe("text");
   expect(press("a", "ArrowDown", { altKey: true })).toBe("a");

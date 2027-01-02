@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { shownName } from "../lib/shownName";
 
 /** `keep` is an error that stays until it is closed, for what can't be looked up later. */
 type ToastKind = "info" | "success" | "error" | "keep";
@@ -166,9 +167,9 @@ function ToastIcon({ kind }: { kind: ToastKind }) {
 export function PathText({ path }: { path: string }) {
   const at = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return (
-    <code className="path-text" title={path}>
-      <span>{path.slice(0, at)}</span>
-      <span>{path.slice(at)}</span>
+    <code className="path-text" title={shownName(path)}>
+      <span>{shownName(path.slice(0, at))}</span>
+      <span>{shownName(path.slice(at))}</span>
     </code>
   );
 }

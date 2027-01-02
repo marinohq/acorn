@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BackendClient } from "../api/client";
 import { percentOf, statusOf } from "../lib/extensions";
 import { search } from "../lib/search";
+import { shownName } from "../lib/shownName";
 import type { Extension, ExtensionAction, ExtensionOutput } from "../types";
 import { Form } from "./Form";
 import { Select } from "./Select";
@@ -278,13 +279,13 @@ export function ToolsPanel({
                 <>
                   <span className="tool-main">
                     {state && <span className={`tool-state is-${state}`} aria-hidden="true" />}
-                    <Found text={row[0] ?? ""} query={query} />
+                    <Found text={shownName(row[0] ?? "")} query={query} />
                   </span>
                   <span className="tool-rest">
                     {columns.slice(1).map((c, n) =>
                       row[n + 1] ? (
                         <span key={c} title={label(c)}>
-                          <span className="tool-key">{label(c)}</span> {row[n + 1]}
+                          <span className="tool-key">{label(c)}</span> {shownName(row[n + 1] ?? "")}
                         </span>
                       ) : null,
                     )}

@@ -64,6 +64,7 @@ export function useAutoSync({
     let again = false;
     let failed = false;
     const damaged = new Set<string>();
+    let missing = 0;
     const sync = async () => {
       if (over) return;
       if (busy) {
@@ -113,6 +114,13 @@ export function useAutoSync({
             `Damaged in the sync folder, and skipped: ${news.join(", ")}. Another computer may write ${news.length > 1 ? "them" : "it"} again.`,
             "error",
           );
+        const gone = r.missingComputers ?? 0;
+        if (gone > missing)
+          live.current.notify(
+            `${gone === 1 ? "A computer" : `${gone} computers`} synced here before, and ${gone === 1 ? "its file is" : "their files are"} missing. If you didn't expect that, look in Vault & sync.`,
+            "keep",
+          );
+        missing = gone;
         const note = secretsChanged(r);
         if (note) live.current.notify(note, "keep");
         if (r.received > 0 || r.conflicts > 0) live.current.onReceived();

@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use core_ssh::Session;
+use core_ssh::{Session, clean_text};
 use russh_sftp::client::SftpSession;
 use russh_sftp::client::fs::File;
 use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
@@ -26,6 +26,8 @@ pub use queue::{TransferDirection, TransferJob, TransferQueue, TransferState};
 
 /// A server can make up folders without end.
 const MAX_ENTRIES: usize = if cfg!(test) { 1_000 } else { 1_000_000 };
+/// Most entries of a folder that a page is given. It has to hold all of them.
+const MAX_SHOWN: usize = if cfg!(test) { 2_000 } else { 100_000 };
 const MAX_DEPTH: usize = 128;
 /// What the listing of one folder may take on the line: about a million files.
 const MAX_LISTING_BYTES: u64 = if cfg!(test) {
@@ -37,6 +39,12 @@ const MAX_LISTING_BYTES: u64 = if cfg!(test) {
 /// Fixed streaming chunk size (64 KiB) to keep memory usage strictly bounded.
 pub const STREAM_CHUNK_SIZE: usize = 64 * 1024;
 
+/// A name for a message. Signs that mislead are marked, not left out, or nobody would find the file.
+fn shown(name: &str) -> String {
+    let odd = |c: char| c.is_control() || core_ssh::is_misleading(c);
+    name.replace(odd, "\u{fffd}")
+}
+
 /// Errors returned by SFTP operations.
 #[derive(Debug, Error)]
 pub enum SftpError {
@@ -44,18 +52,20 @@ pub enum SftpError {
     Ssh(#[from] core_ssh::SshError),
     #[error("sftp protocol error: {0}")]
     Protocol(String),
-    #[error("local io error: {0}")]
+    #[error("local io error: {}", clean_text(&.0.to_string()))]
     Io(#[from] std::io::Error),
     #[error("transfer cancelled")]
     Cancelled,
     /// The new content is on the server, but under another name.
     #[error(
-        "the file could not be put in place: {reason}. The whole new content is on the server as {part}"
+        "the file could not be put in place: {reason}. The whole new content is on the server as {}",
+        shown(part)
     )]
     LeftBeside { part: String, reason: String },
     /// Whether the last step was carried out can't be found out.
     #[error(
-        "the server stopped answering while the new file was put in place. The new content is there, either under its own name or as {part}"
+        "the server stopped answering while the new file was put in place. The new content is there, either under its own name or as {}",
+        shown(part)
     )]
     Unanswered { part: String },
     /// More than the caller wanted, whatever size the server had named.
@@ -101,8 +111,9 @@ fn transfer_config() -> russh_sftp::client::Config {
 
 type ClientError = russh_sftp::client::error::Error;
 
+/// The text holds what the server wrote, and may be printed in a terminal.
 fn protocol(e: ClientError) -> SftpError {
-    SftpError::Protocol(e.to_string())
+    SftpError::Protocol(clean_text(&e.to_string()))
 }
 
 /// The server said no. After a timeout or a broken line it may still have done as it was told.
@@ -151,10 +162,7 @@ impl SftpClient {
     /// # Errors
     /// Returns [`SftpError::Protocol`] if the server cannot resolve the path.
     pub async fn canonicalize(&self, path: &str) -> Result<String, SftpError> {
-        self.inner
-            .canonicalize(path)
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))
+        self.inner.canonicalize(path).await.map_err(protocol)
     }
 
     /// List entries in a remote directory, sorted with directories first then alphabetically.
@@ -166,6 +174,9 @@ impl SftpClient {
     /// Returns [`SftpError::Protocol`] if reading the directory fails, or if it never ends.
     pub async fn list_dir(&self, path: &str) -> Result<Vec<RemoteEntry>, SftpError> {
         let mut entries = self.list_as_sent(path).await?;
+        if entries.len() > MAX_SHOWN {
+            return Err(SftpError::TooManyFiles);
+        }
         entries.retain(|e| !e.name.is_empty() && !e.name.contains(['/', '\0']));
         Ok(entries)
     }
@@ -174,11 +185,7 @@ impl SftpClient {
     async fn list_as_sent(&self, path: &str) -> Result<Vec<RemoteEntry>, SftpError> {
         // The library reads to the end, whenever that comes.
         let _limit = self.listing.start(MAX_LISTING_BYTES);
-        let dir = self
-            .inner
-            .read_dir(path)
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))?;
+        let dir = self.inner.read_dir(path).await.map_err(protocol)?;
         let base = path.trim_end_matches('/');
         let mut entries = Vec::new();
         for entry in dir {
@@ -223,10 +230,7 @@ impl SftpClient {
     /// # Errors
     /// Returns [`SftpError::Protocol`] if creation fails.
     pub async fn mkdir(&self, path: &str) -> Result<(), SftpError> {
-        self.inner
-            .create_dir(path)
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))
+        self.inner.create_dir(path).await.map_err(protocol)
     }
 
     /// Rename or move a remote file or directory.
@@ -234,10 +238,7 @@ impl SftpClient {
     /// # Errors
     /// Returns [`SftpError::Protocol`] if renaming fails.
     pub async fn rename(&self, from: &str, to: &str) -> Result<(), SftpError> {
-        self.inner
-            .rename(from, to)
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))
+        self.inner.rename(from, to).await.map_err(protocol)
     }
 
     /// Remove a remote regular file.
@@ -245,10 +246,7 @@ impl SftpClient {
     /// # Errors
     /// Returns [`SftpError::Protocol`] if removal fails.
     pub async fn remove_file(&self, path: &str) -> Result<(), SftpError> {
-        self.inner
-            .remove_file(path)
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))
+        self.inner.remove_file(path).await.map_err(protocol)
     }
 
     /// Remove an empty remote directory.
@@ -256,10 +254,7 @@ impl SftpClient {
     /// # Errors
     /// Returns [`SftpError::Protocol`] if removal fails.
     pub async fn remove_dir(&self, path: &str) -> Result<(), SftpError> {
-        self.inner
-            .remove_dir(path)
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))
+        self.inner.remove_dir(path).await.map_err(protocol)
     }
 
     /// Change POSIX permissions on a remote path.
@@ -271,10 +266,7 @@ impl SftpClient {
             permissions: Some(mode),
             ..FileAttributes::empty()
         };
-        self.inner
-            .set_metadata(path, attrs)
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))
+        self.inner.set_metadata(path, attrs).await.map_err(protocol)
     }
 
     /// Size and time of the last change, to notice that somebody else changed a file.
@@ -282,11 +274,7 @@ impl SftpClient {
     /// # Errors
     /// Returns [`SftpError::Protocol`] if the server refuses or the file is gone.
     pub async fn version(&self, path: &str) -> Result<(u64, Option<u32>), SftpError> {
-        let meta = self
-            .inner
-            .metadata(path)
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))?;
+        let meta = self.inner.metadata(path).await.map_err(protocol)?;
         Ok((meta.size.unwrap_or(0), meta.mtime))
     }
 
@@ -631,16 +619,16 @@ impl SftpClient {
         match self.look(part, size).await {
             Ok(Found::Whole) => Err(SftpError::LeftBeside {
                 part: part.to_owned(),
-                reason: e.to_string(),
+                reason: clean_text(&e.to_string()),
             }),
             Ok(Found::Nothing) => match self.look(path, size).await {
                 Ok(Found::Whole) => Ok(()),
-                Ok(_) => Err(SftpError::Protocol(e.to_string())),
+                Ok(_) => Err(protocol(e.clone())),
                 Err(_) => Err(SftpError::Unanswered {
                     part: part.to_owned(),
                 }),
             },
-            Ok(Found::Other) => Err(SftpError::Protocol(e.to_string())),
+            Ok(Found::Other) => Err(protocol(e.clone())),
             Err(_) => Err(SftpError::Unanswered {
                 part: part.to_owned(),
             }),
@@ -787,7 +775,7 @@ impl SftpClient {
         while let Some((dir, target)) = folders.pop() {
             // It may already exist; listing it tells that apart from a real failure.
             if let Err(e) = self.mkdir(&target).await
-                && self.list_dir(&target).await.is_err()
+                && self.list_as_sent(&target).await.is_err()
             {
                 return Err(e);
             }
@@ -829,11 +817,7 @@ impl SftpClient {
     where
         F: FnMut(u64, Option<u64>),
     {
-        let meta = self
-            .inner
-            .metadata(remote)
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))?;
+        let meta = self.inner.metadata(remote).await.map_err(protocol)?;
         if !meta.is_dir() {
             let name = remote.rsplit('/').next().unwrap_or_default();
             if !fits_here(name) {
@@ -894,11 +878,7 @@ impl SftpClient {
     where
         F: FnMut(u64, Option<u64>),
     {
-        let meta = self
-            .inner
-            .metadata(from)
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))?;
+        let meta = self.inner.metadata(from).await.map_err(protocol)?;
         let mut files = Vec::new();
         let mut total = 0u64;
         if meta.is_dir() {
@@ -934,7 +914,7 @@ impl SftpClient {
             }
             for (_, dir) in &folders {
                 if let Err(e) = to.mkdir(dir).await
-                    && to.list_dir(dir).await.is_err()
+                    && to.list_as_sent(dir).await.is_err()
                 {
                     return Err(e);
                 }
@@ -1011,10 +991,7 @@ impl SftpClient {
     /// # Errors
     /// Returns [`SftpError::Protocol`] if closing fails.
     pub async fn close(self) -> Result<(), SftpError> {
-        self.inner
-            .close()
-            .await
-            .map_err(|e| SftpError::Protocol(e.to_string()))
+        self.inner.close().await.map_err(protocol)
     }
 }
 

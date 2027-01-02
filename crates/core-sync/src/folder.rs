@@ -119,6 +119,9 @@ pub struct SyncComputer {
     /// When it last changed something in the folder, by its own clock.
     pub wrote_at: Option<Timestamp>,
     pub is_this: bool,
+    /// It synced before, and the folder has no file of it that can be used. That is so after moving
+    /// the folder, or if somebody holds back what that computer wrote.
+    pub missing: bool,
 }
 
 /// All that is needed to see which format a file has.
@@ -153,6 +156,8 @@ pub struct SyncReport {
     pub recovery_changed: bool,
     /// Every computer that wrote here, this one first and then the latest.
     pub computers: Vec<SyncComputer>,
+    /// The ones that are `missing`, for [`VaultStore::forget_sync_devices`].
+    pub missing: Vec<Tag>,
 }
 
 /// One version of an item.
@@ -670,7 +675,9 @@ fn merge(
 ) -> Result<(SyncChanges, Outgoing), SyncError> {
     let vault_id = vault.vault_id();
     // Each file has one writer, so its number never goes back unless the file does. If another
-    // device got further meanwhile, the folder is alive and only a file is behind.
+    // device got further meanwhile, the folder is alive and only a file is behind. A file that
+    // isn't there is no reason to stop: it is so after moving the folder and while files arrive,
+    // and the newer versions are here. `SyncComputer::missing` tells.
     let seen = |id: &Tag| here.devices.get(id).copied();
     let went_back = folder
         .devices
@@ -805,7 +812,15 @@ fn merge(
         devices.insert(own_device, sequence);
         abouts.insert(own_device, about);
     }
-    merge.report.computers = computers(&devices, abouts, &own_device);
+    let missing = here.devices.keys().filter(|id| !devices.contains_key(*id));
+    merge.report.missing = missing.copied().collect();
+    merge.report.computers = computers(&devices, &merge.report.missing, abouts, &own_device);
+    // What the next sync compares with. Going back takes the user's yes.
+    if !accept.older {
+        for (id, found) in &mut devices {
+            *found = (*found).max(seen(id).unwrap_or(0));
+        }
+    }
     for id in folder.bad.devices.iter().chain(&folder.bad.unread_devices) {
         let name = format!("devices/{}.json", to_hex(id));
         if *id == own_device {
@@ -832,6 +847,7 @@ fn merge(
 
 fn computers(
     devices: &BTreeMap<Tag, u64>,
+    missing: &[Tag],
     mut abouts: BTreeMap<Tag, About>,
     own: &Tag,
 ) -> Vec<SyncComputer> {
@@ -843,10 +859,17 @@ fn computers(
                 wrote_at: about.as_ref().map(|a| a.wrote_at),
                 name: about.map(|a| a.name).filter(|n| !n.is_empty()),
                 is_this: id == own,
+                missing: false,
             }
         })
         .collect();
-    all.sort_by_key(|c| std::cmp::Reverse((c.is_this, c.wrote_at)));
+    all.extend(missing.iter().map(|id| SyncComputer {
+        name: None,
+        wrote_at: None,
+        is_this: id == own,
+        missing: true,
+    }));
+    all.sort_by_key(|c| std::cmp::Reverse((c.is_this, !c.missing, c.wrote_at)));
     all
 }
 

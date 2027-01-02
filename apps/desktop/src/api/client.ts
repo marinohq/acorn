@@ -272,6 +272,9 @@ export interface BackendClient {
   ): Promise<SyncResult>;
   /** The computers that the last sync found. */
   syncComputers?(): Promise<SyncComputer[]>;
+  /** Those whose files are missing won't come back. */
+  /** `ids`: the missing ones that the user was asked about. */
+  syncForgetMissing?(ids: string[]): Promise<void>;
   syncServerVaults?(at: ServerSignIn): Promise<ServerLook>;
   syncServerJoin?(at: ServerSignIn, vaultId: string, masterPassword: string): Promise<VaultStatus>;
   openOldVault?(): Promise<VaultStatus>;
@@ -781,6 +784,10 @@ class TauriBackendClient implements BackendClient {
 
   syncComputers(): Promise<SyncComputer[]> {
     return invoke("sync_computers");
+  }
+
+  syncForgetMissing(ids: string[]): Promise<void> {
+    return invoke("sync_forget_missing", { ids });
   }
 
   syncServerVaults(at: ServerSignIn): Promise<ServerLook> {

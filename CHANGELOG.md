@@ -133,6 +133,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- Sync says when the file of a computer that synced before is not in the folder, and notices an older folder also after a third computer wrote something in between.
+- File names and titles that a server chose can't hide their real ending by turning the text around. Most signs that can't be seen are shown too, so that two names don't look the same.
+- What a file server gives as its reason for an error can no longer send commands to the terminal that `acorn-tui` runs in.
+- A server that stops answering, or floods Acorn, in the middle of connecting is really left: the connection stayed open in the background. Signing in has a time limit of two minutes for each answer now, and opening a channel or a connection through a tunnel one of a minute.
+- Connections prefer AES to ChaCha20. With an older server that has no strict key exchange, somebody on the line could otherwise remove its first message unnoticed (Terrapin, CVE-2023-48795).
 - A recording of a terminal ends when the vault locks.
 - The Files page can't copy Acorn's own files, such as your vaults, to a server or replace them. A folder that contains them, such as your whole home folder, can't be copied there either: copy what is in it.
 - A server key revoked or a password changed in `acorn-tui` counts at once for the next connection and sync in the window.
@@ -199,6 +204,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- An imported theme with a broken colour no longer stops the import with a crash.
+- Syncing by itself says when the file of another computer is missing. Giving up a missing computer asks first.
+- Opening a folder with tens of thousands of files no longer holds up the whole window for seconds.
+- In the file manager, arrow keys walk through the files, a folder with thousands of files is drawn in parts, and names stay readable while a file is copied beside the terminal.
+- A file with hidden signs in its name is found by what you type.
+- After a copy of several files, the message names the one that arrived.
 - A private key that is damaged, or whose passphrase is missing or wrong, is refused when you add it. Before, only connecting failed.
 - The Linux packages start on Ubuntu 22.04 and Debian 12, as promised. They needed a newer system.
 - **Install on server** works where the login shell is `fish` or `csh`, and sets the SELinux label that servers such as Fedora need.

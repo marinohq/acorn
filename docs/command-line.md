@@ -67,6 +67,12 @@ acorn-tui sync --accept-older ~/Sync/acorn      # the folder is older than last 
 acorn-tui sync --accept-deletions ~/Sync/acorn  # another computer deleted many items
 ```
 
+If it says that the files of other computers are missing, and you don't use those any more:
+
+```sh
+acorn-tui sync --forget-missing ~/Sync/acorn
+```
+
 On a computer that has no vault yet:
 
 ```sh

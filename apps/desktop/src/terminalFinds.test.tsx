@@ -191,11 +191,50 @@ it("shows how fast a copy goes and how long it still takes", async () => {
       notify={none}
     />,
   );
-  fireEvent.doubleClick(await screen.findByTitle("Upload big"));
+  fireEvent.doubleClick(await screen.findByTitle(/^big: .* to upload$/));
   await waitFor(() => expect(screen.getByText(/ of 100 MB, .* MB\/s, .* left$/)).toBeVisible(), {
     timeout: 5000,
   });
   await act(async () => finish());
+});
+
+it("names the file that arrived, not the first one that was asked for", async () => {
+  const client = new MockBackend();
+  const notify = vi.fn();
+  Object.assign(client, {
+    localListDir: async () => ["/", null, [file("bad", 1, 1), file("good", 1, 1)]],
+    sftpListDir: async () => ["/srv", []],
+    sftpTransfer: async (...asked: unknown[]) => ({
+      id: "j",
+      direction: "upload",
+      local_path: "/x",
+      remote_path: "/x",
+      bytes_transferred: 1,
+      total_bytes: 1,
+      state: JSON.stringify(asked).includes("bad")
+        ? { state: "failed", message: "disk full" }
+        : { state: "completed" },
+    }),
+  });
+  const none = () => {};
+  render(
+    <SftpView
+      client={client}
+      sessions={[{ sessionId: "s", title: "web" }]}
+      sessionId="s"
+      onSessionChange={none}
+      hosts={[]}
+      onConnect={none}
+      onGoHosts={none}
+      onAddHost={none}
+      notify={notify}
+    />,
+  );
+  fireEvent.click(await screen.findByLabelText("Select bad"));
+  fireEvent.click(screen.getByLabelText("Select good"));
+  fireEvent.click(screen.getByRole("button", { name: "Upload 2" }));
+  await waitFor(() => expect(notify).toHaveBeenCalledWith("Uploaded good", "success"));
+  expect(notify).toHaveBeenCalledWith("bad: disk full", "error");
 });
 
 it("offers to connect to a name that has an @ of its own", () => {
