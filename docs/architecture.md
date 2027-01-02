@@ -2,7 +2,7 @@
 
 For people who want to change Acorn, check it, or decide whether to trust it. The diagrams go from far away to close up, in the order of the [C4 model](https://c4model.com).
 
-**In three sentences:** Acorn is a program on your computer, with no server of ours behind it. Saved secrets are kept and used by the part written in Rust, and the window never gets them back. Both apps, desktop and terminal, share the same Rust parts and the same encrypted file.
+**In three sentences:** Acorn is a program on your computer, with no server of ours behind it. Saved secrets are kept and used by the part written in Rust, and the window never gets them back. Both apps, desktop and terminal, share most of the Rust parts and the same encrypted file.
 
 - [Around it](#1-around-it) · [Programs and files](#2-programs-and-files) · [Parts](#3-parts) · [Connecting](#4-what-happens-when-you-connect) · [Unlocking](#5-what-happens-when-you-unlock) · [Syncing](#6-what-happens-when-you-sync)
 - [Who is trusted with what](#7-who-is-trusted-with-what) · [How a change gets in](#8-how-a-change-gets-in) · [Why it is built this way](#9-why-it-is-built-this-way) · [Where to look](#10-where-to-look)
@@ -34,7 +34,7 @@ flowchart TB
   back --> core
   tui --> core
   core --> vault[(Vault file<br/>every item encrypted)]
-  core -- SSH, SFTP, Mosh --> servers[(Your servers)]
+  core -- SSH, SFTP,<br/>Mosh from the desktop --> servers[(Your servers)]
 ```
 
 The line between page and backend is the most important one in Acorn. The page shows text from servers, so we plan for the case that somebody takes it over.
@@ -49,7 +49,7 @@ Settings, recordings and files you are editing are on the disk without encryptio
 
 ## 3. Parts
 
-Arrows mean "uses". Each part is a crate in `crates/`.
+Arrows mean "uses". Each `core-…` part is a crate in `crates/`. The desktop backend is in `apps/desktop/src-tauri`, `acorn-tui` in `apps/tui`.
 
 ```mermaid
 flowchart TB
@@ -126,11 +126,12 @@ The seal is an HMAC-SHA256 whose key comes from the vault key.
 
 | Whoever carries the files | |
 |---|---|
-| can't read what is in them | It is encrypted. Visible are the vault's name, and number, kind, size and time of items |
-| can't change, swap or add any | The seal doesn't fit, and Acorn skips the file |
+| can't read what is in them | It is encrypted. Visible are the vault's name; the number, kind, size and time of items; and how many computers there are, how often each wrote, and which one made a version, but not their names |
+| can't change, swap or add any | The seal doesn't fit, and Acorn doesn't use the file |
 | can't take a computer back behind what it already has | Each item knows which versions it replaces |
-| **can** hold back news | Acorn usually notices when the whole folder went back in time, and asks. It can't notice when only some files are held back, or when a computer that joins gets an older state |
-| **can** try master passwords, or delete everything | So choose a long one, and keep a [backup](vault-and-recovery.md#backups) |
+| **can** hold back news | Acorn notices when the number of a computer went back, and asks; if its file is missing, it says so. It can't notice when only files of items are held back, or when a computer that joins gets an older state |
+| **can** stop the sync | By deleting files, or writing ones that don't fit. Nothing on your computers is lost |
+| **can** try master passwords | So choose a long one, and keep a [backup](vault-and-recovery.md#backups) |
 
 More: [Self-hosting your sync](self-hosting.md).
 
@@ -173,10 +174,10 @@ flowchart TB
 
 | Kind of check | What it covers | When |
 |---|---|---|
-| Unit tests | Rules and formats | Every pull request, on Linux, Windows and macOS |
+| Unit tests | Rules and formats | Every pull request: the Rust ones on Linux, Windows and macOS, those of the window on Linux |
 | Property tests | Thousands of random inputs, and random histories of synced computers | Every pull request, most of them on Linux |
 | Real servers in containers | Sign-in, jump hosts, files and tunnels against OpenSSH | Every pull request, on Linux |
-| A hostile server | Breaks rules that OpenSSH keeps | Every pull request |
+| A hostile server | Breaks rules that OpenSSH keeps | Every pull request, on Linux |
 | Journeys | The real desktop app, clicked through, against real servers | Every pull request, on Linux |
 | Supply chain | Known holes in dependencies, licences of the Rust ones, pinned actions | Every pull request. Known holes also every week |
 | Fuzzing | Parsers for input from outside | Every week |

@@ -72,11 +72,11 @@ At home, you don't have to open it to the internet: a private network such as Wi
 ## What the server can and can't do
 
 - It **can't read** your hosts, keys, passwords or snippets. They are encrypted before they leave your computer. See [How Acorn encrypts](encryption.md).
-- It **can't change** anything unnoticed, because every file is signed. If it puts the whole folder back to an older state, Acorn usually notices, stops and asks.
+- It **can't change** anything unnoticed, because every file is signed. If it puts the folder back to an older state, Acorn notices that the number of a computer went back, stops and asks. If the file with that number is missing, Acorn says so.
 - It **can hold back** news: some changes may not reach a computer, and one that joins could get an older state. It can't take a computer back behind what it already has.
-- It **can see** the vault's name, how many items there are, their ids, kinds and sizes, and how often and when they change.
+- It **can see** the vault's name, how many items there are, their ids, kinds and sizes, and how often and when they change. It also sees how many computers sync, how often each wrote, and which one made a version, but not their names.
 - It **can try passwords** against your vault, as anyone with a copy of the vault file can. Choose a long master password.
-- It **can delete** the files. Your computers keep everything and write it again.
+- It **can delete** the files or stop the sync. Your computers keep everything, and write it again.
 
 Files there can only be read by your own user. Syncing is not a backup: a deletion reaches every computer. Make a [backup](vault-and-recovery.md#backups) now and then.
 
