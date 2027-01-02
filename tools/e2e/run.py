@@ -1347,6 +1347,10 @@ class Journeys:
         a.js("const s = document.createElement('style'); s.id = 'still';"
              "s.textContent = '*, *::before, *::after { transition: none !important }';"
              "document.head.append(s)")
+        # Notices of the journey before are faint while they go. Errors stay, and are measured.
+        wait_for("old notices to go", lambda: not a.js(
+            "return [...document.querySelectorAll('.toast, .toast-line')]"
+            ".some(t => t.textContent.includes('Theme: '))"), timeout=30)
         bad = {}
         for n in range(a.js(count)):
             name = a.js("const c = document.querySelectorAll('.look-card')[arguments[0]];"
