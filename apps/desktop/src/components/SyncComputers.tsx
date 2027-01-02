@@ -2,9 +2,19 @@ import { useEffect, useState } from "react";
 import type { BackendClient } from "../api/client";
 import { formatAgo } from "../lib/hostColor";
 import type { SyncComputer } from "../types";
+import type { Notify } from "./Toasts";
+import { errorText } from "./ui";
 
 /** Which computers sync this vault, as the last sync found them. `after` is the newest result. */
-export function SyncComputers({ client, after }: { client: BackendClient; after: unknown }) {
+export function SyncComputers({
+  client,
+  after,
+  notify,
+}: {
+  client: BackendClient;
+  after: unknown;
+  notify: Notify;
+}) {
   const [computers, setComputers] = useState<SyncComputer[]>([]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `after` is a trigger
   useEffect(() => {
@@ -17,6 +27,11 @@ export function SyncComputers({ client, after }: { client: BackendClient; after:
       gone = true;
     };
   }, [client, after]);
+  const forget = () =>
+    void client
+      .syncForgetMissing?.()
+      .then(() => setComputers((all) => all.filter((c) => !c.missing)))
+      .catch((err) => notify(errorText(err), "error"));
   if (!computers.length) return null;
   const missing = computers.filter((c) => c.missing).length;
   return (
@@ -41,10 +56,15 @@ export function SyncComputers({ client, after }: { client: BackendClient; after:
       {missing > 0 && (
         <p className="muted small">
           {missing === 1
-            ? "1 computer synced here before, and its file is not in the folder."
-            : `${missing} computers synced here before, and their files are not in the folder.`}{" "}
+            ? "1 computer synced here before, and its file is missing or can't be read."
+            : `${missing} computers synced here before, and their files are missing or can't be read.`}{" "}
           That is normal after moving the folder, or while files still arrive. Otherwise somebody
-          may be holding back changes.
+          may be holding back changes.{" "}
+          {client.syncForgetMissing && (
+            <button type="button" className="btn btn-sm" onClick={forget}>
+              {missing === 1 ? "I don't use it any more" : "I don't use them any more"}
+            </button>
+          )}
         </p>
       )}
     </div>

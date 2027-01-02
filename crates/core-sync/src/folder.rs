@@ -156,6 +156,8 @@ pub struct SyncReport {
     pub recovery_changed: bool,
     /// Every computer that wrote here, this one first and then the latest.
     pub computers: Vec<SyncComputer>,
+    /// The ones that are `missing`, for [`VaultStore::forget_sync_devices`].
+    pub missing: Vec<Tag>,
 }
 
 /// One version of an item.
@@ -811,7 +813,8 @@ fn merge(
         abouts.insert(own_device, about);
     }
     let missing = here.devices.keys().filter(|id| !devices.contains_key(*id));
-    merge.report.computers = computers(&devices, missing, abouts, &own_device);
+    merge.report.missing = missing.copied().collect();
+    merge.report.computers = computers(&devices, &merge.report.missing, abouts, &own_device);
     // What the next sync compares with. Going back takes the user's yes.
     if !accept.older {
         for (id, found) in &mut devices {
@@ -842,9 +845,9 @@ fn merge(
     ))
 }
 
-fn computers<'a>(
+fn computers(
     devices: &BTreeMap<Tag, u64>,
-    missing: impl Iterator<Item = &'a Tag>,
+    missing: &[Tag],
     mut abouts: BTreeMap<Tag, About>,
     own: &Tag,
 ) -> Vec<SyncComputer> {
@@ -860,7 +863,7 @@ fn computers<'a>(
             }
         })
         .collect();
-    all.extend(missing.map(|id| SyncComputer {
+    all.extend(missing.iter().map(|id| SyncComputer {
         name: None,
         wrote_at: None,
         is_this: id == own,

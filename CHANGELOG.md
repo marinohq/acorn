@@ -134,9 +134,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Security
 
 - Sync says when the file of a computer that synced before is not in the folder, and notices an older folder also after a third computer wrote something in between.
-- File names and titles that a server chose can't hide their real ending by turning the text around, or look the same as another name because of signs that can't be seen.
+- File names and titles that a server chose can't hide their real ending by turning the text around. Most signs that can't be seen are shown too, so that two names don't look the same.
 - What a file server gives as its reason for an error can no longer send commands to the terminal that `acorn-tui` runs in.
-- A server that stops answering, or floods Acorn, in the middle of connecting is really left: the connection stayed open in the background. Signing in and opening a channel have time limits now.
+- A server that stops answering, or floods Acorn, in the middle of connecting is really left: the connection stayed open in the background. Signing in has a time limit of two minutes for each answer now, and opening a channel or a connection through a tunnel one of a minute.
 - Connections prefer AES to ChaCha20. With an older server that has no strict key exchange, somebody on the line could otherwise remove its first message unnoticed (Terrapin, CVE-2023-48795).
 - A recording of a terminal ends when the vault locks.
 - The Files page can't copy Acorn's own files, such as your vaults, to a server or replace them. A folder that contains them, such as your whole home folder, can't be copied there either: copy what is in it.

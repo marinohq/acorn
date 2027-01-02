@@ -31,7 +31,11 @@ pub enum Command {
     /// Run the optional built-in SSH agent over a `0600` Unix socket.
     Agent { socket: Option<PathBuf> },
     /// Run BYO-folder end-to-end encrypted vault sync.
-    Sync { place: Place, accept: Accept },
+    Sync {
+        place: Place,
+        accept: Accept,
+        forget_missing: bool,
+    },
     /// Open a vault from a sync folder on a computer that has none.
     Join { place: Place },
     /// List or remove trusted host keys from the vault.
@@ -164,6 +168,7 @@ where
             }
             name @ ("sync" | "join") => {
                 let mut accept = Accept::default();
+                let mut forget_missing = false;
                 let mut folder = None;
                 let mut server = None;
                 let mut rest = args[i + 1..].iter();
@@ -171,6 +176,7 @@ where
                     match arg.as_str() {
                         "--accept-older" if name == "sync" => accept.older = true,
                         "--accept-deletions" if name == "sync" => accept.deletions = true,
+                        "--forget-missing" if name == "sync" => forget_missing = true,
                         "--server" if server.is_none() => {
                             let target = rest.next().filter(|t| !t.starts_with('-'));
                             server = Some(target.ok_or("--server requires a server")?.clone());
@@ -194,7 +200,11 @@ where
                 return Ok(CliArgs {
                     vault_path,
                     command: if name == "sync" {
-                        Command::Sync { place, accept }
+                        Command::Sync {
+                            place,
+                            accept,
+                            forget_missing,
+                        }
                     } else {
                         Command::Join { place }
                     },
@@ -262,7 +272,8 @@ USAGE:
   acorn-tui [--vault <path>] agent [--socket P]  Run built-in vault SSH agent (0600 socket)
   acorn-tui [--vault <path>] sync <folder>       Sync the vault through a folder, encrypted
                                                  (--accept-older: use a folder that went back,
-                                                 --accept-deletions: also when much would go)
+                                                 --accept-deletions: also when much would go,
+                                                 --forget-missing: computers you don't use any more)
   acorn-tui [--vault <path>] sync --server <host> [folder]
                                                  The same through your own SSH server
   acorn-tui [--vault <path>] join --server <user@host[:port]> [folder]
@@ -362,6 +373,7 @@ mod tests {
             Command::Sync {
                 place: Place::Folder(PathBuf::from("/tmp/sync-dir")),
                 accept: Accept::default(),
+                forget_missing: false,
             }
         );
         assert_eq!(
@@ -374,6 +386,7 @@ mod tests {
                     older: true,
                     deletions: false
                 },
+                forget_missing: false,
             }
         );
         assert_eq!(
@@ -407,10 +420,12 @@ mod tests {
                     older: true,
                     deletions: false
                 },
+                forget_missing: false,
             }
         );
         assert!(parse_args(["sync", "--server"]).is_err());
         assert!(parse_args(["sync", "--server", "--accept-older"]).is_err());
+        assert!(parse_args(["join", "/s", "--forget-missing"]).is_err());
         assert!(parse_args(["sync", "/s", "/t"]).is_err());
         assert_eq!(
             parse_args(["known-hosts"]).unwrap().command,

@@ -365,6 +365,12 @@ fn moving_three_computers_to_a_new_folder_asks_nothing() {
     for _ in 0..3 {
         assert_eq!(missing(&b.sync(two.path())), 1, "C hasn't moved yet");
     }
+    // Or never will.
+    let gone = b.sync(two.path()).missing;
+    b.store
+        .forget_sync_devices(b.vault.vault_id(), &gone)
+        .unwrap();
+    assert_eq!(missing(&b.sync(two.path())), 0);
     c.sync(two.path());
     assert_eq!(missing(&b.sync(two.path())), 0);
     assert_eq!(b.labels(), c.labels());

@@ -144,6 +144,22 @@ impl VaultStore {
         })
     }
 
+    /// Devices that are gone for good. If one writes again, it is a new one.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on SQLite failure.
+    pub fn forget_sync_devices(&self, vault_id: VaultId, gone: &[Tag]) -> Result<(), StoreError> {
+        let tx = self.exclusive()?;
+        for id in gone {
+            tx.execute(
+                "DELETE FROM sync_devices WHERE vault_id = ?1 AND device_id = ?2 AND is_own = 0",
+                params![vault_id.as_bytes().as_slice(), id.as_slice()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Remember the number of each device in a folder, and the name this one writes under.
     ///
     /// # Errors

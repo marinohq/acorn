@@ -459,7 +459,7 @@ export function VaultView({
                   </p>
                 )
               )}
-              <SyncComputers client={client} after={syncResult} />
+              <SyncComputers client={client} after={syncResult} notify={notify} />
             </section>
           )}
 

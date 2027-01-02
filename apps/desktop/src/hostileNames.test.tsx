@@ -33,7 +33,17 @@ it("finds it by what is shown", async () => {
   expect(shownName(LIAR)).toBe("invoice\uFFFDfdp.exe");
   expect(honestName(LIAR)).toBe("invoicefdp.exe");
   // Two that look the same in the question before deleting.
-  for (const hidden of ["\u00ad", "\u200e", "\u200f", "\u061c", "\u3164", "\u{e0041}"])
+  for (const hidden of [
+    "\u00ad",
+    "\u200e",
+    "\u200f",
+    "\u061c",
+    "\u3164",
+    "\u{e0041}",
+    "\ufe00",
+    "\u206a",
+    "\u{e0100}",
+  ])
     expect(shownName(`authorized_keys${hidden}`)).not.toBe(`authorized_keys${hidden}`);
 });
 
@@ -45,6 +55,7 @@ it("leaves honest names alone", () => {
     "مرحبا.txt",
     "می\u200cخواهم",
     "👩\u200d💻.png",
+    "❤\ufe0f.png",
   ])
     expect(shownName(name)).toBe(name);
 });

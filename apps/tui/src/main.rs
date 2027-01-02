@@ -236,8 +236,12 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
             Ok(())
         }
         Command::Agent { socket } => run_agent(&index, socket).await,
-        Command::Sync { place, accept } => {
-            let report = match place {
+        Command::Sync {
+            place,
+            accept,
+            forget_missing,
+        } => {
+            let mut report = match place {
                 Place::Folder(folder) => {
                     sync_vault(&store, &unlocked, &folder, accept).map_err(|e| sync_failed(&e))?
                 }
@@ -249,6 +253,12 @@ async fn run_command(vault_path: &Path, cmd: Command) -> Result<(), String> {
                     done?
                 }
             };
+            if forget_missing {
+                store
+                    .forget_sync_devices(unlocked.vault_id(), &report.missing)
+                    .map_err(|e| e.to_string())?;
+                report.computers.retain(|c| !c.missing);
+            }
             say_synced(&report);
             Ok(())
         }
@@ -560,9 +570,9 @@ fn remarks(r: &SyncReport) -> Vec<String> {
     let missing = r.computers.iter().filter(|c| c.missing).count();
     if missing > 0 {
         lines.push(format!(
-            "{missing} computer(s) synced here before, and their files are not in the folder. That is \
+            "{missing} computer(s) synced here before, and their files are missing or can't be read. That is \
              normal after moving the folder, or while files still arrive. Otherwise somebody may be \
-             holding back changes."
+             holding back changes. If you don't use them any more, add --forget-missing."
         ));
     }
     if r.conflicts > 0 {

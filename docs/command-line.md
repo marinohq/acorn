@@ -65,6 +65,7 @@ If Acorn stops and asks, read the message first. Then, if it is what you want:
 ```sh
 acorn-tui sync --accept-older ~/Sync/acorn      # the folder is older than last time
 acorn-tui sync --accept-deletions ~/Sync/acorn  # another computer deleted many items
+acorn-tui sync --forget-missing ~/Sync/acorn    # you don't use the missing computers any more
 ```
 
 On a computer that has no vault yet:

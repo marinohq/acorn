@@ -2094,6 +2094,7 @@ pub fn run() {
             known_hosts_list,
             known_hosts_trust,
             sync::sync_computers,
+            sync::sync_forget_missing,
             announced::known_hosts_take_announced,
             known_hosts_remove,
             import::import_openssh_defaults,

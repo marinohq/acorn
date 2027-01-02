@@ -52,10 +52,13 @@ pub(crate) struct SyncComputerDto {
 
 /// Those of the last sync, until the vault is locked. Their names aren't written to this disk.
 #[derive(Default)]
-pub(crate) struct Computers(Mutex<Vec<SyncComputerDto>>);
+pub(crate) struct Computers(Mutex<Vec<SyncComputerDto>>, Mutex<Vec<[u8; 16]>>);
 
 impl Computers {
     pub(crate) fn keep(&self, report: &SyncReport) {
+        if let Ok(mut missing) = self.1.lock() {
+            missing.clone_from(&report.missing);
+        }
         if let Ok(mut all) = self.0.lock() {
             *all = report
                 .computers
@@ -74,6 +77,9 @@ impl Computers {
         if let Ok(mut all) = self.0.lock() {
             all.clear();
         }
+        if let Ok(mut missing) = self.1.lock() {
+            missing.clear();
+        }
     }
 }
 
@@ -81,6 +87,22 @@ impl Computers {
 pub(crate) fn sync_computers(state: State<'_, AppState>) -> Vec<SyncComputerDto> {
     let all = state.computers.0.lock();
     all.map(|c| c.clone()).unwrap_or_default()
+}
+
+/// The user says that the computers whose files are missing won't come back.
+#[tauri::command(async)]
+pub(crate) fn sync_forget_missing(state: State<'_, AppState>) -> Result<(), String> {
+    let vault_id = open_vault_id(&state)?;
+    let mut missing = state.computers.1.lock().map_err(|e| e.to_string())?;
+    state
+        .open_store()?
+        .forget_sync_devices(vault_id, &missing)
+        .map_err(|e| e.to_string())?;
+    missing.clear();
+    if let Ok(mut all) = state.computers.0.lock() {
+        all.retain(|c| !c.missing);
+    }
+    Ok(())
 }
 
 impl SyncResultDto {
