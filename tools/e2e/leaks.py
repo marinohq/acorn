@@ -59,6 +59,18 @@ def leaks(args, work, cleanup):
     def times(n, *what):
         return lambda: [there_and_back(*what) for _ in range(n)]
 
+    def themes():
+        """A light look and a dark one. Each opens in a circle that has to be gone afterwards."""
+        a.nav("Appearance")
+        a.click("//*[@role='tab'][normalize-space()='Looks']")
+        a.find("//*[contains(@class, 'look-card')]")
+        card = "document.querySelectorAll('.look-card')[%d].click()"
+        ground = "getComputedStyle(document.documentElement).getPropertyValue('--bg-canvas')"
+        for _ in range(8):
+            there_and_back(card % 1, card % 0, ground, 0.6)
+            time.sleep(0.35)
+        assert a.js("return document.querySelectorAll('.theme-sheet, .theme-glow').length") == 0
+
     side = key("B", "KeyB", ctrlKey=1, shiftKey=1)
     count = "document.querySelectorAll('%s').length"
     # `pages` ends in Appearance, so what needs the terminal comes first.
@@ -69,6 +81,7 @@ def leaks(args, work, cleanup):
         ),
         "palette": times(16, key("P", "KeyP", ctrlKey=1, shiftKey=1), ESCAPE, count % "[role=dialog]"),
         "pages": pages,
+        "themes": themes,
     }
     grew = {}
     limit = args.limit or 20

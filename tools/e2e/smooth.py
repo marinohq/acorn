@@ -81,6 +81,13 @@ def measure(args, work, cleanup):
     watch("host editor", (press("Edit e2e-pw"), escape))
     for page in ("Snippets", "Appearance", "Hosts"):
         watch(f"page: {page}", press(page))
+    a.nav("Appearance")
+    a.click("//*[@role='tab'][normalize-space()='Looks']")
+    a.find("//*[contains(@class, 'look-card')]")
+    time.sleep(1)
+    card = "document.querySelectorAll('.look-card')[%d].click()"
+    watch("another theme", (card % 1, card % 0), 700)
+    a.nav("Hosts")
     a.click("//button[@aria-label='Connect to e2e-pw']")
     a.click(button("Trust and connect"))
     a.fill(f"{DIALOG}{field('Password')}", PASSWORD)
