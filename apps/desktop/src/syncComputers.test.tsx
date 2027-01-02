@@ -26,36 +26,29 @@ it("shows nothing before the first sync", async () => {
   expect(container).toBeEmptyDOMElement();
 });
 
-it("says that a computer's file is not there, without making it look like a computer", async () => {
-  const one = { name: "laptop", wroteAt: 1, isThis: true };
-  const gone = { name: null, wroteAt: null, isThis: false, missing: true };
-  const client = Object.assign(new MockBackend(), {
-    syncComputers: async () => [one, gone],
-    syncForgetMissing: vi.fn().mockResolvedValue(undefined),
-  });
-  render(<SyncComputers client={client} after={null} notify={() => {}} />);
-  expect(await screen.findByText(/1 computer synced here before/)).toBeInTheDocument();
-  expect(screen.getAllByRole("listitem")).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: "I don't use it any more" }));
-  expect(client.syncForgetMissing).not.toHaveBeenCalled();
-  fireEvent.click(await screen.findByRole("button", { name: "Forget" }));
-  await waitFor(() => expect(screen.queryByText(/synced here before/)).toBeNull());
-  expect(client.syncForgetMissing).toHaveBeenCalledExactlyOnceWith(1);
-});
+const gone = (id: string) => ({ name: null, wroteAt: null, isThis: false, missing: true, id });
 
-it("asks again when another one went missing meanwhile", async () => {
-  const gone = { name: null, wroteAt: null, isThis: false, missing: true };
-  let all = [{ name: "a\u202eb", wroteAt: 1, isThis: true }, gone];
-  const notify = vi.fn();
+it("says that a computer's file is not there, and gives up only what it asked about", async () => {
+  let all: object[] = [{ name: "a\u202eb", wroteAt: 1, isThis: true }, gone("aa")];
   const client = Object.assign(new MockBackend(), {
     syncComputers: async () => all,
-    syncForgetMissing: vi.fn().mockRejectedValue("Another sync has just finished."),
+    syncForgetMissing: vi.fn(async (ids: string[]) => {
+      all = all.filter((c) => !("id" in c && ids.includes(String(c.id))));
+    }),
   });
-  render(<SyncComputers client={client} after={null} notify={notify} />);
-  expect(await screen.findByText(/a\uFFFDb/)).toBeInTheDocument();
+  render(<SyncComputers client={client as never} after={null} notify={() => {}} />);
+  expect(await screen.findByText(/1 computer synced here before/)).toBeInTheDocument();
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.getByText(/a\uFFFDb/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "I don't use it any more" }));
-  all = [...all, gone];
+  expect(client.syncForgetMissing).not.toHaveBeenCalled();
+  // A sync meanwhile: the first is back, and another one is missing. Nobody was asked about it.
+  all = [all[0] as object, gone("bb")];
   fireEvent.click(await screen.findByRole("button", { name: "Forget" }));
-  expect(await screen.findByText(/2 computers synced here before/)).toBeInTheDocument();
-  expect(notify).toHaveBeenCalledWith("Another sync has just finished.", "error");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(client.syncForgetMissing).toHaveBeenCalledExactlyOnceWith(["aa"]);
+  expect(screen.getByText(/1 computer synced here before/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "I don't use it any more" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Forget" }));
+  await waitFor(() => expect(screen.queryByText(/synced here before/)).toBeNull());
 });

@@ -27,7 +27,7 @@ pub use queue::{TransferDirection, TransferJob, TransferQueue, TransferState};
 /// A server can make up folders without end.
 const MAX_ENTRIES: usize = if cfg!(test) { 1_000 } else { 1_000_000 };
 /// Most entries of a folder that a page is given. It has to hold all of them.
-const MAX_SHOWN: usize = if cfg!(test) { 2_000 } else { 200_000 };
+const MAX_SHOWN: usize = if cfg!(test) { 2_000 } else { 100_000 };
 const MAX_DEPTH: usize = 128;
 /// What the listing of one folder may take on the line: about a million files.
 const MAX_LISTING_BYTES: u64 = if cfg!(test) {
@@ -775,7 +775,7 @@ impl SftpClient {
         while let Some((dir, target)) = folders.pop() {
             // It may already exist; listing it tells that apart from a real failure.
             if let Err(e) = self.mkdir(&target).await
-                && self.list_dir(&target).await.is_err()
+                && self.list_as_sent(&target).await.is_err()
             {
                 return Err(e);
             }
@@ -914,7 +914,7 @@ impl SftpClient {
             }
             for (_, dir) in &folders {
                 if let Err(e) = to.mkdir(dir).await
-                    && to.list_dir(dir).await.is_err()
+                    && to.list_as_sent(dir).await.is_err()
                 {
                     return Err(e);
                 }

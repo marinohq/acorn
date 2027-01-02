@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
-import { FilePane } from "./components/FilePane";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { FilePane, sortEntries } from "./components/FilePane";
 import { honestName, shownName } from "./lib/shownName";
 import type { RemoteEntry } from "./types";
 
@@ -51,6 +51,7 @@ it("draws a huge folder in parts, and finds all of it", async () => {
   expect(rows()).toBe(500);
   fireEvent.click(screen.getByRole("button", { name: /^Show 500 more of/ }));
   expect(rows()).toBe(1000);
+  await waitFor(() => expect(document.activeElement).toHaveTextContent("f0500"));
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "f1199" } });
   expect(rows()).toBe(1);
 });
@@ -84,4 +85,15 @@ it("leaves honest names alone", () => {
     "❤\ufe0f.png",
   ])
     expect(shownName(name)).toBe(name);
+});
+
+it("sorts a huge folder without the comparison that takes seconds in WebKit", () => {
+  const slow = vi.spyOn(String.prototype, "localeCompare");
+  const entry = (name: string) => ({ name, path: `/${name}`, is_dir: false, size: 1 });
+  const names = ["file10", "file9", "b", "a"].map(entry);
+  const sorted = sortEntries(names as never, { by: "name", down: false });
+  const calls = slow.mock.calls.length;
+  slow.mockRestore();
+  expect(sorted.map((e) => e.name)).toEqual(["a", "b", "file9", "file10"]);
+  expect(calls).toBe(0);
 });

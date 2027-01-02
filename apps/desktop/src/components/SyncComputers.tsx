@@ -28,23 +28,22 @@ export function SyncComputers({
       gone = true;
     };
   }, [client, after]);
-  const [asking, setAsking] = useState(false);
+  /** The ones that the question is about. A sync meanwhile can find others. */
+  const [asking, setAsking] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const missing = computers.filter((c) => c.missing).length;
-  const forget = () => {
+  const gone = computers.filter((c) => c.missing);
+  const missing = gone.length;
+  const forget = async () => {
     setBusy(true);
-    void client
-      .syncForgetMissing?.(missing)
-      .then(() => setComputers((all) => all.filter((c) => !c.missing)))
-      .catch(async (err) => {
-        notify(errorText(err), "error");
-        const now = await client.syncComputers?.().catch(() => null);
-        if (now) setComputers(now);
-      })
-      .finally(() => {
-        setBusy(false);
-        setAsking(false);
-      });
+    try {
+      await client.syncForgetMissing?.(asking ?? []);
+    } catch (err) {
+      notify(errorText(err), "error");
+    }
+    const now = await client.syncComputers?.().catch(() => null);
+    if (now) setComputers(now);
+    setBusy(false);
+    setAsking(null);
   };
   if (!computers.length) return null;
   return (
@@ -75,27 +74,36 @@ export function SyncComputers({
           That is normal after moving the folder, or while files still arrive. Otherwise somebody
           may be holding back changes.{" "}
           {client.syncForgetMissing && (
-            <button type="button" className="btn btn-sm" onClick={() => setAsking(true)}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setAsking(gone.flatMap((c) => c.id ?? []))}
+            >
               {missing === 1 ? "I don't use it any more" : "I don't use them any more"}
             </button>
           )}
         </p>
       )}
-      {asking && missing > 0 && (
+      {asking && (
         <ConfirmDialog
-          title={missing === 1 ? "Forget this computer?" : `Forget these ${missing} computers?`}
+          title={
+            asking.length === 1
+              ? "Forget this computer?"
+              : `Forget these ${asking.length} computers?`
+          }
           body={
             <p>
-              Do this only if you gave {missing === 1 ? "it" : "them"} away or set{" "}
-              {missing === 1 ? "it" : "them"} up again. Acorn then no longer notices if somebody
-              puts back old files of {missing === 1 ? "that computer" : "those computers"}. Your
-              servers and passwords stay.
+              Do this only if you gave {asking.length === 1 ? "it" : "them"} away or set{" "}
+              {asking.length === 1 ? "it" : "them"} up again. Acorn then no longer notices if
+              somebody puts back old files of{" "}
+              {asking.length === 1 ? "that computer" : "those computers"}. Your servers and
+              passwords stay.
             </p>
           }
           confirmLabel="Forget"
           busy={busy}
-          onConfirm={forget}
-          onCancel={() => setAsking(false)}
+          onConfirm={() => void forget()}
+          onCancel={() => setAsking(null)}
         />
       )}
     </div>

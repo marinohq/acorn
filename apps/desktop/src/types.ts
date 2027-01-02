@@ -652,6 +652,8 @@ export interface SyncComputer {
   isThis: boolean;
   /** It synced before, and its file isn't in the folder. */
   missing?: boolean;
+  /** Of a missing one, to say which is given up. */
+  id?: string | null;
 }
 
 /** What bringing back a backup did. */

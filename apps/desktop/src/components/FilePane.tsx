@@ -45,12 +45,14 @@ const lastSort: Record<Side, Sort> = {
   remote: { by: "name", down: false },
 };
 
+/** Made once: `localeCompare` takes ten times as long in WebKit, seconds for a huge folder. */
+const NAMES = new Intl.Collator(undefined, { numeric: true });
+
 /** Folders first. What is equal goes by name, with file10 behind file9. */
 export function sortEntries(entries: readonly RemoteEntry[], { by, down }: Sort): RemoteEntry[] {
   const value = (e: RemoteEntry) =>
     by === "size" ? (e.is_dir ? 0 : e.size) : by === "changed" ? (e.modified_at ?? 0) : 0;
-  const byName = (a: RemoteEntry, b: RemoteEntry) =>
-    a.name.localeCompare(b.name, undefined, { numeric: true });
+  const byName = (a: RemoteEntry, b: RemoteEntry) => NAMES.compare(a.name, b.name);
   const way = down ? -1 : 1;
   return [...entries].sort(
     (a, b) =>
@@ -176,6 +178,8 @@ export function FilePane({
       if (!found) return;
       if (name.startsWith(".")) setShowHidden(true);
       setSelected(new Set([found.path]));
+      // It may come after the rows that are drawn.
+      if ((shown.current?.entries.length ?? 0) > AT_ONCE) setQuery(honestName(name));
     });
   }, [go, goTo]);
 
@@ -342,7 +346,7 @@ export function FilePane({
               <button
                 type="button"
                 className="file-name"
-                aria-pressed={selected.has(e.path)}
+                aria-pressed={e.is_dir ? undefined : selected.has(e.path)}
                 title={
                   e.is_dir
                     ? `Open ${shownName(e.name)}`
@@ -419,13 +423,24 @@ export function FilePane({
                 : "This folder is empty."}
           </p>
         )}
+        {entries.length > most && (
+          <button
+            type="button"
+            className="btn btn-sm file-more"
+            onClick={(ev) => {
+              const list = ev.currentTarget.parentElement;
+              setMost(most + AT_ONCE);
+              // The button may be gone. Go on at the first of the new ones.
+              requestAnimationFrame(() =>
+                list?.querySelectorAll<HTMLElement>(".file-name")[most]?.focus(),
+              );
+            }}
+          >
+            Show {Math.min(AT_ONCE, entries.length - most).toLocaleString()} more of{" "}
+            {(entries.length - most).toLocaleString()}
+          </button>
+        )}
       </div>
-      {entries.length > most && (
-        <button type="button" className="btn btn-sm" onClick={() => setMost((n) => n + AT_ONCE)}>
-          Show {Math.min(AT_ONCE, entries.length - most).toLocaleString()} more of{" "}
-          {(entries.length - most).toLocaleString()}
-        </button>
-      )}
       <div className="file-pane-foot muted small">
         <SearchField
           ref={findRef}

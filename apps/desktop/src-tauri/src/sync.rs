@@ -50,6 +50,8 @@ pub(crate) struct SyncComputerDto {
     is_this: bool,
     /// It synced before, and its file isn't in the folder.
     missing: bool,
+    /// Of a missing one, to say which the user gives up.
+    id: Option<String>,
 }
 
 /// Those of the last sync, until the vault is locked. Their names aren't written to this disk.
@@ -66,17 +68,24 @@ struct Known {
 impl Computers {
     pub(crate) fn keep(&self, report: &SyncReport) {
         if let Ok(mut known) = self.0.lock() {
-            known.missing.clone_from(&report.missing);
-            known.all = report
-                .computers
-                .iter()
+            let here = report.computers.iter().filter(|c| !c.missing);
+            known.all = here
                 .map(|c| SyncComputerDto {
                     name: c.name.clone(),
                     wrote_at: c.wrote_at.map(|t| t.0),
                     is_this: c.is_this,
-                    missing: c.missing,
+                    missing: false,
+                    id: None,
                 })
+                .chain(report.missing.iter().map(|id| SyncComputerDto {
+                    name: None,
+                    wrote_at: None,
+                    is_this: false,
+                    missing: true,
+                    id: Some(hex(id)),
+                }))
                 .collect();
+            known.missing.clone_from(&report.missing);
         }
     }
 
@@ -87,6 +96,10 @@ impl Computers {
     }
 }
 
+fn hex(id: &[u8; 16]) -> String {
+    id.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 #[tauri::command]
 pub(crate) fn sync_computers(state: State<'_, AppState>) -> Vec<SyncComputerDto> {
     let known = state.computers.0.lock();
@@ -95,19 +108,23 @@ pub(crate) fn sync_computers(state: State<'_, AppState>) -> Vec<SyncComputerDto>
 
 /// The user says that the computers whose files are missing won't come back.
 #[tauri::command(async)]
-pub(crate) fn sync_forget_missing(state: State<'_, AppState>, shown: usize) -> Result<(), String> {
+pub(crate) fn sync_forget_missing(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<(), String> {
     let vault_id = open_vault_id(&state)?;
     let mut known = state.computers.0.lock().map_err(|e| e.to_string())?;
     // A sync meanwhile can have found others to be missing. Nobody was asked about those.
-    if known.missing.len() != shown {
-        return Err("Another sync has just finished. Look again at which are missing.".into());
-    }
+    let chosen = |id: &[u8; 16]| ids.contains(&hex(id));
+    let gone: Vec<_> = known.missing.iter().copied().filter(chosen).collect();
     state
         .open_store()?
-        .forget_sync_devices(vault_id, &known.missing)
+        .forget_sync_devices(vault_id, &gone)
         .map_err(|e| e.to_string())?;
-    known.missing.clear();
-    known.all.retain(|c| !c.missing);
+    known.missing.retain(|id| !gone.contains(id));
+    known
+        .all
+        .retain(|c| c.id.as_ref().is_none_or(|id| !ids.contains(id)));
     Ok(())
 }
 
