@@ -22,8 +22,6 @@ pub use kdf::{
     DEFAULT_M_KIB, DEFAULT_P_COST, DEFAULT_T_COST, KdfParams, MAX_M_KIB, MAX_P_COST, MAX_T_COST,
     MIN_M_KIB, MIN_P_COST, MIN_T_COST, calibrate,
 };
-#[cfg(feature = "os-keychain")]
-pub use keychain::OsKeychain;
 pub use keychain::{
     InMemoryKeychain, KeychainStore, disable_keychain_unlock, enable_keychain_unlock,
     unlock_with_keychain,

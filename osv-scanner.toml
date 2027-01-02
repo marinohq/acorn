@@ -1,0 +1,7 @@
+# Read by OSV-Scanner and OpenSSF Scorecard. Only for what is no hole and can't be fixed here, each
+# with a reason and a date after which it is reported again.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0374"
+ignoreUntil = 2027-04-01
+reason = "basic-toml is unmaintained, no hole is known. It runs only while age is built, on a file of age itself. Asked for upstream: github.com/kellpossible/cargo-i18n/issues/188"
