@@ -57,6 +57,15 @@ describe("colours that can be read", () => {
       expect(contrast(danger, mix(danger, page, 0.14)), "danger").toBeGreaterThanOrEqual(4.45);
       expect(contrast(muted, mix(text, page, 0.06)), "muted").toBeGreaterThanOrEqual(4.45);
     }
+    // Just enough on the pages, too little on the tints.
+    const close = theme({ danger: c(191, 48, 43), text_muted: c(123, 101, 89) });
+    expect(worst(close, close.danger)).toBeGreaterThan(4.5);
+    const fixed = legibleTheme(close);
+    for (const page of grounds(close)) {
+      const [tint, hover] = [mix(fixed.danger, page, 0.14), mix(close.text, page, 0.06)];
+      expect(contrast(fixed.danger, tint)).toBeGreaterThanOrEqual(4.45);
+      expect(contrast(fixed.muted, hover)).toBeGreaterThanOrEqual(4.45);
+    }
   });
 
   it("lets our own two themes show a danger on its tint", () => {
