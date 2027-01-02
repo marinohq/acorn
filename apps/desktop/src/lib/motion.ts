@@ -311,11 +311,13 @@ let opening = false;
  */
 export function openTheme(change: () => void) {
   const root = document.documentElement;
-  const calm = root.dataset.motion === "reduced";
+  const less = root.dataset.motion === "reduced";
+  // Without a graphics chip the processor draws the edge: a fade gets a fifth more pictures there.
+  const calm = less || root.dataset.drawing === "plain";
   // The next theme while one opens, as with a held arrow key, shows in the same circle.
   if (opening) return change();
   root.classList.add("is-restyling");
-  if (!(calm ? systemMoves() : motionOn()) || !canMove()) {
+  if (!(less ? systemMoves() : motionOn()) || !canMove()) {
     change();
     // The first of these comes before the new colours are drawn.
     requestAnimationFrame(() =>
@@ -354,7 +356,7 @@ export function openTheme(change: () => void) {
   // The new colours cost a few frames. The circle waits for them, or it would begin half open.
   requestAnimationFrame(() => {
     const timing = {
-      duration: atSpeed(calm ? HERE : OPENING),
+      duration: atSpeed(less ? HERE : calm ? FAR : OPENING),
       easing: calm ? "linear" : "cubic-bezier(0.45, 0, 0.25, 1)",
       fill: "forwards",
     } as const;

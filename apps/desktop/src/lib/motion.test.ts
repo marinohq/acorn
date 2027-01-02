@@ -253,6 +253,16 @@ it("changes the theme without a circle for those who want less motion", async ()
   expect(runs[0]?.frames, "a short fade").toEqual([{ opacity: 1 }, { opacity: 0 }]);
   runs[0]?.end();
   await settled();
+  // Nor where the processor would have to draw it.
+  root.setAttribute("data-motion", "full");
+  root.setAttribute("data-drawing", "plain");
+  openTheme(change);
+  await settled();
+  root.removeAttribute("data-drawing");
+  expect(runs).toHaveLength(2);
+  expect(runs[1]?.frames).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+  runs[1]?.end();
+  await settled();
   root.setAttribute("data-motion", "off");
   openTheme(change);
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
@@ -261,9 +271,9 @@ it("changes the theme without a circle for those who want less motion", async ()
     openTheme(change);
   }
   await settled();
-  expect(runs).toHaveLength(1);
+  expect(runs).toHaveLength(2);
   expect(sheets()).toBe(0);
-  expect(change).toHaveBeenCalledTimes(4);
+  expect(change).toHaveBeenCalledTimes(5);
 });
 
 it("takes the sheet away when a theme can't be applied", () => {
