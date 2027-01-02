@@ -12,6 +12,7 @@ import glob
 import argparse
 import base64
 import ctypes
+import fcntl
 import hmac
 import json
 import os
@@ -80,6 +81,18 @@ def totp():
     at = digest[19] & 15
     code = struct.unpack(">I", digest[at : at + 4])[0] & 0x7FFFFFFF
     return f"{code % 1_000_000:06}"
+
+
+def wait_for_mosh_port():
+    """Mosh answers on one fixed port. Two runs at once would share it, and one of them fails."""
+    path = os.path.join(tempfile.gettempdir(), f"acorn-e2e-mosh-{os.getuid()}.lock")
+    lock = open(path, "w")  # Held until this process ends, however it ends.
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("waiting for another run to end: both need UDP port 60001", flush=True)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
 
 
 class Server:
@@ -1827,6 +1840,8 @@ def start(args, work, cleanup):
     home = os.path.join(work, "home")
     os.makedirs(os.path.join(home, ".ssh"), mode=0o700)
     servers = []
+    # Given back last, when the servers are gone.
+    cleanup.append(wait_for_mosh_port().close)
     for auth in ("password", "otp", "key", "both"):
         servers.append(Server(args.engine, args.image, auth))
         cleanup.append(servers[-1].stop)
