@@ -154,6 +154,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- A new theme opens as a circle from where you clicked, with a glow in its accent colour. It takes two animations instead of over a thousand, so it runs smoother, and the page is never held twice. With reduced motion it is a short fade, with motion off it changes at once.
 - In the host search, `Enter` marks the best of several results, and a second `Enter` connects. Results are listed best first.
 - One name for each thing: **No group**, **Direct** on the map, and **From Tailscale or NetBird** for importing devices.
 - The health check's findings open the host they are about, and say in plain words what is wrong and where to change it.

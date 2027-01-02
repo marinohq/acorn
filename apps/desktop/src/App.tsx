@@ -111,6 +111,7 @@ import {
   motionOn,
   movePanels,
   noteSoon,
+  openTheme,
   type Rect,
   slideSidebar,
   takeTile,
@@ -308,14 +309,6 @@ function isBrowserPreview(injected?: BackendClient): boolean {
   );
 }
 
-function canCrossFade(level: TerminalSettings["animationLevel"]): boolean {
-  return (
-    typeof document !== "undefined" &&
-    level !== "off" &&
-    !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-  );
-}
-
 const attemptIdOf = (p: PendingConnect) => (p.kind === "host" ? p.host.id : `quick:${p.target}`);
 
 const endReason = (ev: Extract<TerminalEvent, { type: "closed" | "exit" }>) =>
@@ -458,7 +451,6 @@ function AppShell({ client }: { client: BackendClient }) {
   const [hostKeyBusy, setHostKeyBusy] = useState(false);
   const [connectingIds, setConnectingIds] = useState<Set<string>>(new Set());
   const [sftpSessionId, setSftpSessionId] = useState<string | null>(null);
-  const restyleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [namingWorkspace, setNamingWorkspace] = useState(false);
   const [snippetRun, setSnippetRun] = useState<{
     id: string;
@@ -524,19 +516,8 @@ function AppShell({ client }: { client: BackendClient }) {
         next.theme !== prev.theme ||
         next.uiTheme !== prev.uiTheme ||
         next.style?.sidebar !== prev.style?.sidebar;
-      // Cross-fade the whole window when the theme changes, so it reads as one
-      // change instead of every surface flipping separately.
-      if (themeChanged && canCrossFade(next.animationLevel)) {
-        // Not `startViewTransition`: WebKitGTK aborts the whole window on it when the
-        // machine has no hardware compositing.
-        const root = document.documentElement;
-        root.classList.add("is-restyling");
-        clearTimeout(restyleTimer.current);
-        restyleTimer.current = setTimeout(() => root.classList.remove("is-restyling"), 300);
-        apply();
-      } else {
-        apply();
-      }
+      if (themeChanged) openTheme(apply);
+      else apply();
     },
     [notify],
   );

@@ -9,6 +9,7 @@ import {
   movePanels,
   msUntilRest,
   noteSoon,
+  openTheme,
   panelFrames,
   QUICK,
   slideSidebar,
@@ -22,6 +23,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   document.documentElement.removeAttribute("data-motion");
   delete (Element.prototype as Partial<Element>).animate;
+  vi.unstubAllGlobals();
 });
 
 it("slides or fades a panel, and never stretches its text", () => {
@@ -181,4 +183,94 @@ it("shows small news at once, but together and once when panels have come to res
   vi.runAllTimers();
   expect(done).toEqual(["title", "title", "light"]);
   vi.useRealTimers();
+});
+
+/** Every animation that was begun, each ended by hand. */
+function byHand() {
+  vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => {
+    queueMicrotask(() => f(0));
+    return 0;
+  });
+  const runs: { el: HTMLElement; frames: Keyframe[]; end: () => void; cancel: () => void }[] = [];
+  Element.prototype.animate = vi.fn(function (this: HTMLElement, frames: Keyframe[]) {
+    let end = () => {};
+    const finished = new Promise<void>((ok) => {
+      end = ok;
+    });
+    const run = { el: this, frames, end, cancel: vi.fn(), finished };
+    runs.push(run);
+    return run;
+  }) as unknown as Element["animate"];
+  return runs;
+}
+const sheets = () => document.querySelectorAll(".theme-sheet, .theme-glow").length;
+const settled = () => new Promise((r) => setTimeout(r));
+
+it("opens a new theme from what was clicked, and leaves nothing behind", async () => {
+  const runs = byHand();
+  const root = document.documentElement;
+  root.setAttribute("data-motion", "full");
+  root.style.setProperty("--bg-canvas", "#211916");
+  document.body.innerHTML = "<button>Light</button>";
+  const button = document.querySelector("button") as HTMLButtonElement;
+  button.getBoundingClientRect = () => new DOMRect(100, 50, 40, 20);
+  button.focus();
+  openTheme(() => root.style.setProperty("--bg-canvas", "#ffffff"));
+  const sheet = document.querySelector<HTMLElement>(".theme-sheet");
+  expect(sheet?.style.background, "the old colour").toMatch(/#211916|rgb\(33, 25, 22\)/);
+  expect(root.classList, "no element fades by itself").toContain("is-restyling");
+  await settled();
+  expect(runs.map((r) => r.el.className)).toEqual(["theme-sheet", "theme-glow"]);
+  expect(String(runs[0]?.frames[0]?.clipPath)).toContain("M 119 60 a 1 1");
+  // The next one while it opens: no second sheet.
+  const next = vi.fn();
+  openTheme(next);
+  expect(next).toHaveBeenCalledTimes(1);
+  expect(sheets()).toBe(2);
+  for (const run of runs) run.end();
+  await settled();
+  expect(sheets()).toBe(0);
+  expect(root.classList).not.toContain("is-restyling");
+  for (const run of runs) expect(run.cancel, "WebKitGTK keeps it otherwise").toHaveBeenCalled();
+  openTheme(() => {});
+  expect(sheets(), "and again").toBe(2);
+  await settled();
+  for (const run of runs) run.end();
+  await settled();
+  root.removeAttribute("style");
+});
+
+it("changes the theme without a circle for those who want less motion", async () => {
+  const runs = byHand();
+  const root = document.documentElement;
+  const change = vi.fn();
+  root.setAttribute("data-motion", "reduced");
+  openTheme(change);
+  await settled();
+  expect(runs).toHaveLength(1);
+  expect(runs[0]?.frames, "a short fade").toEqual([{ opacity: 1 }, { opacity: 0 }]);
+  runs[0]?.end();
+  await settled();
+  root.setAttribute("data-motion", "off");
+  openTheme(change);
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  for (const level of ["full", "reduced"]) {
+    root.setAttribute("data-motion", level);
+    openTheme(change);
+  }
+  await settled();
+  expect(runs).toHaveLength(1);
+  expect(sheets()).toBe(0);
+  expect(change).toHaveBeenCalledTimes(4);
+});
+
+it("takes the sheet away when a theme can't be applied", () => {
+  byHand();
+  document.documentElement.setAttribute("data-motion", "full");
+  const broken = () => {
+    throw new Error("no");
+  };
+  expect(() => openTheme(broken)).toThrow("no");
+  expect(sheets()).toBe(0);
+  expect(document.documentElement.classList).not.toContain("is-restyling");
 });

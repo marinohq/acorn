@@ -33,12 +33,12 @@ export const FOLD = {
 
 /** Whether the user wants to see things move, here and in the system's settings. */
 export function motionOn(): boolean {
-  return (
-    document.documentElement.getAttribute("data-motion") === "full" &&
-    typeof Element.prototype.animate === "function" &&
-    !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-  );
+  return document.documentElement.getAttribute("data-motion") === "full" && systemMoves();
 }
+
+const systemMoves = () =>
+  typeof Element.prototype.animate === "function" &&
+  !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * How a panel gets from its old place to its new one. A terminal's text is never stretched:
@@ -281,6 +281,85 @@ export function landTile(el: HTMLElement | null, id: string, place = "", above =
   play(el, [{ opacity: 0 }, { opacity: 0 }], timing);
   const done = () => picture.remove();
   play(picture, frames, timing).finished.then(done, done);
+}
+
+/** A new theme takes the whole window. It is seldom, and may be enjoyed. */
+const OPENING = 380;
+
+/** The window without a circle around x, y. Every path has the same parts, so they can blend. */
+const around = (w: number, h: number, x: number, y: number, r: number) =>
+  `path(evenodd, "M 0 0 H ${w} V ${h} H 0 Z M ${x - r} ${y} a ${r} ${r} 0 1 0 ${2 * r} 0 a ${r} ${r} 0 1 0 ${-2 * r} 0 Z")`;
+
+let opening = false;
+
+/**
+ * Change the theme. The new one opens as a circle from what was clicked, under a plain sheet in
+ * the old colour, with a glow in the new accent at its edge. Letting every element change its
+ * colours would be over a thousand animations at once; a copy of the page would hold it twice.
+ * `startViewTransition` is no way either: WebKitGTK aborts the window without a graphics chip.
+ */
+export function openTheme(change: () => void) {
+  const root = document.documentElement;
+  const calm = root.dataset.motion === "reduced";
+  // The next theme while one opens, as with a held arrow key, shows in the same circle.
+  if (opening || !(calm ? systemMoves() : motionOn()) || !canMove()) return change();
+  opening = true;
+  const from = document.activeElement?.closest("button, [role=option], input");
+  const at = from?.getBoundingClientRect();
+  const [w, h] = [window.innerWidth, window.innerHeight];
+  const x = Math.round(at?.width ? at.x + at.width / 2 : w / 2);
+  const y = Math.round(at?.width ? at.y + at.height / 2 : h / 2);
+  const far = Math.ceil(Math.hypot(Math.max(x, w - x), Math.max(y, h - y)));
+
+  const sheet = document.createElement("div");
+  sheet.className = "theme-sheet";
+  sheet.style.background = getComputedStyle(root).getPropertyValue("--bg-canvas");
+  const glow = document.createElement("div");
+  glow.className = "theme-glow";
+  glow.style.left = `${x}px`;
+  glow.style.top = `${y}px`;
+  const parts = calm ? [sheet] : [sheet, glow];
+  for (const part of parts) part.setAttribute("aria-hidden", "true");
+  document.body.append(...parts);
+  root.classList.add("is-restyling");
+  const done = () => {
+    for (const part of parts) part.remove();
+    root.classList.remove("is-restyling");
+    opening = false;
+  };
+  try {
+    change();
+  } catch (err) {
+    done();
+    throw err;
+  }
+  // The new colours cost a few frames. The circle waits for them, or it would begin half open.
+  requestAnimationFrame(() => {
+    const timing = {
+      duration: atSpeed(calm ? HERE : OPENING),
+      easing: calm ? "linear" : "cubic-bezier(0.45, 0, 0.25, 1)",
+      fill: "forwards",
+    } as const;
+    const fade = [{ opacity: 1 }, { opacity: 0 }];
+    const open = [
+      { clipPath: around(w, h, x, y, 1), opacity: 0.92 },
+      { clipPath: around(w, h, x, y, far), opacity: 0.5 },
+    ];
+    const run = play(sheet, calm ? fade : open, timing);
+    watchPace(run);
+    run.finished.then(done, done);
+    if (calm) return;
+    // Its bright rim is at 80 % of its size of 256 px: on the edge of the circle.
+    const rim = far / (128 * 0.8);
+    play(
+      glow,
+      [
+        { transform: "scale(0.01)", opacity: 0.55 },
+        { transform: `scale(${rim})`, opacity: 0 },
+      ],
+      timing,
+    );
+  });
 }
 
 /** The app's own mark, which travels between the lock screen and the app. */

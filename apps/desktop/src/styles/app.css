@@ -3820,14 +3820,29 @@ h3 {
   touch-action: pan-y;
 }
 
-/* Fades between looks. Skipped for reduced motion in JS. */
+/* A new theme opens in a circle (openTheme in lib/motion.ts). Nothing else may fade meanwhile. */
 .is-restyling,
 .is-restyling *,
 .is-restyling *::before,
 .is-restyling *::after {
-  transition-property: background-color, border-color, color, border-radius !important;
-  transition-duration: var(--far) !important;
-  transition-timing-function: var(--ease) !important;
+  transition: none !important;
+}
+.theme-sheet,
+.theme-glow {
+  position: fixed;
+  z-index: 300;
+  pointer-events: none;
+  contain: strict;
+}
+.theme-sheet {
+  inset: 0;
+}
+.theme-glow {
+  width: 256px;
+  height: 256px;
+  margin: -128px;
+  background: radial-gradient(closest-side, transparent 45%, var(--accent) 80%, transparent);
+  transform: scale(0.01);
 }
 
 /* ---------- per-host colour ---------- */
